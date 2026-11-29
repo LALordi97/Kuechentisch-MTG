@@ -1,4 +1,4 @@
-// KI verbessern (29.11.2026): im klaren Vorteil nimmt die KI Abtausche im Angriff an; KI-Planeswalker nutzen ihre Loyalitätsfähigkeiten; KI-Auren und -Ausrüstung; einfache aktivierte Fähigkeiten der KI; Pacifism u. ä. auf beiden Seiten
+// KI verbessern (29.11.2026): im klaren Vorteil nimmt die KI Abtausche im Angriff an; KI-Planeswalker nutzen ihre Loyalitätsfähigkeiten; KI-Auren und -Ausrüstung; einfache aktivierte Fähigkeiten der KI; Pacifism u. ä. auf beiden Seiten; «doesn't untap»-Auren
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -86,6 +86,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Arrest")))'); check(ev('auraNoAttack')(m) && !ev('canBlock')(m, k), 'Arrest der KI: mein Held greift nicht an und blockt nicht');
     mine('Zweiter', '', 2, 2); ev('openAttackDialog()'); await wait(50); const txt = w.document.querySelector('#modalBox').textContent; ev('closeModal()');
     check(txt.includes('Zweiter') && !txt.includes('Mein Held'), 'Arrest: Angriffsdialog zeigt Mein Held nicht'); }
+
+  // «Enchanted creature doesn't untap during its controller's untap step»: KI-Kreatur mit meiner Aura bleibt getappt
+  reset(); { const a = cr('Gefesselt', 3, 3), b = cr('Frei', 2, 2); a.tap = true; b.tap = true; w.__au = ev('newCard')({n:'Claustrophobia', type:'Enchantment — Aura', o:"Enchant creature\nWhen this Aura enters, tap enchanted creature.\nEnchanted creature doesn't untap during its controller's untap step.", img:null}); w.__au.eq = a.u; ev('S.bf.push(window.__au); commit()');
+    check(ev('auraNoUntap')(a) && !ev('auraNoUntap')(b), 'Claustrophobia: nur Gefesselt betroffen');
+    const m = mine('Mein Bär', '', 2, 2); m.tap = true; w.__au2 = ev('newCard')({n:'KI-Fessel', type:'Enchantment — Aura', o:"Enchant creature\nEnchanted creature doesn't untap during its controller's untap step.", img:null}); w.__au2.eq = m.u; ev('BOT.bf.push(window.__au2); botChanged()');
+    check(ev('auraNoUntap')(m), 'KI-Aura auf meinem Bären erkannt');
+    const other = mine('Mein Elf', '', 1, 1); other.tap = true; ev('TURN.active = me.id; onMyTurnStart()'); await wait(150);
+    check(m.tap && !other.tap, `Enttappen: Mein Bär bleibt getappt, Elf enttappt (${m.tap}, ${other.tap})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
