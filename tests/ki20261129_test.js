@@ -1,4 +1,4 @@
-// KI verbessern (29.11.2026): im klaren Vorteil nimmt die KI Abtausche im Angriff an; KI-Planeswalker nutzen ihre Loyalitätsfähigkeiten; KI-Auren und -Ausrüstung
+// KI verbessern (29.11.2026): im klaren Vorteil nimmt die KI Abtausche im Angriff an; KI-Planeswalker nutzen ihre Loyalitätsfähigkeiten; KI-Auren und -Ausrüstung; einfache aktivierte Fähigkeiten der KI
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -62,6 +62,21 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   reset(); { const m = mine('Mein Riese', '', 5, 5); bcard('Fluch', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets -3/-3.', {mc:'', cmc:0}); ev('BOT.hand.push(window.__b); botChanged()');
     ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Fluch")))'); check(ev('power')(m) === 2 && ev('tough')(m) === 2, `Aura: mein Riese 2/2 (${ev('power')(m)}/${ev('tough')(m)})`);
     ev('moveCard')(m.u, 'gy'); await wait(50); check(ev('BOT.gy.some(c => c.n === "Fluch")'), 'Aura: mein Riese weg – KI-Aura in den Friedhof'); }
+
+  // Aktivierte Fähigkeiten der KI
+  const lands = n => ev(`for(let i = 0; i < ${n}; i++) BOT.bf.push(newCard({n:"Insel", type:"Basic Land — Island", o:"{T}: Add {U}."})); botChanged()`);
+  // 12: {2}, {T}: Draw a card – einmal pro Zug
+  reset(); { bcard('Buch', 'Artifact', '{2}, {T}: Draw a card.'); ev('BOT.bf.push(window.__b); botChanged()'); lands(4); const h0 = ev('BOT.hand.length');
+    ev('withBot("bot", () => botActivate(0))'); check(ev('BOT.hand.length') === h0 + 1 && ev('BOT.bf.find(c => c.n === "Buch").tap') && ev('BOT.bf.filter(c => c.n === "Insel" && c.tap).length') === 2, `Aktivieren: Buch zieht, 2 Länder getappt (${ev('BOT.hand.length') - h0})`);
+    ev('withBot("bot", () => botActivate(0))'); check(ev('BOT.hand.length') === h0 + 1, 'Aktivieren: nur einmal pro Zug'); }
+  // 13: Pinger tötet meinen 1/1, sonst ins Gesicht; krank: nicht
+  reset(); { const pg = cr('Pinger', 1, 1, '{T}: This creature deals 1 damage to any target.'); mine('Eichhörnchen', '', 1, 1); ev('withBot("bot", () => botActivate(0))');
+    check(ev('S.gy.some(c => c.n === "Eichhörnchen")') && pg.tap, 'Aktivieren: Pinger tötet mein Eichhörnchen'); }
+  reset(); { const pg = cr('Pinger', 1, 1, '{T}: This creature deals 1 damage to any target.'); ev('withBot("bot", () => botActivate(0))'); check(ev('S.life') === 19, `Aktivieren: Pinger trifft mich (${ev('S.life')})`); }
+  reset(); { const pg = cr('Pinger', 1, 1, '{T}: This creature deals 1 damage to any target.'); pg.sick = true; ev('withBot("bot", () => botActivate(0))'); check(ev('S.life') === 20 && !pg.tap, 'Aktivieren: kranker Pinger wartet'); }
+  // 14: Mana für Gegenzauber zurückhalten
+  reset(); { bcard('Buch', 'Artifact', '{2}, {T}: Draw a card.'); ev('BOT.bf.push(window.__b); botChanged()'); lands(2); const h0 = ev('BOT.hand.length');
+    ev('withBot("bot", () => botActivate(2))'); check(ev('BOT.hand.length') === h0, 'Aktivieren: Reserve bleibt'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

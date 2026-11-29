@@ -2389,6 +2389,32 @@ function botPwEffect(p, ab){
   const remT = rem && rem.kind !== "edict" ? bestTarget((rem.any ? S.bf.filter(x => !isLand(x)) : myCreatures()).filter(myTargetable), remFits(rem, false), remScore(rem)) : null;
   return {rem: rem && (rem.kind === "edict" ? myCreatures().length > 0 : !!remT) ? rem : null, remT, dr, bf, tk};
 }
+/* KI verbessern (29.11.2026): einfache aktivierte Fähigkeiten («{2}, {T}: Draw a card», «{T}: … deals 1 damage to any target», Token) mit übrigem Mana */
+function botActAbilities(c){
+  return String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim().match(/^((?:\{[0-9WUBRGCX]\}|\{T\})(?:\s*,?\s*(?:\{[0-9WUBRGC]\}|\{T\}))*)\s*:\s*(.+)$/)).filter(Boolean)
+    .map(m => ({cost:m[1], tap:/\{T\}/.test(m[1]), mana:m[1].replace(/\{T\}/g, "").replace(/[\s,]/g, ""), text:m[2]})).filter(a => !/\{X\}/.test(a.cost) && !/^Add\b/i.test(a.text) && !/Activate only (?:during|if|when)|discard|sacrifice|\bthen\b|\bpay\b|loses? \d+ life|each player/i.test(a.text));
+}
+function botActivate(reserve = 0){
+  let guard = 0;
+  for(const c of BOT.bf.slice()){
+    if(guard++ > 20 || !BOT.bf.includes(c) || c.actKey === turnKey()) continue;
+    for(const ab of botActAbilities(c)){
+      if(ab.tap && (c.tap || (isCreature(c) && c.sick && !kwHas(c, "haste")))) continue;
+      const fx = botPwEffect(c, ab); const good = (fx.rem && (fx.rem.kind === "edict" || (fx.remT && threatScore(fx.remT) >= 2.5))) || fx.dr || fx.tk || (fx.bf && fx.bf > 0); if(!good) continue;
+      const mc = ab.mana, wasTap = c.tap; if(ab.tap) c.tap = true; // die Quelle selbst zahlt nicht mit
+      const plan = mc ? planPayment(mc) : {taps:[], free:true};
+      if(!plan || (mc && manaUnits().length - (parseCost(mc).generic + parseCost(mc).req.length) < reserve)){ c.tap = wasTap; continue; }
+      if(mc) payPlan(plan); c.actKey = turnKey();
+      botLog(`aktiviert ${c.n}: ${ab.cost}: ${ab.text.slice(0, 120)}`);
+      if(fx.rem && fx.rem.kind === "edict"){ const t = myCreatures().sort((a, b) => threatScore(a) - threatScore(b))[0]; if(t){ botLog(`${c.n}: du opferst ${t.n}`); moveCard(t.u, "gy"); } }
+      else if(fx.rem){ if(!applyRemovalToMe({n:c.n, o:ab.text}, fx.rem) && fx.rem.face && meTargetable()){ const v = oppDmgToMe(fx.rem.amount, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); } }
+      else if(fx.bf){ const v = oppDmgToMe(fx.bf, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); }
+      if(fx.dr) botDraw(fx.dr);
+      if(fx.tk) botTokens(fx.tk[2], nWord(fx.tk[1]) || +fx.tk[1] || 1, false, fx.tk[3] || "");
+      botChanged(); commit(); break;
+    }
+  }
+}
 function botPlaneswalkers(){
   BOT.bf.filter(c => /\bPlaneswalker\b/.test(c.type || "") && !isCreature(c)).forEach(p => {
     if(p.loyKey === turnKey()) return;
@@ -2576,6 +2602,7 @@ function heurMain2(){
     if(manaUnits().length - (c.cmc || 0) >= reserve) botCastHeur(c, "am Zugende");
   });
   botPlaneswalkers(); // Nacht 29.11.2026
+  botActivate(reserve);
 }
 function delneyFor(c){
   if(S.bf.includes(c)) return S.bf.some(x => !x.fd && /Creatures you control with power 2 or less can't be blocked by creatures with power 3 or greater/i.test(x.o || ""));
@@ -13610,7 +13637,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.11.29-5";
+const APP_VERSION = "2026.11.29-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
