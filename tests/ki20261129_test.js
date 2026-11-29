@@ -1,4 +1,4 @@
-// KI verbessern (29.11.2026): im klaren Vorteil nimmt die KI Abtausche im Angriff an
+// KI verbessern (29.11.2026): im klaren Vorteil nimmt die KI Abtausche im Angriff an; KI-Planeswalker nutzen ihre Loyalitätsfähigkeiten
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -26,6 +26,25 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // 4: im Vorteil bei der Anzahl, aber weniger Leben → kein Abtausch
   reset(); { cr('A', 2, 2); cr('B', 2, 2); cr('C', 2, 2); cr('D', 2, 2); mine('X', '', 2, 2); ev('BOT.life = 10; S.life = 20');
     const r = atk(); check(r.length === 0, `weniger Leben: kein Abtausch (${r.join(', ')})`); }
+
+  // Planeswalker der KI (eingebaute Regeln)
+  const pw = (o, loy, x = {}) => { w.__p = ev('newCard')({n:'Funkenmagierin', type:'Legendary Planeswalker — Chandra', o, loy, img:null, ...x}); ev('BOT.bf.push(window.__p); botChanged()'); return w.__p; };
+  const CH = '+1: Funkenmagierin deals 2 damage to each opponent.\n−3: Funkenmagierin deals 4 damage to target creature.';
+  // 5: Bedrohung im Spiel → −3 auf meinen 4/4
+  reset(); { const p = pw(CH, 4); p.c = 4; const m = mine('Riese', '', 4, 4); ev('withBot("bot", () => botPlaneswalkers())');
+    check(ev('S.gy.some(c => c.n === "Riese")') && p.c === 1 && ev('S.life') === 20, `Planeswalker: −3 tötet meinen Riesen (Loyalität ${p.c})`); }
+  // 6: keine Kreatur → +1, 2 Schaden an mich
+  reset(); { const p = pw(CH, 4); p.c = 4; ev('withBot("bot", () => botPlaneswalkers())');
+    check(ev('S.life') === 18 && p.c === 5, `Planeswalker: +1 trifft mich (Leben ${ev('S.life')}, Loyalität ${p.c})`);
+    ev('withBot("bot", () => botPlaneswalkers())'); check(ev('S.life') === 18 && p.c === 5, 'Planeswalker: nur einmal pro Zug'); }
+  // 7: tödlicher Schaden geht vor Removal
+  reset(); { const p = pw(CH, 4); p.c = 4; mine('Riese', '', 4, 4); ev('S.life = 2'); ev('withBot("bot", () => botPlaneswalkers())');
+    check(ev('S.life') <= 0 && ev('S.bf.some(c => c.n === "Riese")'), `Planeswalker: +1 ist tödlich (Leben ${ev('S.life')})`); }
+  // 8: Loyalität beim Ausspielen, Karten ziehen, Token
+  reset(); { w.__p = ev('newCard')({n:'Gedankenleser', type:'Legendary Planeswalker — Jace', o:'+1: Draw a card.\n−2: Create two 1/1 blue Bird creature tokens with flying.', loy:3, img:null, mc:'', cmc:0}); ev('BOT.hand.push(window.__p); botChanged()');
+    ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Gedankenleser")))'); const p = ev('BOT.bf.find(c => c.n === "Gedankenleser")');
+    check(p && p.c === 3, `Planeswalker: kommt mit 3 Loyalität (${p && p.c})`); const h0 = ev('BOT.hand.length');
+    ev('withBot("bot", () => botPlaneswalkers())'); check(ev('BOT.hand.length') === h0 + 1 && p.c === 4, `Planeswalker: +1 zieht eine Karte (${p.c})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

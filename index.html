@@ -2351,7 +2351,41 @@ function castFromHand(c, plan, extra){
   const fromCz = BOT.cz.includes(c);
   if(fromCz){ BOT.cz.splice(BOT.cz.indexOf(c), 1); BOT.cmdCasts++; c.cmdr = true; }
   else BOT.hand.splice(BOT.hand.indexOf(c), 1);
-  if(isPermanentType(c)){ c.sick = true; c.tap = false; BOT.bf.push(c); }
+  if(isPermanentType(c)){ c.sick = true; c.tap = false; BOT.bf.push(c); if(/\bPlaneswalker\b/.test(c.type || "") && c.loy != null && !(c.c > 0)){ c.c = parseInt(c.loy, 10) || 0; c.cn = "loyalty"; } } // Loyalität (Nacht 29.11.2026)
+}
+/* KI verbessern (29.11.2026): Loyalitätsfähigkeiten der KI-Planeswalker (eingebaute Regeln) */
+function botPwAbilities(p){
+  return String(p.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim().match(/^([+\u2212-]?)(\d+|X):\s*(.+)$/)).filter(Boolean).map(m => ({cost:m[2] === "X" ? null : (m[1] === "+" ? 1 : m[1] ? -1 : 0) * +m[2], text:m[3], line:m[0]})).filter(a => a.cost != null);
+}
+function botPwEffect(p, ab){
+  const card = {n:p.n, o:ab.text};
+  const rem = removalOf(card), dr = /\b(?:target player|target opponent|each opponent|each player) draws?\b/i.test(ab.text) ? 0 : drawCount(card), bf = burnFace(card);
+  const tk = ab.text.match(/^create (a|an|one|two|three|\d+) (\d+\/\d+ [a-z ]+?) creature tokens?(?: with ([a-z, ]+?))?\.?$/i);
+  const remT = rem && rem.kind !== "edict" ? bestTarget((rem.any ? S.bf.filter(x => !isLand(x)) : myCreatures()).filter(myTargetable), remFits(rem, false), remScore(rem)) : null;
+  return {rem: rem && (rem.kind === "edict" ? myCreatures().length > 0 : !!remT) ? rem : null, remT, dr, bf, tk};
+}
+function botPlaneswalkers(){
+  BOT.bf.filter(c => /\bPlaneswalker\b/.test(c.type || "") && !isCreature(c)).forEach(p => {
+    if(p.loyKey === turnKey()) return;
+    if(p.c == null || p.c === 0 && p.loy != null && !p.cn){ p.c = parseInt(p.loy, 10) || 0; p.cn = "loyalty"; }
+    const abs = botPwAbilities(p).map(a => ({...a, fx:botPwEffect(p, a)})); if(!abs.length) return;
+    const known = a => !!(a.fx.rem || a.fx.dr || a.fx.bf || a.fx.tk);
+    const lethalBurn = abs.find(a => a.fx.bf && a.fx.bf >= S.life && p.c + a.cost >= 0);
+    const minusRem = abs.filter(a => a.cost < 0 && a.fx.rem && p.c + a.cost > 0 && (a.fx.remT ? threatScore(a.fx.remT) >= 2.5 : true)).sort((a, b) => a.cost - b.cost)[0];
+    const plus = abs.filter(a => a.cost >= 0).sort((a, b) => (known(b) - known(a)) || (b.cost - a.cost))[0];
+    const ab = lethalBurn || minusRem || plus; if(!ab) return;
+    p.c += ab.cost; p.loyKey = turnKey();
+    botLog(`${p.n}: ${ab.cost > 0 ? "+" : ""}${ab.cost} – ${ab.text.slice(0, 140)} (Loyalität ${p.c})`);
+    const fx = ab.fx;
+    if(fx.rem && fx.rem.kind === "edict"){ const t = myCreatures().sort((a, b) => threatScore(a) - threatScore(b))[0]; if(t){ botLog(`${p.n}: du opferst ${t.n}`); moveCard(t.u, "gy"); } }
+    else if(fx.rem){ if(!applyRemovalToMe({n:p.n, o:ab.text}, fx.rem) && fx.rem.face && meTargetable()){ const v = oppDmgToMe(fx.rem.amount, p.n); S.life -= v; botLog(`${p.n}: ${v} Schaden an dich`); } }
+    else if(fx.bf){ const v = oppDmgToMe(fx.bf, p.n); S.life -= v; botLog(`${p.n}: ${v} Schaden an dich (Leben ${S.life})`); }
+    if(fx.dr) botDraw(fx.dr);
+    if(fx.tk) botTokens(fx.tk[2], nWord(fx.tk[1]) || +fx.tk[1] || 1, false, fx.tk[3] || "");
+    if(!known(ab)) botLog(`(${p.n}: Wirkung bitte selbst umsetzen)`);
+    if(p.c <= 0) botToZone(p, "gy");
+    botChanged(); commit();
+  });
 }
 /* eingebaute Regeln: einen Zauber mit bekanntem Effekt ausführen */
 function heurResolve(c){
@@ -2370,7 +2404,7 @@ function botCastHeur(c, why){
   botLog(`${isPermanentType(c) ? "spielt" : "wirkt"} ${c.n}${why ? " – " + why : ""}`);
   heurResolve(c);
   if(!isPermanentType(c)) BOT.gy.push(c);
-  else if(!removalOf(c) && !etbRemoval(c) && !isCreature(c) && !isLand(c) && c.o && !/^\{T\}: Add/.test(c.o) && /Planeswalker/.test(c.type)) botLog(`(${c.n}: Fähigkeiten bitte selbst im Blick behalten)`);
+  else if(!removalOf(c) && !etbRemoval(c) && !isCreature(c) && !isLand(c) && c.o && !/^\{T\}: Add/.test(c.o) && /Planeswalker/.test(c.type) && !botPwAbilities(c).length) botLog(`(${c.n}: Fähigkeiten bitte selbst im Blick behalten)`);
   return true;
 }
 function heldInteraction(){ return BOT.hand.filter(c => isInstant(c) && (counterMatch(c, {type:"Sorcery"}) || counterMatch(c, {type:"Creature"}) || removalOf(c) || (pumpOf(c) && BOT.bf.some(isCreature)))); }
@@ -2515,6 +2549,7 @@ function heurMain2(){
   BOT.hand.filter(c => isInstant(c) && drawCount(c) && !removalOf(c) && !counterMatch(c, {type:"Creature"})).forEach(c => {
     if(manaUnits().length - (c.cmc || 0) >= reserve) botCastHeur(c, "am Zugende");
   });
+  botPlaneswalkers(); // Nacht 29.11.2026
 }
 function delneyFor(c){
   if(S.bf.includes(c)) return S.bf.some(x => !x.fd && /Creatures you control with power 2 or less can't be blocked by creatures with power 3 or greater/i.test(x.o || ""));
@@ -13549,7 +13584,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.11.29-3";
+const APP_VERSION = "2026.11.29-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
