@@ -1,4 +1,4 @@
-// KI verbessern (29.11.2026): im klaren Vorteil nimmt die KI Abtausche im Angriff an; KI-Planeswalker nutzen ihre Loyalitätsfähigkeiten
+// KI verbessern (29.11.2026): im klaren Vorteil nimmt die KI Abtausche im Angriff an; KI-Planeswalker nutzen ihre Loyalitätsfähigkeiten; KI-Auren und -Ausrüstung
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -45,6 +45,23 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Gedankenleser")))'); const p = ev('BOT.bf.find(c => c.n === "Gedankenleser")');
     check(p && p.c === 3, `Planeswalker: kommt mit 3 Loyalität (${p && p.c})`); const h0 = ev('BOT.hand.length');
     ev('withBot("bot", () => botPlaneswalkers())'); check(ev('BOT.hand.length') === h0 + 1 && p.c === 4, `Planeswalker: +1 zieht eine Karte (${p.c})`); }
+
+  // Auren und Ausrüstung der KI
+  const bcard = (n, type, o, x = {}) => { w.__b = ev('newCard')({n, type, o, img:null, ...x}); return w.__b; };
+  // 9: Ausrüstung: KI rüstet die stärkste Kreatur aus, Bonus zählt
+  reset(); { const a = cr('Klein', 1, 1), b = cr('Gross', 3, 3); bcard('Schwert', 'Artifact — Equipment', 'Equipped creature gets +2/+2.\nEquip {1}'); ev('BOT.bf.push(window.__b); for(let i = 0; i < 2; i++) BOT.bf.push(newCard({n:"Insel", type:"Basic Land — Island", o:"{T}: Add {U}."})); botChanged()');
+    ev('withBot("bot", () => botEquip())'); const sw = ev('BOT.bf.find(c => c.n === "Schwert")');
+    check(sw.eq === b.u && ev('power')(b) === 5 && ev('tough')(b) === 5 && ev('BOT.bf.filter(c => c.n === "Insel" && c.tap).length') === 1, `Ausrüstung: Gross 5/5, ein Land getappt (${ev('power')(b)}/${ev('tough')(b)})`);
+    ev('withBot("bot", () => botToZone(BOT.bf.find(c => c.n === "Gross"), "gy"))'); check(!sw.eq && ev('BOT.bf.some(c => c.n === "Schwert")'), 'Ausrüstung: Kreatur stirbt – Ausrüstung bleibt, gelöst'); }
+  // 10: Aura mit Bonus auf eigene Kreatur, mit Schlüsselwort
+  reset(); { const b = cr('Bär', 2, 2); bcard('Flügel', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +1/+1 and has flying.', {mc:'', cmc:0}); ev('BOT.hand.push(window.__b); botChanged()');
+    ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Flügel")))'); const au = ev('BOT.bf.find(c => c.n === "Flügel")');
+    check(au && au.eq === b.u && ev('power')(b) === 3 && ev('kwHas')(b, 'flying'), `Aura: Bär 3/3 fliegt (${ev('power')(b)})`);
+    ev('withBot("bot", () => botToZone(BOT.bf.find(c => c.n === "Bär"), "gy"))'); check(ev('BOT.gy.some(c => c.n === "Flügel")'), 'Aura: Kreatur stirbt – Aura in den Friedhof'); }
+  // 11: Aura mit Malus auf meine Kreatur
+  reset(); { const m = mine('Mein Riese', '', 5, 5); bcard('Fluch', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets -3/-3.', {mc:'', cmc:0}); ev('BOT.hand.push(window.__b); botChanged()');
+    ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Fluch")))'); check(ev('power')(m) === 2 && ev('tough')(m) === 2, `Aura: mein Riese 2/2 (${ev('power')(m)}/${ev('tough')(m)})`);
+    ev('moveCard')(m.u, 'gy'); await wait(50); check(ev('BOT.gy.some(c => c.n === "Fluch")'), 'Aura: mein Riese weg – KI-Aura in den Friedhof'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

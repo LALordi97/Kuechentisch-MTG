@@ -556,6 +556,7 @@ function moveCard(u, to, where){
     if(to === "gy" || to === "ex") setTimeout(() => { const g = findCard(c.u); if(g && (g.z === "gy" || g.z === "ex")){ moveCard(c.u, "bf"); c.tap = true; act(`${c.n} kehrt getappt ins Spiel zurück (Earthbend)`); commit(); } }, 0);
   }
   if(to === "bf" && (from === "gy" || from === "library") && isCreature(c) && [S, ...Object.values(others)].some(o => (Array.isArray(o && o.bf) ? o.bf : []).some(x => x && !x.fd && (x.n === "Grafdigger's Cage" || /Creature cards in graveyards and libraries can't enter the battlefield/i.test(x.o || ""))))){ toast(`<b>Grafdigger's Cage:</b> ${esc(c.n)} kann nicht aus ${from === "gy" ? "dem Friedhof" : "der Bibliothek"} ins Spiel kommen.`); act(`${c.n}: von Grafdigger's Cage verhindert`); return; }
+  if(from === "bf" && to !== "bf" && typeof BOTS !== "undefined" && BOTS) Object.keys(BOTS).forEach(id => { const b = BOTS[id]; if(!b || !b.active || !Array.isArray(b.bf)) return; const l = b.bf.filter(x => x.eq === c.u); if(l.length) withBot(id, () => { l.forEach(x => { delete x.eq; if(/\bAura\b/.test(x.type || "")){ botToZone(x, "gy"); botLog(`${x.n} kommt in den Friedhof (nichts mehr verzaubert)`); } }); botChanged(); }); }); // KI-Auren auf meinen Karten (Nacht 29.11.2026)
   if(from === "bf" && to !== "bf") S.bf.filter(x => x.eq === c.u).forEach(x => {
     delete x.eq;
     if(x.bestowed){ delete x.bestowed; act(`${x.n} ist wieder eine Kreatur (Bestow)`); }
@@ -2101,7 +2102,7 @@ function lifeBoost(c){
 const isPermanentType = c => /\b(Creature|Artifact|Enchantment|Planeswalker|Battle|Land)\b/.test(c.type || "");
 const isInstant = c => /\bInstant\b/.test(c.type || "") || /\bFlash\b/i.test((c.o || "").split("\n")[0]);
 const kwHas = (c, k) => !(c.tkwOff && c.tkwOff.includes(k)) && !(k === "flying" && typeof hammerLoses === "function" && hammerLoses(c)) && kwHas0(c, k);
-const attachKw = (c, k) => typeof S !== "undefined" && S && Array.isArray(S.bf) && !!c && !!c.u && S.bf.some(x => x.eq === c.u && x !== c && (() => { const m = String(x.o || "").match(/(?:Enchanted|Equipped) creature (?:gets [+-]\d+\/[+-]\d+(?: for each \+1\/\+1 counter on this Aura)? and )?has ([a-z ,]+?)(?: and ward \{\d+\})?(?:\.|$)/im); return !!m && m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map(s => s.trim().toLowerCase()).includes(k); })());
+const attachKw = (c, k) => typeof S !== "undefined" && S && Array.isArray(S.bf) && !!c && !!c.u && attachPool().some(x => x.eq === c.u && x !== c && (() => { const m = String(x.o || "").match(/(?:Enchanted|Equipped) creature (?:gets [+-]\d+\/[+-]\d+(?: for each \+1\/\+1 counter on this Aura)? and )?has ([a-z ,]+?)(?: and ward \{\d+\})?(?:\.|$)/im); return !!m && m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map(s => s.trim().toLowerCase()).includes(k); })());
 const kwHas0 = (c, k) => (c.kwc || []).includes(k) || (c.ntkw || []).includes(k) || tribalKw(c, k) || (typeof nightKw === "function" && nightKw(c, k)) || (typeof night21Kw === "function" && night21Kw(c, k)) || (typeof night22Kw === "function" && night22Kw(c, k)) || (typeof night23Kw === "function" && night23Kw(c, k)) || (typeof night24Kw === "function" && night24Kw(c, k)) || (typeof night26Kw === "function" && night26Kw(c, k)) || (typeof night27Kw === "function" && night27Kw(c, k)) || (typeof night28Kw === "function" && night28Kw(c, k)) ||
   (k === "first strike" && (/^During your turn, (?:this creature|[^,]+?) has first strike/im.test(c.o || "") || /^(?:This creature|[^.\n]+?) has first strike during your turn/im.test(c.o || "")) && typeof TURN !== "undefined" && TURN.active === me.id) ||
   chosenKwFor(c, k) ||
@@ -2165,7 +2166,7 @@ function botDraw(n = 1){
   return true;
 }
 function botRemove(c){ const i = BOT.bf.indexOf(c); if(i >= 0) BOT.bf.splice(i, 1); }
-function botToZone(c, zone){ if(zone === "gy" && c.dieEx && typeof turnKey === "function" && c.dieEx === turnKey()){ zone = "ex"; delete c.dieEx; } if(zone === "gy" && /\bCreature\b/.test(c.type || "") && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && typeof LIESA_RE !== "undefined" && LIESA_RE.test(x.o || "")) && BOT.bf.includes(c)) zone = "ex"; const reb = zone === "gy" && !c.tok && c.rebirth && typeof turnKey === "function" && c.rebirth === turnKey(); if(reb){ delete c.rebirth; botRemove(c); c.tap = true; c.c = 0; BOT.bf.push(c); return; } if(zone === "gy" && !c.tok && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && /^If a card would be put into an opponent's graveyard from anywhere, exile it instead/im.test(x.o || ""))) zone = "ex"; if(zone === "gy" && typeof S !== "undefined" && S.bf && sanctifierHits(c)) zone = "ex"; botRemove(c); c.tap = false; c.sick = false; c.c = 0; if(c.tok) return; if(zone === "gy" && typeof dauthiMine === "function" && dauthiMine()){ zone = "ex"; c.void = true; } (zone === "hand" ? BOT.hand : zone === "ex" ? BOT.ex : BOT.gy).push(c); }
+function botToZone(c, zone){ if(BOT.bf.includes(c)){ BOT.bf.filter(x => x !== c && x.eq === c.u).forEach(x => { delete x.eq; if(/\bAura\b/.test(x.type || "")){ botToZone(x, "gy"); botLog(`${x.n} kommt in den Friedhof (nichts mehr verzaubert)`); } }); delete c.eq; } if(zone === "gy" && c.dieEx && typeof turnKey === "function" && c.dieEx === turnKey()){ zone = "ex"; delete c.dieEx; } if(zone === "gy" && /\bCreature\b/.test(c.type || "") && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && typeof LIESA_RE !== "undefined" && LIESA_RE.test(x.o || "")) && BOT.bf.includes(c)) zone = "ex"; const reb = zone === "gy" && !c.tok && c.rebirth && typeof turnKey === "function" && c.rebirth === turnKey(); if(reb){ delete c.rebirth; botRemove(c); c.tap = true; c.c = 0; BOT.bf.push(c); return; } if(zone === "gy" && !c.tok && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && /^If a card would be put into an opponent's graveyard from anywhere, exile it instead/im.test(x.o || ""))) zone = "ex"; if(zone === "gy" && typeof S !== "undefined" && S.bf && sanctifierHits(c)) zone = "ex"; botRemove(c); c.tap = false; c.sick = false; c.c = 0; if(c.tok) return; if(zone === "gy" && typeof dauthiMine === "function" && dauthiMine()){ zone = "ex"; c.void = true; } (zone === "hand" ? BOT.hand : zone === "ex" ? BOT.ex : BOT.gy).push(c); }
 
 /* --- Mana mit Farben --- */
 const COLORS = ["W","U","B","R","G"];
@@ -2351,7 +2352,31 @@ function castFromHand(c, plan, extra){
   const fromCz = BOT.cz.includes(c);
   if(fromCz){ BOT.cz.splice(BOT.cz.indexOf(c), 1); BOT.cmdCasts++; c.cmdr = true; }
   else BOT.hand.splice(BOT.hand.indexOf(c), 1);
-  if(isPermanentType(c)){ c.sick = true; c.tap = false; BOT.bf.push(c); if(/\bPlaneswalker\b/.test(c.type || "") && c.loy != null && !(c.c > 0)){ c.c = parseInt(c.loy, 10) || 0; c.cn = "loyalty"; } } // Loyalität (Nacht 29.11.2026)
+  if(isPermanentType(c)){ c.sick = true; c.tap = false; BOT.bf.push(c); if(/\bPlaneswalker\b/.test(c.type || "") && c.loy != null && !(c.c > 0)){ c.c = parseInt(c.loy, 10) || 0; c.cn = "loyalty"; } botAuraAttach(c); } // Loyalität, Auren (Nacht 29.11.2026)
+}
+/* KI verbessern (29.11.2026): Auren und Ausrüstung der KI wirken auf ihre Kreaturen (und KI-Auren auf meine) */
+function attachPool(){
+  const out = Array.isArray(S && S.bf) ? S.bf.slice() : [];
+  if(typeof BOTS !== "undefined" && BOTS) for(const b of Object.values(BOTS)) if(b && b.active && Array.isArray(b.bf)) for(const x of b.bf) if(x && x.eq) out.push(x);
+  return out;
+}
+const AURA_BAD_RE = /Enchanted creature (?:gets -|can't attack|can't block|doesn't untap|loses all abilities)|Enchanted creature's controller/i;
+function botAuraAttach(c){
+  if(!/\bAura\b/.test(c.type || "") || !/^Enchant creature\s*$/im.test(c.o || "") || c.eq) return;
+  if(AURA_BAD_RE.test(c.o || "")){
+    const t = bestTarget(myCreatures().filter(myTargetable)); if(!t) return;
+    c.eq = t.u; botLog(`${c.n} verzaubert ${t.n}${/can't attack|can't block|doesn't untap/i.test(c.o || "") ? " (Einschränkung bitte beachten)" : ""}`); return;
+  }
+  const own = BOT.bf.filter(x => isCreature(x) && x !== c).sort((a, b) => (power(b) + (kwHas(b, "flying") ? 2 : 0)) - (power(a) + (kwHas(a, "flying") ? 2 : 0)));
+  if(own[0]){ c.eq = own[0].u; botLog(`${c.n} verzaubert ${own[0].n}`); }
+}
+function botEquip(){
+  BOT.bf.filter(e => /\bEquipment\b/.test(e.type || "") && !(e.eq && BOT.bf.some(x => x.u === e.eq && isCreature(x)))).forEach(e => {
+    const m = String(e.o || "").match(/^Equip\s*((?:\{[^}]+\})+)\s*$/m); if(!m) return;
+    const crs = BOT.bf.filter(x => isCreature(x) && !BOT.bf.some(y => y !== e && y.eq === x.u && /\bEquipment\b/.test(y.type || ""))).sort((a, b) => (power(b) + (kwHas(b, "flying") ? 2 : 0) + (b.sick ? -1 : 0)) - (power(a) + (kwHas(a, "flying") ? 2 : 0) + (a.sick ? -1 : 0)));
+    if(!crs[0]) return; const plan = planPayment(m[1]); if(!plan) return;
+    payPlan(plan); e.eq = crs[0].u; botLog(`rüstet ${crs[0].n} mit ${e.n} aus (${m[1]})`);
+  });
 }
 /* KI verbessern (29.11.2026): Loyalitätsfähigkeiten der KI-Planeswalker (eingebaute Regeln) */
 function botPwAbilities(p){
@@ -2528,6 +2553,7 @@ function heurPrecombat(){
     if((!isInstant(c) && sc(t) >= 2.5) || urgent) botCastHeur(c, `gegen ${t.n}`);
   });
   if(held) botLog("hält Mana für einen Kampftrick zurück");
+  if(!held) botEquip(); // Nacht 29.11.2026
 }
 function heurMain2(){
   const myHand = S.hand.length;
@@ -6999,7 +7025,7 @@ function attachBoost(c){
   if(typeof S === "undefined" || !S || !Array.isArray(S.bf) || !c || !c.u) return {p:0, t:0};
   let p = 0, t = 0;
   if(c.stk){ p += c.stk.p || 0; t += c.stk.t || 0; }
-  for(const x of S.bf){ if(x.eq !== c.u || x === c) continue; const m = String(x.o || "").match(/(?:Enchanted|Equipped) creature gets ([+-]\d+)\/([+-]\d+)(?! for each)/i); if(m){ p += +m[1]; t += +m[2]; } const ec = String(x.o || "").match(/Equipped creature gets \+(\d+)\/\+(\d+) for each \+1\/\+1 counter on this Equipment/i); if(ec){ p += +ec[1] * Math.max(0, x.c || 0); t += +ec[2] * Math.max(0, x.c || 0); } const ea = String(x.o || "").match(NYXBORN_RE); if(ea){ p += +ea[1] * Math.max(0, x.c || 0); t += +ea[2] * Math.max(0, x.c || 0); } }
+  for(const x of attachPool()){ if(x.eq !== c.u || x === c) continue; const m = String(x.o || "").match(/(?:Enchanted|Equipped) creature gets ([+-]\d+)\/([+-]\d+)(?! for each)/i); if(m){ p += +m[1]; t += +m[2]; } const ec = String(x.o || "").match(/Equipped creature gets \+(\d+)\/\+(\d+) for each \+1\/\+1 counter on this Equipment/i); if(ec){ p += +ec[1] * Math.max(0, x.c || 0); t += +ec[2] * Math.max(0, x.c || 0); } const ea = String(x.o || "").match(NYXBORN_RE); if(ea){ p += +ea[1] * Math.max(0, x.c || 0); t += +ea[2] * Math.max(0, x.c || 0); } }
   return {p, t};
 }
 /* Aura kommt ins Spiel: woran wird sie angelegt? */
@@ -13584,7 +13610,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.11.29-4";
+const APP_VERSION = "2026.11.29-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
