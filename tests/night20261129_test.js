@@ -13,7 +13,7 @@ const open = () => !$('#modal').hidden;
 const click = async t => { const b = [...d.querySelectorAll('#modalBox button')].find(b => b.textContent.trim().startsWith(t)); if(b){ b.click(); await wait(40); } return !!b; };
 const clickCard = async t => { const el = [...d.querySelectorAll('#modalBox .card')].find(e => e.textContent.includes(t)); if(el){ el.click(); await wait(40); } return !!el; };
 const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.textContent);
-const AUTO = ["Rally at the Hornburg", "Ram Through", "Reconnaissance", "Return of the Wildspeaker", "Return to Dust", "Ripples of Undeath", "Ramos, Dragon Engine", "Rancor", "Raven Eagle", "Refurbished Familiar", "Regal Behemoth", "Renewed Solidarity", "Resplendent Angel", "Rhet-Tomb Mystic", "Righteous Valkyrie", "Rishkar's Expertise", "Rites of Flourishing", "Sage of the Skies", "Sam, Loyal Attendant", "Sandman, Shifting Scoundrel", "Sapling Nursery", "Saruman, the White Hand", "Satoru, the Infiltrator"];
+const AUTO = ["Rally at the Hornburg", "Ram Through", "Reconnaissance", "Return of the Wildspeaker", "Return to Dust", "Ripples of Undeath", "Ramos, Dragon Engine", "Rancor", "Raven Eagle", "Refurbished Familiar", "Regal Behemoth", "Renewed Solidarity", "Resplendent Angel", "Rhet-Tomb Mystic", "Righteous Valkyrie", "Rishkar's Expertise", "Rites of Flourishing", "Sage of the Skies", "Sam, Loyal Attendant", "Sandman, Shifting Scoundrel", "Sapling Nursery", "Saruman, the White Hand", "Satoru, the Infiltrator", "Ripples of Potential", "Relic of Progenitus", "Sarkhan, Soul Aflame", "Sauron's Ransom", "Saw in Half"];
 (async () => {
   $('#lName').value = 'Lukas'; $('#lSolo').click(); await wait(30); ev('closeModal()'); ev('LOOK.autoPay = false');
   ev('startBot("Test", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})))'); ev('injectBot(); commit()'); await wait(30);
@@ -135,6 +135,41 @@ const AUTO = ["Rally at the Hornburg", "Ram Through", "Reconnaissance", "Return 
     check(S().hand.length - h0 === 1, `Satoru: mit Mana gewirkt – zieht nicht (${S().hand.length - h0})`);
     const b3 = N('Bär3', 'Creature — Bear', '', {pw:2, tg:2}); b3.wasCast = true; b3.spent = {}; put(b3); pr = ev('runTrigger')(st, abil(st, /draw a card/), {kind:"enter", c:b3}); await wait(200); await drain(); await pr;
     check(S().hand.length - h0 === 2, `Satoru: gratis gewirkt – zieht (${S().hand.length - h0})`); }
+
+  // Ripples of Potential: Proliferate, dann ausphasen
+  await reset(); { const rp = C('Ripples of Potential'), b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}), g = N('Riese', 'Creature — Giant', '', {pw:4, tg:4}); b.c = 1; g.c = 2; put(b, g);
+    const pr = spell('Ripples of Potential'); await wait(200); await clickCard('Bär'); await clickCard('Riese'); await click('Fertig'); await click('OK'); await wait(300); await clickCard('Riese'); await click('Fertig'); await click('OK'); await wait(300); await drain(); await pr;
+    check(b.c === 2 && g.c === 3 && g.phased && !b.phased, `Ripples of Potential: Marken 2/3, Riese phast aus (${b.c}, ${g.c}, ${!!g.phased}, ${!!b.phased})`); }
+  // Relic of Progenitus: KI verbannt ein Land aus dem Friedhof, ich wähle selbst
+  await reset(); { const rl = C('Relic of Progenitus'); put(rl); ev('BOT.gy = [newCard({n:"Toter Drache", type:"Creature — Dragon", o:"", cmc:6}), newCard({n:"KI-Land", type:"Basic Land — Island", o:""})]; botChanged()');
+    const pr = run(rl, /Target player exiles a card/); await wait(200); await click('KI'); await wait(300); await drain(); await pr;
+    check(ev('BOT.ex.some(c => c.n === "KI-Land")') && ev('BOT.gy.length') === 1, 'Relic of Progenitus: KI verbannt das Land');
+    S().gy.push(N('A', 'Instant', ''), N('B', 'Instant', '')); const pr2 = run(rl, /Target player exiles a card/); await wait(200); await click('Du'); await wait(200); await clickCard('B'); await wait(200); await drain(); await pr2;
+    check(S().ex.some(c => c.n === 'B') && S().gy.length === 1, 'Relic of Progenitus: ich verbanne B'); }
+  // Sarkhan: wird Kopie eines Drachen, behält Namen
+  await reset(); { const sk = C('Sarkhan, Soul Aflame', {pw:2, tg:2}), dr = N('Feuerdrache', 'Creature — Dragon', 'Flying', {pw:5, tg:5, kw:['Flying']}); put(sk, dr);
+    const pr = ev('runTrigger')(sk, abil(sk, /become a copy/), {kind:"enter", c:dr}); await wait(200); await click('Ja'); await wait(200); await drain(); await pr;
+    check(sk.n === 'Sarkhan, Soul Aflame' && pt(sk) === '5/5' && kw(sk, 'flying') && /Legendary/.test(sk.type) && /Dragon/.test(sk.type), `Sarkhan: 5/5 fliegender legendärer Drache, Name bleibt (${sk.n}, ${pt(sk)}, ${sk.type})`); }
+  // Sauron's Ransom: KI teilt, ich nehme den offenen Stapel
+  await reset(); { ev('S.library = ["Gross", "Mittel", "Klein", "Land"].map((n, i) => newCard({n, type: n === "Land" ? "Basic Land — Swamp" : "Creature — Bear", o:"", cmc:[6, 3, 1, 0][i]})).concat(S.library)');
+    const pr = spell("Sauron's Ransom"); await wait(300); const txt = d.querySelector('#modalBox') ? d.querySelector('#modalBox').textContent : ''; await click('Offener'); await wait(300); await drain(); await pr;
+    const inHand = S().hand.map(c => c.n), inGy = S().gy.map(c => c.n);
+    check(inHand.length + inGy.length === 4 && inHand.length >= 1 && inGy.length >= 1 && !inHand.includes('Gross'), `Sauron's Ransom: Hand ${inHand.join(',')} / Friedhof ${inGy.join(',')}`); }
+  // Saw in Half: eigene Kreatur → zwei halbe Kopien
+  await reset(); { const g = N('Riese', 'Creature — Giant', '', {pw:5, tg:3}); put(g); const pr = spell('Saw in Half'); await wait(200); await clickCard('Riese'); await wait(300); await drain(); await pr;
+    const k = S().bf.filter(c => c.tok && c.n === 'Riese'); check(S().gy.includes(g) && k.length === 2 && k.every(c => pt(c) === '3/2'), `Saw in Half: zwei 3/2-Kopien (${k.map(pt).join(',')})`); }
+  await reset(); { const o = opp('KI-Riese', {pw:4, tg:5}); const pr = spell('Saw in Half'); await wait(200); await clickCard('KI-Riese'); await wait(400); await drain(); await pr;
+    check(ev('BOT.gy.some(c => c.n === "KI-Riese")') && ev('BOT.bf.filter(c => c.tok && c.n === "KI-Riese" && c.pw === 2 && c.tg === 3).length') === 2, `Saw in Half: KI erhält zwei 2/3-Kopien (${ev('BOT.bf.map(c => c.n + c.pw + "/" + c.tg).join(",")')})`); }
+
+  // Anfragen bei menschlichen Mitspielern (receiveReq)
+  { const sent = []; const orig = w.sendTo; w.sendTo = (to, m) => sent.push(m);
+    await reset(); { const g = N('Mein Riese', 'Creature — Giant', '', {pw:5, tg:5}); S().gy.push(g); ev('receiveReq')({req:{kind:"halfCopies", u:g.u, p:3, t:3, src:"Saw in Half"}, by:"Anna", from:"p2", id:1}); await wait(300); await drain();
+      check(S().bf.filter(c => c.tok && c.n === 'Mein Riese' && pt(c) === '3/3').length === 2 && sent.some(m => m.data && m.data.ok), 'Saw in Half beim Mitspieler: zwei 3/3-Kopien'); }
+    await reset(); { S().gy.push(N('X1', 'Instant', ''), N('X2', 'Instant', '')); ev('receiveReq')({req:{kind:"gyExileOwn", src:"Relic"}, by:"Anna", from:"p2", id:2}); await wait(200); await clickCard('X2'); await wait(200); await drain();
+      check(S().ex.some(c => c.n === 'X2') && sent.some(m => m.data && m.data.card === 'X2'), 'Relic beim Mitspieler: wählt X2'); }
+    await reset(); { const cs = ['K1', 'K2', 'K3', 'K4'].map(n => ({n, u:'u' + n, type:'Instant', o:''})); ev('receiveReq')({req:{kind:"splitPiles", cards:cs, src:"Sauron's Ransom"}, by:"Anna", from:"p2", id:3}); await wait(200); await clickCard('K1'); await clickCard('K3'); await click('Fertig'); await wait(200);
+      const r = sent.find(m => m.id === 3); check(r && JSON.stringify(r.data.down) === JSON.stringify(['uK1', 'uK3']), `Sauron's Ransom beim Mitspieler: verdeckt K1, K3 (${r && JSON.stringify(r.data)})`); }
+    w.sendTo = orig; }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

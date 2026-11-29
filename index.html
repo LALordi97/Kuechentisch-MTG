@@ -5524,6 +5524,10 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^until end of turn, (this creature|[^,]+?) gets ([+-]\d+\/[+-]\d+) and gains ([a-z ,]+)$/i))) return matchStep2(`${m[1]} gets ${m[2]} and gains ${m[3]} until end of turn`, src, full, SELF); // Resplendent Angel
   if((m = p.match(/^(?:you may )?cast a spell with mana value (\d+) or less from your hand without paying its mana cost$/i))) return [{t:"freeFromHand", mvMax:+m[1]}]; // Rishkar's Expertise
   if(/^treefolk and forests you control gain indestructible until end of turn$/i.test(p)) return [{t:"saplingInd"}]; // Sapling Nursery
+  if(/had a counter put on them this way\. Those permanents phase out/i.test(full || "") && /^(?:proliferate(?:, then choose any number of permanents you control that had a counter put on them this way)?|(?:then )?choose any number of permanents you control that had a counter put on them this way)$/i.test(p)) return [/^proliferate/i.test(p) ? {t:"ripplesPot"} : {t:"skip"}]; // Ripples of Potential
+  if(/^those permanents phase out$/i.test(p) && /had a counter put on them this way\. Those permanents phase out/i.test(full || "")) return [{t:"skip"}];
+  if(/^target player exiles a card from their graveyard$/i.test(p)) return [{t:"relicOne"}]; // Relic of Progenitus
+  if((m = p.match(/^you may have (?:[A-Z][\w']*|this creature) become a copy of it until end of turn, except its name is (.+?) and it's legendary in addition to its other types$/))) return [{t:"sarkhanCopy", name:m[1]}]; // Sarkhan, Soul Aflame
   if(/^add an additional one mana of any color$/i.test(p) && REGAL_RE.test((src && src.o) || "")) return [{t:"skip"}]; // Regal Behemoth: in kinnanBonus
   if(/^copy this spell$/i.test(p) && /^When you cast this spell, if you've cast another spell this turn, copy this spell/im.test((src && src.o) || "")) return [{t:"copySelfSpell"}]; // Sage of the Skies
   // Nacht 28.11.2026
@@ -6061,6 +6065,8 @@ function matchStep2(p, src, full, SELF){
       [/^each opponent discards a card\. For each opponent who can't, you draw a card/i, "familiar"],
       [/^mill three cards\. Then you may pay \{1\} and 3 life\. If you do, put a card from among those cards into your hand/i, "ripplesUndeath"],
       [/^for each token you control of the chosen type that entered this turn, create a token that's a copy of it/i, "solidarity"],
+      [/^Choose an opponent\. They look at the top four cards of your library and separate them into a face-down pile and a face-up pile\. Put one pile into your hand and the other into your graveyard/i, "sauronRansom"],
+      [/^Destroy target creature\. If that creature dies this way, its controller creates two tokens that are copies of that creature, except their power is half that creature's power and their toughness is half that creature's toughness/i, "sawHalf"],
       [/^Choose target nonlegendary creature\. The next time one or more creatures or planeswalkers enter this turn, they enter as copies of the chosen creature/i, "reflection"],
       [/^Choose a creature type\. Reveal cards from the top of your library until you reveal a creature card of that type\. Put that card onto the battlefield and shuffle the rest into your library/i, "riptide"],
       [/^draw a card, then you may put a permanent card with mana value less than or equal to the number of lands you control from your hand onto the battlefield tapped/i, "vestige"],
@@ -7648,6 +7654,7 @@ async function proliferate(src){
   (p || []).forEach(x => { if(!S.bf.includes(x)) return; x.c += x.c > 0 ? 1 : -1; if(x.c > 0 && isCreature(x)) abilEvent({kind:"countersOn", c:x}); });
   for(const o of opps){ if(await confirmMay(src, `${o.name} eine weitere Giftmarke geben (Proliferate)`)) hitOpponent(o.id, {kind:"poison", amount:1, src:src.n}); }
   act(`${src.n}: Proliferate${p && p.length ? " auf " + p.map(x => x.n).join(", ") : ""}`); commit();
+  return p || [];
 }
 /* Initiative und Undercity */
 const UNDERCITY = {
@@ -9733,6 +9740,58 @@ async function runSteps(steps, src, ctx = {}){
         if(!(await payFor({n:src.n, mc:"{1}", type:"Ability"}))) break;
         S.life -= 3; const p = await pickCards(`${src.n}: welche Karte auf die Hand?`, there, 1, {none:"Erste"}); const c = (p && p[0]) || there[0];
         if(S.gy.includes(c)){ moveCard(c.u, "hand"); act(`${src.n}: zahlt {1} und 3 Leben, nimmt ${c.n} auf die Hand`); } commit(); break;
+      }
+      case "ripplesPot": {
+        const got = ((await proliferate(src)) || []).filter(c => S.bf.includes(c) && !c.phased); if(!got.length) break;
+        const p = (await pickCards(`${src.n}: welche davon phasen aus? (beliebig viele)`, got, got.length, {none:"Keine", min:0})) || [];
+        p.forEach(c => { c.phased = true; S.bf.filter(x => x.eq === c.u).forEach(x => { x.phased = true; }); }); if(p.length) act(`${src.n}: ${p.map(c => c.n).join(", ")} phasen aus`); commit(); break;
+      }
+      case "relicOne": {
+        const t = await pickTarget(`${src.n}: welcher Spieler verbannt eine Karte aus seinem Friedhof?`, "target player", false); if(!t || t.kind !== "player") break;
+        if(t.pid === me.id){ if(!S.gy.length){ act(`${src.n}: dein Friedhof ist leer`); break; } const p = await pickCards(`${src.n}: welche Karte aus deinem Friedhof verbannen?`, S.gy.slice(), 1, {none:"Erste"}); const c = (p && p[0]) || S.gy[0]; if(S.gy.includes(c)){ moveCard(c.u, "ex"); act(`${src.n}: du verbannst ${c.n} aus deinem Friedhof`); } commit(); break; }
+        const r = await requestOpp(t.pid, {kind:"gyExileOwn", src:src.n}); act(`${src.n}: ${oppByPid(t.pid)} verbannt ${r && r.card ? r.card : "nichts"} aus dem Friedhof`); commit(); break;
+      }
+      case "sarkhanCopy": {
+        const d = ctx.ev && ctx.ev.c; if(!d || d === src || !S.bf.includes(src) || !S.bf.includes(d)) break;
+        if(!(await confirmMay(src, `bis Ende des Zuges eine Kopie von ${d.n} werden`))) break;
+        applyCopy(src, d, me.id, {eot:true}); src.n = st.name; if(!/\bLegendary\b/.test(src.type || "")) src.type = "Legendary " + src.type;
+        act(`${st.name}: wird bis Ende des Zuges eine Kopie von ${d.n} (legendär, Name bleibt)`); commit(); break;
+      }
+      case "sauronRansom": {
+        const top = S.library.splice(0, 4); if(!top.length){ act(`${src.n}: Bibliothek leer`); break; }
+        const opps = liveOpps(); let down = [];
+        if(opps.length){
+          let pid = opps[0].id; if(opps.length > 1){ const t = await pickTarget(`${src.n}: welcher Gegner teilt die Stapel?`, "target opponent", false); if(t && t.pid !== me.id) pid = t.pid; }
+          const r = await requestOpp(pid, {kind:"splitPiles", cards:top.map(pubCard), src:src.n}); const us = r && Array.isArray(r.down) ? r.down : [];
+          down = top.filter(c => us.includes(c.u)); act(`${src.n}: ${oppByPid(pid)} teilt in ${down.length} verdeckte und ${top.length - down.length} offene Karte(n)`);
+        }
+        const up = top.filter(c => !down.includes(c));
+        const pile = await abilModal(`${src.n}: welcher Stapel kommt auf die Hand? (der andere in den Friedhof)`, (box, done) => {
+          box.append(Object.assign(document.createElement("p"), {textContent:`Offener Stapel (${up.length}): ${up.map(c => c.n).join(", ") || "leer"} – verdeckter Stapel: ${down.length} Karte(n).`}));
+          const row = document.createElement("div"); row.className = "row"; row.append(btn(`Offener Stapel (${up.length})`, () => done("up"), "primary"), btn(`Verdeckter Stapel (${down.length})`, () => done("down"), "primary")); box.append(row);
+        });
+        const take = pile === "down" ? down : up, rest = pile === "down" ? up : down;
+        S.hand.push(...take); S.gy.push(...rest);
+        act(`${src.n}: ${take.length} Karte(n) auf die Hand${take.length ? ` (${take.map(c => c.n).join(", ")})` : ""}, ${rest.length} in den Friedhof`);
+        await runSteps([{t:"ringTempt"}], src, ctx); commit(); break;
+      }
+      case "sawHalf": {
+        const t = await pickTarget(`${src.n}: welche Kreatur zerstören?`, "target creature", false); if(!t || t.kind !== "card") break;
+        const c = t.card, hp = Math.ceil(Math.max(0, power(c)) / 2), ht = Math.ceil(Math.max(0, isBotId(t.pid) || t.mine ? tough(c) : (Number(c.tg) || 0) + (Number(c.c) || 0)) / 2);
+        if(t.mine){
+          if(kwHas(c, "indestructible")){ act(`${src.n}: ${c.n} ist unzerstörbar`); break; }
+          moveCard(c.u, "gy"); abilEvent({kind:"die", c}, [c]);
+          if(!S.gy.includes(c)){ act(`${src.n}: ${c.n} stirbt nicht – keine Kopien`); break; }
+          ctx.last = c; await runSteps([{t:"tokenCopy", n:"two", who:"it", except:`it's a ${hp}/${ht}`}], src, ctx); act(`${src.n}: ${c.n} stirbt, du erhältst zwei ${hp}/${ht}-Kopien`); commit(); break;
+        }
+        hitOpponent(t.pid, {kind:"destroy", card:c.u, src:src.n});
+        await new Promise(res => setTimeout(res, 30));
+        if(isBotId(t.pid)){
+          withBot(t.pid, () => { if(!BOT.gy.some(x => x.u === c.u)){ botLog(`${c.n} stirbt nicht – keine Kopien (${src.n})`); return; } const b = BOT.gy.find(x => x.u === c.u);
+            for(let i = 0; i < 2; i++){ const k = newCard({n:b.n, img:b.img, back:b.back, type:/^Token\b/.test(b.type || "") ? b.type : "Token " + (b.type || ""), o:b.o || "", mc:b.mc || "", cmc:b.cmc || 0, pw:hp, tg:ht, kw:[...(b.kw || [])], tk:b.tk || [], tok:true}); k.sick = true; BOT.bf.push(k); }
+            botLog(`erhält zwei ${hp}/${ht}-Kopien von ${b.n} (${src.n})`); botChanged(); });
+        } else { const r = await requestOpp(t.pid, {kind:"halfCopies", u:c.u, p:hp, t:ht, src:src.n}); if(!(r && r.ok)) act(`${src.n}: ${c.n} stirbt nicht – keine Kopien`); }
+        act(`${src.n}: zerstört ${c.n} von ${oppByPid(t.pid)}`); commit(); break;
       }
       case "solidarity": {
         const ty = src.chosen; if(!ty){ act(`${src.n}: kein Kreaturtyp gewählt`); break; }
@@ -12553,6 +12612,14 @@ function receiveReq(m){
     if(c){ moveCard(c.u, q.kind === "exileThis" ? "ex" : "gy"); act(`${q.kind === "exileThis" ? "verbannt" : "wirft"} ${c.n}${q.kind === "exileThis" ? " aus der Hand" : " ab"} (${by}: ${src})`); commit(); }
     reply({ok:!!c, n:c && c.n}); return;
   }
+  if(q.kind === "gyExileOwn"){ queuedNow(async () => { if(!S.gy.length){ reply({card:null}); return; } const p = await pickCards(`${by} (${src}): welche Karte aus deinem Friedhof verbannen?`, S.gy.slice(), 1, {none:"Erste"}); const c = (p && p[0]) || S.gy[0]; if(S.gy.includes(c)){ moveCard(c.u, "ex"); act(`verbannt ${c.n} aus dem Friedhof (${by}: ${src})`); commit(); } reply({card:c.n}); }); return; } // Relic of Progenitus (Nacht 29.11.2026)
+  if(q.kind === "splitPiles"){ const cards = (Array.isArray(q.cards) ? q.cards : []).slice(0, 4); queuedNow(async () => { // Sauron's Ransom (Nacht 29.11.2026)
+    const us = await abilModal(`${by} (${src}): teile die Karten – angeklickte kommen in den verdeckten Stapel, der Rest offen. ${by} nimmt einen Stapel auf die Hand, der andere kommt in seinen Friedhof.`, (box, done) => {
+      const chosen = new Set(); const grid = document.createElement("div"); grid.className = "grid z-modal";
+      cards.forEach(c => { const el = cardEl({...c}, false, "hand"); el.style.setProperty("--w", "96px"); el.style.cursor = "pointer"; el.addEventListener("click", () => { if(chosen.has(c.u)) chosen.delete(c.u); else chosen.add(c.u); el.classList.toggle("picked", chosen.has(c.u)); }); grid.append(el); });
+      box.append(grid, btn("Fertig", () => done([...chosen]), "primary"));
+    }); reply({down:Array.isArray(us) ? us : []}); }); return; }
+  if(q.kind === "halfCopies"){ queuedNow(async () => { const c = S.gy.find(x => x.u === q.u); if(!c){ reply({ok:false}); return; } const p = Math.max(0, parseInt(q.p, 10) || 0), t = Math.max(0, parseInt(q.t, 10) || 0); const ctx = {last:c}; await runSteps([{t:"tokenCopy", n:"two", who:"it", except:`it's a ${p}/${t}`}], {n:`${by}: ${src}`}, ctx); act(`erhält zwei ${p}/${t}-Kopien von ${c.n} (${by}: ${src})`); commit(); reply({ok:true}); }); return; } // Saw in Half (Nacht 29.11.2026)
   if(q.kind === "gyExile"){
     const c = S.gy.find(x => x.u === q.u);
     if(c){ moveCard(c.u, "ex"); act(`${c.n} wird aus dem Friedhof verbannt (${by}: ${src})`); commit(); }
@@ -12798,6 +12865,8 @@ function botReq(m){
   const q = (m && m.req) || {};
   const reply = data => route({t:"resp", to:m.from, from:BOT_ID, by:botName(), id:m.id, data});
   if(!BOT.active){ reply(null); return; }
+  if(q.kind === "gyExileOwn"){ const c = [...BOT.gy].sort((a, b) => (isLand(b) - isLand(a)) || ((a.cmc || 0) - (b.cmc || 0)))[0]; if(c){ BOT.gy.splice(BOT.gy.indexOf(c), 1); BOT.ex.push(c); botLog(`verbannt ${c.n} aus dem Friedhof (${String(q.src || "").slice(0, 40)})`); botChanged(); } reply({card:c ? c.n : null}); return; } // Nacht 29.11.2026
+  if(q.kind === "splitPiles"){ const cards = Array.isArray(q.cards) ? q.cards : []; const val = c => /\bLand\b/.test(c.type || "") ? 1 : 1 + (Number(c.cmc) || 0) / 2; const a = [], b = []; let sa = 0, sb = 0; [...cards].sort((x, y) => val(y) - val(x)).forEach(c => { if(sa <= sb){ a.push(c.u); sa += val(c); } else { b.push(c.u); sb += val(c); } }); botLog(`teilt die Karten in ${a.length} verdeckte und ${b.length} offene`); reply({down:a}); return; } // Sauron's Ransom (Nacht 29.11.2026)
   if(q.kind === "gyExile"){ const c = BOT.gy.find(x => x.u === q.u); if(c){ BOT.gy.splice(BOT.gy.indexOf(c), 1); BOT.ex.push(c); botLog(`${c.n} wird aus dem Friedhof verbannt`); botChanged(); } reply({ok:!!c, card: c ? pubCard(c) : null}); return; }
   if(q.kind === "hand"){ botLog(`zeigt die Hand (${String(q.src || "").slice(0, 60)})`); reply({hand:BOT.hand.map(pubCard)}); return; }
   if(q.kind === "discardThis" || q.kind === "exileThis"){
@@ -13477,7 +13546,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.11.29-1";
+const APP_VERSION = "2026.11.29-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
