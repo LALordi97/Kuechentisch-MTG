@@ -2360,12 +2360,16 @@ function attachPool(){
   if(typeof BOTS !== "undefined" && BOTS) for(const b of Object.values(BOTS)) if(b && b.active && Array.isArray(b.bf)) for(const x of b.bf) if(x && x.eq) out.push(x);
   return out;
 }
+/* Nacht 29.11.2026: «Enchanted creature can't attack or block» (Pacifism, Arrest …) gilt auf beiden Seiten */
+function lockPool(){ const out = attachPool(); Object.entries(typeof others !== "undefined" ? others : {}).forEach(([id, o]) => { if(id !== (me && me.id) && o && Array.isArray(o.bf)) o.bf.forEach(x => { if(x && x.eq) out.push(x); }); }); return out; }
+function auraNoAttack(c){ return !!c && !!c.u && lockPool().some(x => x.eq === c.u && x !== c && !x.fd && /^Enchanted creature can't attack(?: or block)?(?:[.,]| and|$)/im.test(x.o || "")); }
+function auraNoBlock(c){ return !!c && !!c.u && lockPool().some(x => x.eq === c.u && x !== c && !x.fd && /^Enchanted creature can't (?:attack or )?block(?:[.,]| and|$)/im.test(x.o || "")); }
 const AURA_BAD_RE = /Enchanted creature (?:gets -|can't attack|can't block|doesn't untap|loses all abilities)|Enchanted creature's controller/i;
 function botAuraAttach(c){
   if(!/\bAura\b/.test(c.type || "") || !/^Enchant creature\s*$/im.test(c.o || "") || c.eq) return;
   if(AURA_BAD_RE.test(c.o || "")){
     const t = bestTarget(myCreatures().filter(myTargetable)); if(!t) return;
-    c.eq = t.u; botLog(`${c.n} verzaubert ${t.n}${/can't attack|can't block|doesn't untap/i.test(c.o || "") ? " (Einschränkung bitte beachten)" : ""}`); return;
+    c.eq = t.u; botLog(`${c.n} verzaubert ${t.n}${/doesn't untap/i.test(c.o || "") ? " (Einschränkung bitte beachten)" : ""}`); return;
   }
   const own = BOT.bf.filter(x => isCreature(x) && x !== c).sort((a, b) => (power(b) + (kwHas(b, "flying") ? 2 : 0)) - (power(a) + (kwHas(a, "flying") ? 2 : 0)));
   if(own[0]){ c.eq = own[0].u; botLog(`${c.n} verzaubert ${own[0].n}`); }
@@ -2609,6 +2613,7 @@ function delneyFor(c){
   return Object.values(others).some(o => (Array.isArray(o && o.bf) ? o.bf : []).some(x => x && x.n === "Delney, Streetwise Lookout" && (o.bf || []).some(y => y && y.u === c.u)));
 }
 function canBlock(blocker, attacker){
+  if(auraNoBlock(blocker)) return false; // Pacifism u. ä. (Nacht 29.11.2026)
   if(NIGHTKIN_RE.test(attacker.o || "") && radOfCtrl(blocker) > 0) return false; // Nightkin Ambusher (Nacht 27.11.2026)
   { const sm = noReminder(attacker.o || "").match(SANDMAN_RE); if(sm && power(blocker) <= +sm[1]) return false; } // Sandman (Nacht 29.11.2026)
   if(POWER_LESS_CANTBLOCK_RE.test(noReminder(attacker.o || "")) && power(blocker) < power(attacker)) return false; // Feasting Hobbit (Nacht 23.11.2026)
@@ -2673,7 +2678,7 @@ function alphaLethal(cands, myBlk, life){
 function botChooseAttackers(def){
   def = def || {blk:myCreatures(), life:S.life};
   const myBlk = def.blk.filter(c => !c.tap);
-  const cands = BOT.bf.filter(c => isCreature(c) && !c.tap && !c.sick && power(c) > 0 && !kwHas(c, "defender") && !(c.vow && c.vowBy === me.id && (!def.id || def.id === me.id)));
+  const cands = BOT.bf.filter(c => isCreature(c) && !c.tap && !c.sick && power(c) > 0 && !kwHas(c, "defender") && !auraNoAttack(c) && !(c.vow && c.vowBy === me.id && (!def.id || def.id === me.id)));
   if(!cands.length) return [];
   // Alpha-Schlag tödlich, selbst wenn du optimal blockst?
   if(alphaLethal(cands, myBlk, def.life)) return cands;
@@ -3039,7 +3044,7 @@ function openAttackDialog(preTarget){
   const targets = attackTargets();
   const bridge = (() => { const my = S.bf.some(x => !x.fd && /^Creatures with power greater than the number of cards in your hand can't attack/im.test(x.o || "")) ? S.hand.length : Infinity;
     const op = Object.entries(others).filter(([id, o]) => id !== me.id && Array.isArray(o && o.bf) && o.bf.some(x => x && x.n === "Ensnaring Bridge")).map(([, o]) => Number(o.handN) || 0); return Math.min(my, ...op, Infinity); })();
-  const mine = myCreatures().filter(c => !c.tap && power(c) <= bridge);
+  const mine = myCreatures().filter(c => !c.tap && power(c) <= bridge && !auraNoAttack(c)); // Pacifism u. ä. (Nacht 29.11.2026)
   if(bridge !== Infinity) toast(`<b>Ensnaring Bridge:</b> nur Kreaturen mit Stärke ${bridge} oder weniger können angreifen.`);
   if(!targets.length){ box.append(Object.assign(document.createElement("p"), {className:"muted", textContent:"Am Tisch sitzt noch kein Gegner. Lade Freunde ein oder starte einen KI-Gegner."})); return; }
   if(!mine.length){ box.append(Object.assign(document.createElement("p"), {className:"muted", textContent:"Du hast keine ungetappten Kreaturen zum Angreifen."})); return; }
@@ -13637,7 +13642,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.11.29-6";
+const APP_VERSION = "2026.11.29-7";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

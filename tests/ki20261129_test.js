@@ -1,4 +1,4 @@
-// KI verbessern (29.11.2026): im klaren Vorteil nimmt die KI Abtausche im Angriff an; KI-Planeswalker nutzen ihre Loyalitätsfähigkeiten; KI-Auren und -Ausrüstung; einfache aktivierte Fähigkeiten der KI
+// KI verbessern (29.11.2026): im klaren Vorteil nimmt die KI Abtausche im Angriff an; KI-Planeswalker nutzen ihre Loyalitätsfähigkeiten; KI-Auren und -Ausrüstung; einfache aktivierte Fähigkeiten der KI; Pacifism u. ä. auf beiden Seiten
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -77,6 +77,15 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // 14: Mana für Gegenzauber zurückhalten
   reset(); { bcard('Buch', 'Artifact', '{2}, {T}: Draw a card.'); ev('BOT.bf.push(window.__b); botChanged()'); lands(2); const h0 = ev('BOT.hand.length');
     ev('withBot("bot", () => botActivate(2))'); check(ev('BOT.hand.length') === h0, 'Aktivieren: Reserve bleibt'); }
+
+  // Pacifism: KI-Kreatur mit meiner Aura greift nicht an und blockt nicht; meine Kreatur mit KI-Aura ebenso
+  reset(); { const a = cr('Gebannt', 4, 4), b = cr('Frei', 2, 2); w.__pa = ev('newCard')({n:'Pacifism', type:'Enchantment — Aura', o:"Enchant creature\nEnchanted creature can't attack or block.", img:null}); w.__pa.eq = a.u; ev('S.bf.push(window.__pa); commit()');
+    const r = atk(); check(!r.includes('Gebannt') && r.includes('Frei'), `Pacifism: KI greift nur mit Frei an (${r.join(', ')})`);
+    const m = mine('Angreifer', '', 3, 3); check(!ev('canBlock')(a, m) && ev('canBlock')(b, m), 'Pacifism: gebannte KI-Kreatur blockt nicht'); }
+  reset(); { const m = mine('Mein Held', '', 3, 3); const k = cr('KI-Angreifer', 2, 2); bcard('Arrest', 'Enchantment — Aura', "Enchant creature\nEnchanted creature can't attack or block, and its activated abilities can't be activated.", {mc:'', cmc:0}); ev('BOT.hand.push(window.__b); botChanged()');
+    ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Arrest")))'); check(ev('auraNoAttack')(m) && !ev('canBlock')(m, k), 'Arrest der KI: mein Held greift nicht an und blockt nicht');
+    mine('Zweiter', '', 2, 2); ev('openAttackDialog()'); await wait(50); const txt = w.document.querySelector('#modalBox').textContent; ev('closeModal()');
+    check(txt.includes('Zweiter') && !txt.includes('Mein Held'), 'Arrest: Angriffsdialog zeigt Mein Held nicht'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
