@@ -143,5 +143,22 @@ const AUTO = ["Shamanic Revelation", "Silver-Fur Master", "Sephara, Sky's Blade"
     const pr = ev('runTrigger')(sp, abil(sp, /cell counter/), {kind:"attack", c:sp}); await wait(200); await click('Ja'); await wait(200); await clickCard('Bär'); await wait(400); await drain(); await pr;
     check(b.cell === 1 && pt(b) === '7/5' && pt(e) === '1/1', `Sephiroth: Bär mit Zellmarke 7/5, Elf bleibt 1/1 (${pt(b)}, ${pt(e)})`); }
 
+  // Aus früheren Prüfdateien: Coat of Arms (22.11.), Chain Lightning (21.11.)
+  const OLD = Object.fromEntries(['night20261121_cards.json', 'night20261122_cards.json', 'night20261124_cards.json'].flatMap(f => JSON.parse(fs.readFileSync(require('path').join(__dirname, f), 'utf8'))).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+  for(const n of ['Coat of Arms', 'Chain Lightning', 'Genji Glove']){ w.__c = OLD[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
+  await reset(); { const ca = ev('newCard')({...OLD['Coat of Arms'], img:null}), g1 = N('Goblin1', 'Creature — Goblin Warrior', '', {pw:1, tg:1}), g2 = N('Goblin2', 'Creature — Goblin Shaman', '', {pw:1, tg:1}), e = N('Elf', 'Creature — Elf Warrior', '', {pw:1, tg:1}); put(ca, g1, g2, e);
+    const o = opp('KI-Goblin', {pw:2, tg:2, type:'Creature — Goblin'}); ev('botChanged(); commit()');
+    check(pt(g1) === '4/4' && pt(g2) === '3/3' && pt(e) === '2/2', `Coat of Arms: Goblin Warrior +3, Goblin Shaman +2, Elf Warrior +1 (${pt(g1)}, ${pt(g2)}, ${pt(e)})`);
+    check(pt(o) === '4/4', `Coat of Arms: KI-Goblin +2 (${pt(o)})`); }
+  await reset(); { opp('KI-Bär', {pw:2, tg:2}); w.__sp = ev('newCard')({...OLD['Chain Lightning'], img:null}); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); await clickCard('KI-Bär'); await wait(300); await drain(); await pr;
+    check(ev('BOT.gy.some(c => c.n === "KI-Bär")') && ev('BOT.life') === 20, `Chain Lightning: KI-Bär tot, KI zahlt nicht (${ev('BOT.life')})`); }
+
+  // Genji Glove (24.11.): nur im ersten Kampf enttappen und zusätzliche Kampfphase
+  await reset(); { const gg = ev('newCard')({...OLD['Genji Glove'], img:null}), b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(gg, b); gg.eq = b.u; ev('S.xCombat = null; S.atkN = 0; S.atkNKey = null');
+    b.tap = true; w.__b = b; ev('markOnAttack([window.__b])'); await wait(500); await drain(); await wait(200);
+    check(!b.tap && ev('S.xCombat && S.xCombat.n') === 1, `Genji Glove: erster Kampf – enttappt, zusätzliche Kampfphase (${b.tap}, ${ev('S.xCombat && S.xCombat.n')})`);
+    b.tap = true; ev('markOnAttack([window.__b])'); await wait(500); await drain(); await wait(200);
+    check(b.tap && ev('S.xCombat.n') === 1, `Genji Glove: zweiter Kampf – nichts (${b.tap}, ${ev('S.xCombat.n')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

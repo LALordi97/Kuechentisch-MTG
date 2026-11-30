@@ -4432,6 +4432,7 @@ function numCond(c, stat, n, dir){
 function condFires(cond, src, ev){
   const SELF = selfPat(src);
   let s = String(cond || "").trim();
+  if(/^(?:equipped|enchanted) creature attacks$/i.test(s)) return ev.kind === "attack" && !!ev.c && !!src.eq && ev.c.u === src.eq && S.bf.includes(src); // Genji Glove u. a. (Nacht 30.11.2026)
   // «this creature enters or attacks», «Aether Hub enters»
   const self = s.match(new RegExp(`^${SELF}\\s+(.*)$`, "i"));
   if(self && !/^or another\b/i.test(self[1])){
@@ -4562,7 +4563,7 @@ function markOnCast(c){ if(c && !isLand(c)) S.gameSpells = (S.gameSpells || 0) +
   if(c && !isLand(c) && !isCreature(c)){ const k = turnKey(); if(S.ncKey !== k){ S.ncKey = k; S.ncCount = 0; } S.ncCount++; }
   if(c && /\b(Instant|Sorcery)\b/.test(c.type || "")){ const k = turnKey(); if(S.isKey !== k){ S.isKey = k; S.isCount = 0; } S.isCount++; }
   if(c && !isLand(c)){ c.wasCast = true; noteSpellCast(c); noteSpellSeen(c.u); c.stormN = ((c.kw || []).some(k => /^storm$/i.test(k)) || /^Storm\b/m.test(c.o || "")) ? Math.max(0, (S.spellsCast || 1) - 1) : 0; markEvent({kind:"cast", c}); abilEvent({kind:"cast", c}); abilEvent({kind:"castSelf", c}, [c]); } }
-function markOnAttack(attackers){ S.attacking = attackers.map(c => c.u); S.attackKey = turnKey(); attackers.forEach(c => { c.atkKey = turnKey(); });
+function markOnAttack(attackers){ S.attacking = attackers.map(c => c.u); { const k = turnKey(); S.atkN = (S.atkNKey === k ? (S.atkN || 0) : 0) + 1; S.atkNKey = k; } S.attackKey = turnKey(); attackers.forEach(c => { c.atkKey = turnKey(); });
   attackers.forEach(c => { if(/If this creature hasn't been exerted this turn, you may exert it as it attacks\. When you do, untap all other creatures you control and after this phase, there is an additional combat phase/i.test(c.o || "") && c.exertTurn !== S.turn) queued(async () => { if(!(await confirmMay(c, `${c.n} anstrengen (zusätzliche Kampfphase)`))) return; c.exertTurn = S.turn; c.exertKey = S.turn; S.bf.filter(x => x !== c && isCreature(x)).forEach(x => { x.tap = false; }); addExtraCombat(false); act(`${c.n} wird angestrengt: andere Kreaturen enttappt, zusätzliche Kampfphase`); toast(`<b>${esc(c.n)}:</b> Nach dieser Phase folgt eine zusätzliche Kampfphase.`); commit(); }); }); attackers.forEach((c, i) => { markEvent({kind:"attack", c, first: i === 0}); abilEvent({kind:"attack", c, first: i === 0}); }); }
 /* Spontanzauber und Hexereien: «You get {E}{E}{E}» beim Verrechnen */
 async function markOnResolve(c){
@@ -5672,6 +5673,7 @@ function matchStep2(p, src, full, SELF){
   p = p.replace(/^(he|she) deals /i, "it deals ");
   // Nacht 30.11.2026
   if((m = p.match(/^creatures you control with (flying|trample|deathtouch|lifelink|vigilance|haste|reach) get ([+-]\d+)\/([+-]\d+) until end of turn$/i))) return [{t:"massPump", p:+m[2], tg:+m[3], ex:null, kwF:m[1].toLowerCase(), mineOnly:true}]; // Serra the Benevolent
+  if(/^that player or that permanent's controller may pay \{R\}\{R\}$/i.test(p) && /If the player does, they may copy this spell/i.test(full || (src && src.o) || "")) return [{t:"chainPay"}]; // Chain Lightning
   if(/^(?:you may )?put a cell counter on target creature$/i.test(p)) return [{t:"cellCtr", may:/^you may/i.test(p)}]; // Sephiroth, Fallen Hero
   if(new RegExp(`^(?:this creature|${SELF}) becomes a copy of that card until end of turn$`, "i").test(p)) return [{t:"selfCopyLast"}]; // Scion of the Ur-Dragon
   if(/^(?:you may )?put a land card from a graveyard onto the battlefield tapped under your control$/i.test(p)) return [{t:"anyGyLand"}]; // Soul of Windgrace
@@ -7314,6 +7316,7 @@ function lordBoost(c){
   const b = lordBoost0(c);
   if(!c || typeof S === "undefined" || !S || !isCreature(c)) return b;
   { const cl = colorLord(c); b.p += cl.p; b.t += cl.t; }
+  { const all = allBfCards(), coats = all.filter(x => x && !x.fd && COAT_RE.test(x.o || "")).length; if(coats){ const n = all.filter(x => x && x !== c && x.u !== c.u && !x.fd && isCreature(x) && shareCrType(x, c)).length; b.p += coats * n; b.t += coats * n; } } // Coat of Arms (Nacht 30.11.2026)
   if(Array.isArray(S.bf) && S.bf.includes(c)) oppBfCards().forEach(x => { const d = OPP_DEBUFF[x.n]; if(d){ b.p += d[0]; b.t += d[1]; } });
   else if(typeof BOTS !== "undefined" && inBotBf(c)){ const k = botLordBoost(c); b.p += k.p; b.t += k.t; } // KI verbessern (30.11.2026)
   if(!(Array.isArray(S.bf) && S.bf.includes(c)) && typeof BOTS !== "undefined" && inBotBf(c)) S.bf.forEach(x => { if(x.fd) return; const m = String(x.o || "").match(/^Creatures your opponents control get ([+-]\d+)\/([+-]\d+)\.?$/im); if(m){ b.p += +m[1]; b.t += +m[2]; } });
@@ -7532,6 +7535,7 @@ const FLYING_KW_RE = /^Other creatures you control with flying have ([a-z ,]+?)\
 const SOLPHIM_RE = /^If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals double that damage to that player or permanent instead\.?$/m; // Solphim (hitOpponent)
 const SHADOW_MORT_RE = /^If your life total is less than your starting life total, this spell costs \{X\} less to cast, where X is the difference\.?$/m; // Shadow of Mortality (costMods)
 const WEBSLING_RE = /^Web-slinging ((?:\{[^}]+\})+)/m; // Spider-Man, Web-Slinger, Spider-Sense (castCosts)
+const COAT_RE = /^Each creature gets \+1\/\+1 for each other creature on the battlefield that shares at least one creature type with it\b/m; // Coat of Arms (lordBoost)
 const ONLY_FLYERS_RE = /^(?:This creature|[A-Z][^.]*?) can't be blocked except by creatures with flying\.?$/m; // Silhana Ledgewalker
 /* «modified»: Marken, Ausrüstung oder eigene Aura (Sephiroth) */
 function isModified(c){
@@ -8606,6 +8610,12 @@ async function runSteps(steps, src, ctx = {}){
         if(keep.length < p.length) toast("Je Manawert nur eine Karte – doppelte bleiben im Friedhof.");
         keep.forEach(c => moveCard(c.u, "bf"));
         act(`${src.n}: holt ${keep.map(c => c.n).join(", ") || "nichts"} ins Spiel`); commit(); break;
+      }
+      case "chainPay": { // Chain Lightning (Nacht 30.11.2026): die KI zahlt nicht; ein Mitspieler darf von Hand {R}{R} zahlen und kopieren
+        const t = ctx.target; const pid = t ? (t.kind === "card" ? (t.mine ? me.id : t.pid) : t.pid) : null;
+        if(pid && pid !== me.id && !isBotId(pid)){ act(`${src.n}: ${oppByPid(pid)} darf {R}{R} zahlen und den Zauber kopieren (von Hand)`); toast(`<b>${esc(src.n)}:</b> ${esc(oppByPid(pid))} darf {R}{R} zahlen und den Zauber kopieren.`); }
+        else if(pid && isBotId(pid)) act(`${src.n}: ${oppByPid(pid)} zahlt kein {R}{R}`);
+        break;
       }
       case "cellCtr": { // Sephiroth (Nacht 30.11.2026): Zellmarke (zählt nicht zur Stärke)
         const t = await pickTarget(`${src.n}: Zellmarke auf welche Kreatur?`, "target creature", !!st.may); if(!t || t.kind !== "card") break;
@@ -11462,7 +11472,7 @@ async function runSteps(steps, src, ctx = {}){
         else act(`${src.n}: Übernahme nicht möglich`);
         break;
       }
-      case "untapIt": { const c = ctx.last; if(c && S.bf.includes(c)){ c.tap = false; act(`${src.n}: enttappt ${c.n}`); } break; }
+      case "untapIt": { const c = ctx.last || (src.eq && /\bEquipment\b/.test(src.type || "") ? S.bf.find(x => x.u === src.eq) : null); if(c && S.bf.includes(c)){ c.tap = false; act(`${src.n}: enttappt ${c.n}`); } break; }
       case "tempTypeKw": {
         const c = ctx.last; if(!c || !S.bf.includes(c)) break;
         const kws = st.kw.split(/,\s*|\s+and\s+/).map(x => x.trim()).filter(Boolean);
@@ -11877,6 +11887,7 @@ function interveningIf(text, src, opts){
   if((k = c.match(/^you gained (\d+|one|two|three) or more life this turn$/))) ok = lifeGainedThisTurn() >= nWord(k[1]);
   else if(/^you gained life this turn$/.test(c)) ok = lifeGainedThisTurn() > 0;
   else if((k = c.match(/^it had an? ([a-z]+) counter on it$/))) ok = !!src && (SEP_CTR.includes(k[1]) ? (src[k[1]] || 0) > 0 : (src.lastC || 0) > 0 && String(src.cn || "") === k[1]); // Nine-Lives Familiar (Nacht 27.11.2026)
+  else if(/^it's the first combat phase of the turn$/.test(c)) ok = (S.atkNKey === turnKey() ? (S.atkN || 1) : 1) <= 1; // Genji Glove (Nacht 30.11.2026)
   else if(/^(?:it|this creature) isn't a token$/.test(c)) ok = !!src && !src.tok; // Sphinx of False Conclusions (Nacht 30.11.2026)
   else if(/^you gained and lost life this turn$/.test(c)) ok = lifeGainedThisTurn() > 0 && lifeLostThisTurn() > 0; // Nacht 26.11.2026
   else if(/^two or more of those creatures are attacking you(?: and\/or planeswalkers you control)?$/.test(c)) ok = ((opts && opts.ev && opts.ev.n) || 0) >= 2; // Mangara
@@ -12692,7 +12703,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  TWO_TYPE_LORD_RE, FLYING_KW_RE, ONLY_FLYERS_RE, SOLPHIM_RE, SHADOW_MORT_RE, WEBSLING_RE, /^You may cast Aura and Equipment spells as though they had flash\.?$/, // Nacht 30.11.2026 (die App kennt keine Zeitpunkt-Sperre)
+  TWO_TYPE_LORD_RE, FLYING_KW_RE, ONLY_FLYERS_RE, SOLPHIM_RE, SHADOW_MORT_RE, WEBSLING_RE, COAT_RE, /^You may cast Aura and Equipment spells as though they had flash\.?$/, // Nacht 30.11.2026 (die App kennt keine Zeitpunkt-Sperre)
   RITES_RE, SANDMAN_RE, TYPE_WARD_RE, FOOD_RED_RE, RHET_RE, VALK_RE, CHOSEN_LORD_RE, REGAL_RE, // Nacht 29.11.2026
   TWO_TYPE_KW_RE, PEREGRIN_RE, PURESTEEL_RE, QUEST_RENEW_RE, MULDAYA_RE, REVEAL_TOP_RE, NYXBORN_RE, // Nacht 28.11.2026
   MELT_RE, MOMO_RE, PIZZA_RE, NIGHTKIN_RE, SEP_ENTER_RE, MYOJIN_RE, NOWHERE_RE, OATH_RE, PARTNER_WITH_RE, DECK_NINE_RE, // Nacht 27.11.2026
@@ -13827,7 +13838,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.11.30-4";
+const APP_VERSION = "2026.11.30-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
