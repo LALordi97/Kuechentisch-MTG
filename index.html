@@ -2585,7 +2585,26 @@ function heurPrecombat(){
     if((!isInstant(c) && sc(t) >= 2.5) || urgent) botCastHeur(c, `gegen ${t.n}`);
   });
   if(held) botLog("hält Mana für einen Kampftrick zurück");
+  if(!held) botHasteCast(res); // KI verbessern (30.11.2026)
   if(!held) botEquip(); // Nacht 29.11.2026
+}
+/* KI verbessern (30.11.2026): Kreaturen mit Eile vor dem Kampf wirken, damit sie gleich angreifen */
+function botHaste(c){
+  if(!c) return false;
+  if([...(c.kw || []), ...(c.tkw || []), ...(c.kwc || [])].some(k => /^haste$/i.test(k)) || noReminder(c.o || "").split("\n").some(l => /^[A-Za-z ,]+$/.test(l.trim()) && /\bhaste\b/i.test(l))) return true;
+  return BOT.bf.includes(c) && kwHas(c, "haste") && !/\bgains? haste\b/i.test(c.o || ""); // Herren wie «Creatures you control have haste»
+}
+function botHasteCast(res = 0){
+  const myHand = S.hand.length;
+  const reserveCards = heldInteraction().filter(c => !isFreeSpell(c));
+  const reserve = Math.max(res, myHand && reserveCards.length ? Math.min(...reserveCards.map(c => c.cmc || 1)) : 0);
+  for(let guard = 0; guard < 6; guard++){
+    const avail = manaUnits().length;
+    const cands = [...BOT.cz, ...BOT.hand].filter(c => isCreature(c) && botHaste(c) && power(c) > 0 && !kwHas(c, "defender")).map(c => ({c, plan:castPlan(c, BOT.cz.includes(c) ? 2 * BOT.cmdCasts : 0)})).filter(x => x.plan && !x.plan.free && avail - (x.c.cmc || 0) >= reserve);
+    if(!cands.length) return;
+    cands.sort((a, b) => power(b.c) - power(a.c) || (b.c.cmc || 0) - (a.c.cmc || 0));
+    if(!botCastHeur(cands[0].c, "mit Eile vor dem Kampf")) return;
+  }
 }
 function heurMain2(){
   const myHand = S.hand.length;
@@ -2681,7 +2700,7 @@ function alphaLethal(cands, myBlk, life){
 function botChooseAttackers(def){
   def = def || {blk:myCreatures(), life:S.life};
   const myBlk = def.blk.filter(c => !c.tap);
-  const cands = BOT.bf.filter(c => isCreature(c) && !c.tap && !c.sick && power(c) > 0 && !kwHas(c, "defender") && !auraNoAttack(c) && !(c.vow && c.vowBy === me.id && (!def.id || def.id === me.id)));
+  const cands = BOT.bf.filter(c => isCreature(c) && !c.tap && (!c.sick || botHaste(c)) && power(c) > 0 && !kwHas(c, "defender") && !auraNoAttack(c) && !(c.vow && c.vowBy === me.id && (!def.id || def.id === me.id)));
   if(!cands.length) return [];
   // Alpha-Schlag tödlich, selbst wenn du optimal blockst?
   if(alphaLethal(cands, myBlk, def.life)) return cands;
@@ -2879,7 +2898,7 @@ async function botTurn(){
     if(plan){
       botSay(plan.say);
       (plan.precombat || []).forEach(runAction);
-      attackers = (plan.attackers || []).map(id => BOT.bf.find(c => c.u === id)).filter(c => c && isCreature(c) && !c.tap && !c.sick && !kwHas(c, "defender"));
+      attackers = (plan.attackers || []).map(id => BOT.bf.find(c => c.u === id)).filter(c => c && isCreature(c) && !c.tap && (!c.sick || botHaste(c)) && !kwHas(c, "defender"));
       atkTarget = attackers.length ? botPickTarget(attackers).d.id : me.id;
     } else {
       botPlayLand(); heurPrecombat(); const pk = botPickTarget(); attackers = pk.atk; atkTarget = pk.d.id;
@@ -13776,7 +13795,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.11.30-1";
+const APP_VERSION = "2026.11.30-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
