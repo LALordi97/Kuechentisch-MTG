@@ -31,5 +31,16 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   reset(); { const a = cr('Frisch-Eile', 3, 1, 'Haste'); a.sick = true; const b = cr('Frisch', 3, 3); b.sick = true;
     const r = atk(); check(r.includes('Frisch-Eile') && !r.includes('Frisch'), `frisch im Spiel: nur die mit Eile greift an (${r.join(', ')})`); }
 
+  // 5: Hymnen und Herren der KI wirken auf ihre Kreaturen
+  const perm = (n, type, o) => { w.__q = ev('newCard')({n, type, o, img:null}); ev('BOT.bf.push(window.__q); botChanged()'); return w.__q; };
+  reset(); { const a = cr('Goblin', 2, 2); a.type = 'Creature — Goblin'; const e = cr('Elf', 1, 1); e.type = 'Creature — Elf'; const pt = c => `${ev('power')(c)}/${ev('tough')(c)}`;
+    perm('Glorious Anthem', 'Enchantment', 'Creatures you control get +1/+1.'); check(pt(a) === '3/3' && pt(e) === '2/2', `KI-Hymne: Goblin 3/3, Elf 2/2 (${pt(a)}, ${pt(e)})`);
+    const k = cr('Goblin King', 2, 2, 'Other Goblins you control get +1/+1 and have mountainwalk.'); k.type = 'Creature — Goblin';
+    check(pt(a) === '4/4' && pt(e) === '2/2' && pt(k) === '3/3', `KI-Herr: Goblin 4/4, Elf 2/2, König 3/3 (${pt(a)}, ${pt(e)}, ${pt(k)})`);
+    const m = mine('Mein Goblin', '', 2, 2); m.type = 'Creature — Goblin'; check(pt(m) === '2/2', `KI-Herren wirken nicht auf meine Kreaturen (${pt(m)})`); }
+  // 6: Hymne auf der Hand wird vor dem Kampf gespielt, wenn die KI angreifen kann
+  reset(); { land('Berg1'); land('Berg2'); land('Berg3'); cr('Angreifer', 2, 2); w.__h = ev('newCard')({n:'Hymne', type:'Enchantment', o:'Creatures you control get +1/+1.', mc:'{2}{R}', cmc:3, img:null}); ev('BOT.hand.push(window.__h); botChanged()');
+    ev('withBot("bot", () => heurPrecombat())'); check(ev('BOT.bf.some(c => c.n === "Hymne")'), 'Hymne: vor dem Kampf gespielt'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
