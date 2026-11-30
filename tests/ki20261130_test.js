@@ -42,5 +42,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   reset(); { land('Berg1'); land('Berg2'); land('Berg3'); cr('Angreifer', 2, 2); w.__h = ev('newCard')({n:'Hymne', type:'Enchantment', o:'Creatures you control get +1/+1.', mc:'{2}{R}', cmc:3, img:null}); ev('BOT.hand.push(window.__h); botChanged()');
     ev('withBot("bot", () => heurPrecombat())'); check(ev('BOT.bf.some(c => c.n === "Hymne")'), 'Hymne: vor dem Kampf gespielt'); }
 
+  // 7: Schlüsselwörter von KI-Herren: Fliegen, Eile, Landwalk
+  reset(); { const g = cr('Goblin', 1, 1); g.type = 'Creature — Goblin'; g.sick = true; const k = cr('Goblin King', 2, 2, 'Other Goblins you control get +1/+1 and have mountainwalk.'); k.type = 'Creature — Goblin';
+    perm('Hast', 'Enchantment', 'Creatures you control have haste.'); perm('Flug', 'Enchantment', 'Creatures you control get +1/+1 and have flying.');
+    const kw = (c, x) => ev('kwHas')(c, x); check(kw(g, 'mountainwalk') && !kw(k, 'mountainwalk') && kw(g, 'haste') && kw(k, 'flying'), 'KI-Herren: Goblin hat Gebirgswandel, Eile, Fliegen; König keinen Gebirgswandel');
+    const m = mine('Mein Bär', '', 2, 2); check(!kw(m, 'flying') && !kw(m, 'haste'), 'KI-Hymnen geben meinen Kreaturen nichts');
+    check(!ev('canBlock')(m, k), 'mein Bär kann den fliegenden König nicht blocken');
+    const r = atk(); check(r.includes('Goblin'), `frischer Goblin greift dank Eile an (${r.join(', ')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
