@@ -2586,6 +2586,7 @@ function heurPrecombat(){
   });
   if(held) botLog("hält Mana für einen Kampftrick zurück");
   if(!held) botHasteCast(res); // KI verbessern (30.11.2026)
+  botOverrun(); // KI verbessern (30.11.2026)
   if(!held) botEquip(); // Nacht 29.11.2026
 }
 /* KI verbessern (30.11.2026): Herren und Hymnen der KI wirken auf ihre eigenen Kreaturen (bisher zählte lordBoost nur meine Seite) */
@@ -2616,6 +2617,30 @@ function botLordKw(c, k){
     if((m = o.match(/^(Other )?(?!Creature)([A-Z][a-z]+?)s you control have ([a-z ,]+?)\.?$/m)) && (!m[1] || x !== c) && typeMatch(c, m[2]) && kwListHas(m[3], k)) return true;
   }
   return false;
+}
+/* KI verbessern (30.11.2026): Massen-Pump (Overrun, Craterhoof-Hexereien) nur, wenn der Angriff dadurch tödlich wird */
+const OVERRUN_RE = /^Creatures you control get \+(\d+)\/\+(\d+)(?: and gain ([a-z ,]+?))? until end of turn\.?$/m;
+function botOverrun(){
+  const cands = BOT.bf.filter(c => isCreature(c) && !c.tap && (!c.sick || botHaste(c)) && power(c) > 0 && !kwHas(c, "defender") && !auraNoAttack(c));
+  if(!cands.length || botAttackLocked()) return false;
+  const blk = myCreatures().filter(c => !c.tap);
+  if(alphaLethal(cands, blk, S.life)) return false;
+  for(const c of BOT.hand.filter(x => !isPermanentType(x) && OVERRUN_RE.test(noReminder(x.o || "")))){
+    const plan = castPlan(c); if(!plan) continue;
+    const m = noReminder(c.o).match(OVERRUN_RE), pu = {p:+m[1], t:+m[2], kw:(m[3] || "").split(/,\s*(?:and\s+)?|\s+and\s+/).map(x => x.trim()).filter(Boolean)};
+    const wrap = (list, fn) => list.length ? withPump(list[0], pu, () => wrap(list.slice(1), fn)) : fn();
+    if(!wrap(cands, () => alphaLethal(cands, blk, S.life))) continue;
+    if(!botCastLocked(c) && castFromHand(c, plan) !== false){
+      BOT.gy.push(c); BOT.eot = BOT.eot || [];
+      BOT.bf.filter(x => isCreature(x)).forEach(x => { x.pump = {p:((x.pump && x.pump.p) || 0) + pu.p, t:((x.pump && x.pump.t) || 0) + pu.t}; const kw = pu.kw.map(k => k[0].toUpperCase() + k.slice(1)); if(kw.length) x.tkw = [...(x.tkw || []), ...kw]; BOT.eot.push({u:x.u, p:pu.p, t:pu.t, kw}); });
+      botLog(`wirkt ${c.n} (+${pu.p}/+${pu.t}${pu.kw.length ? ", " + pu.kw.join(", ") : ""}) – tödlicher Angriff`); return true;
+    }
+  }
+  return false;
+}
+function botClearEot(){
+  (BOT.eot || []).forEach(e => { const x = BOT.bf.find(y => y.u === e.u); if(!x) return; if(x.pump){ x.pump = {p:x.pump.p - e.p, t:x.pump.t - e.t}; if(!x.pump.p && !x.pump.t) delete x.pump; } if(e.kw.length && Array.isArray(x.tkw)){ const rm = [...e.kw]; x.tkw = x.tkw.filter(k => { const i = rm.indexOf(k); if(i >= 0){ rm.splice(i, 1); return false; } return true; }); } });
+  BOT.eot = [];
 }
 /* KI verbessern (30.11.2026): Kreaturen mit Eile vor dem Kampf wirken, damit sie gleich angreifen */
 function botHaste(c){
@@ -2959,6 +2984,7 @@ async function botTurn(){
       const d = (pool.length ? pool : [...BOT.hand].sort((a, b) => b.cmc - a.cmc))[0];
       BOT.hand.splice(BOT.hand.indexOf(d), 1); BOT.gy.push(d); botLog(`wirft ${d.n} ab`);
     }
+    botClearEot(); // KI verbessern (30.11.2026): Massen-Pump bis Zugende wieder weg
     botLog("beendet den Zug.");
   } finally {
     botBusy = false; commit(); botChanged();
@@ -13838,7 +13864,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.11.30-5";
+const APP_VERSION = "2026.11.30-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

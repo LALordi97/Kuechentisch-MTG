@@ -50,5 +50,17 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     check(!ev('canBlock')(m, k), 'mein Bär kann den fliegenden König nicht blocken');
     const r = atk(); check(r.includes('Goblin'), `frischer Goblin greift dank Eile an (${r.join(', ')})`); }
 
+  // 8: Overrun nur, wenn der Angriff dadurch tödlich wird; Pump am Zugende wieder weg
+  const forest = n => { w.__l = ev('newCard')({n, type:'Basic Land — Forest', o:'', img:null}); ev('BOT.bf.push(window.__l)'); };
+  const ovr = () => { w.__h = ev('newCard')({n:'Overrun', type:'Sorcery', o:'Creatures you control get +3/+3 and gain trample until end of turn.', mc:'{2}{G}{G}{G}', cmc:5, img:null}); ev('BOT.hand.push(window.__h); botChanged()'); };
+  reset(); { for(let i = 0; i < 5; i++) forest('Wald' + i); const a = cr('A', 2, 2), b = cr('B', 2, 2), c = cr('C', 2, 2); ovr(); ev('S.life = 20');
+    ev('withBot("bot", () => botOverrun())'); check(ev('BOT.hand.some(c => c.n === "Overrun")'), 'Overrun: bei 20 Leben (15 Schaden) nicht gewirkt');
+    ev('S.life = 12'); ev('withBot("bot", () => botOverrun())'); const pt = x => `${ev('power')(x)}/${ev('tough')(x)}`;
+    check(!ev('BOT.hand.some(c => c.n === "Overrun")') && pt(a) === '5/5' && ev('kwHas')(a, 'trample'), `Overrun: bei 12 Leben gewirkt, A 5/5 mit Trampelschaden (${pt(a)})`);
+    const r = atk(); check(r.length === 3, `Overrun: alle greifen an (${r.join(', ')})`);
+    ev('withBot("bot", () => botClearEot())'); check(pt(a) === '2/2' && !ev('kwHas')(a, 'trample'), `Overrun: am Zugende wieder 2/2 (${pt(a)})`); }
+  reset(); { for(let i = 0; i < 5; i++) forest('Wald' + i); cr('A', 2, 2); ovr(); ev('S.life = 4'); mine('Blocker', '', 3, 3);
+    ev('withBot("bot", () => botOverrun())'); check(ev('BOT.hand.some(c => c.n === "Overrun")'), 'Overrun: geblockt nicht tödlich – nicht gewirkt'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
