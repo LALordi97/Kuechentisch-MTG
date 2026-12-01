@@ -29,7 +29,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const spell = async (n, x = {}) => { w.__sp = C(n, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
   const steps = async (src, st, ctx = {}) => { w.__src = src; w.__st = st; w.__ctx = ctx; const pr = ev('runSteps(window.__st, window.__src, window.__ctx)'); await wait(150); return pr; };
-  const AUTO = ["Sram, Senior Edificer", "Steamcore Scholar", "Stonehorn Dignitary", "Swarmyard Massacre", "Sword of Feast and Famine", "Syphon Mind", "Syr Ginger, the Meal Ender", "Tamiyo's Safekeeping", "Teferi, Hero of Dominaria", "Teferi, Master of Time", "Tempt with Bunnies", "Tempt with Discovery", "Temur Battle Rage", "Terror of the Peaks", "Tetsuko Umezawa, Fugitive", "The Gitrog Monster", "The Meathook Massacre", "The Master of Lake-town", "The Ozolith", "The Balrog of Moria", "Squirrel Nest", "The Odd Acorn Gang"];
+  const AUTO = ["Sram, Senior Edificer", "Steamcore Scholar", "Stonehorn Dignitary", "Swarmyard Massacre", "Sword of Feast and Famine", "Syphon Mind", "Syr Ginger, the Meal Ender", "Tamiyo's Safekeeping", "Teferi, Hero of Dominaria", "Teferi, Master of Time", "Tempt with Bunnies", "Tempt with Discovery", "Temur Battle Rage", "Terror of the Peaks", "Tetsuko Umezawa, Fugitive", "The Gitrog Monster", "The Meathook Massacre", "The Master of Lake-town", "The Ozolith", "The Balrog of Moria", "Squirrel Nest", "The Odd Acorn Gang", "The Book of Exalted Deeds", "The Black Gate", "Summons of Saruman", "The Last Agni Kai", "Szarel, Genesis Shepherd", "Surrak, Elusive Hunter", "Tekuthal, Inquiry Dominus", "The Great Goblin"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
 
   // Sram: Aura/Ausrüstung/Fahrzeug wirken → ziehen
@@ -146,6 +146,46 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const it = ev('abilMenuItems')(sq, 'bf').find(i => /Odd Acorn/.test(i.l)); check(!!it, 'The Odd Acorn Gang: Eichhörnchen hat die Fähigkeit');
     if(it){ it.f(); await wait(300); await clickCard('Odd Acorn'); await wait(300); await drain(); }
     check(sq.tap && pt(og) === '7/7' && kw(og, 'trample'), `The Odd Acorn Gang: Eichhörnchen getappt, Gang 7/7 mit Trampeln (${sq.tap}, ${pt(og)})`); }
+
+  // The Book of Exalted Deeds: Engel bekommt «You can't lose the game»
+  await reset(); { const bk = C('The Book of Exalted Deeds'), an = N('Engel', 'Creature — Angel', 'Flying', {pw:3, tg:3}); put(bk, an);
+    const pr = run(bk, /enlightened counter/); await wait(200); await clickCard('Engel'); await wait(300); await drain(); await pr;
+    check(/You can't lose the game/.test(an.o) && an.enlightened === 1, 'The Book of Exalted Deeds: Engel hat die Fähigkeit und die Marke'); }
+  // The Black Gate: meine Kreatur kann von der KI (mehr Leben) nicht geblockt werden
+  await reset(); { const bg = C('The Black Gate'), b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(bg, b); const o = opp('KI-Bär', {pw:2, tg:2}); ev('BOT.life = 25; S.life = 20');
+    const pr = run(bg, /most life/); await wait(200); await clickCard('Bär'); await wait(300); await drain(); await pr;
+    check(!ev('canBlock')(o, b), 'The Black Gate: KI-Bär kann den Bären nicht blocken'); }
+  // Summons of Saruman: X = 2, gemahlene Hexerei mit Manawert 2 gratis
+  await reset(); { ev('S.library = [newCard({n:"Lava", type:"Sorcery", o:"You gain 3 life.", mc:"{1}{R}", cmc:2}), newCard({n:"Wald", type:"Basic Land — Forest", o:""}), newCard({n:"Insel", type:"Basic Land — Island", o:""})]; commit()');
+    w.__sp = C('Summons of Saruman'); w.__sp.lastX = 2; const pr = ev('abilSpellResolve')(w.__sp); await wait(300); await clickCard('Lava'); await wait(600); await drain(); await pr;
+    const army = S().bf.find(c => /Army/.test(c.type || ''));
+    check(army && army.c === 2 && S().gy.some(c => c.n === 'Wald') && S().life === 23, `Summons of Saruman: Armee mit 2 Marken, Lava gratis gewirkt (${army && army.c}, ${S().life}, ${S().gy.map(c => c.n).join()})`); }
+
+  // The Last Agni Kai: Kampf 5 gegen 2/2 → 3 Überschuss → {R}{R}{R}, rotes Mana bleibt
+  await reset(); { const g = N('Riese', 'Creature — Giant', '', {pw:5, tg:5}); put(g); opp('KI-Bär', {pw:2, tg:2});
+    const pr = spell('The Last Agni Kai'); for(let i = 0; i < 3; i++){ await wait(250); if(!(await clickCard('Riese'))) await clickCard('KI-Bär'); } await wait(300); await drain(); await pr;
+    check(ev('poolOf().R') === 3 && ev('BOT.gy.some(c => c.n === "KI-Bär")'), `The Last Agni Kai: KI-Bär tot, {R}{R}{R} im Pool (${ev('poolOf().R')})`);
+    ev('emptyPool("Phase")'); check(ev('poolOf().R') === 3, `The Last Agni Kai: rotes Mana bleibt beim Phasenwechsel (${ev('poolOf().R')})`); }
+  // Szarel: Opfern in meinem Zug → Marken in Höhe seiner Stärke
+  await reset(); { const sz = C('Szarel, Genesis Shepherd', {pw:2, tg:2}), b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}), a = N('Kiste', 'Artifact', ''); put(sz, b, a);
+    w.__a = a; ev('moveCard(window.__a.u, "gy"); abilEvent({kind:"youSac", c:window.__a})'); await wait(300); await clickCard('Bär'); await wait(300); await drain();
+    check(b.c === 2 && pt(b) === '4/4', `Szarel: Bär bekommt 2 Marken (${b.c})`); }
+  // Surrak: KI zielt mit Removal auf meine Kreatur → ich ziehe
+  await reset(); { const su = C('Surrak, Elusive Hunter', {pw:4, tg:3}); put(su); const h0 = S().hand.length;
+    ev('botPayWard')(su, 'Schock', true); await wait(400); await drain();
+    check(S().hand.length === h0 + 1, `Surrak: ziehe eine Karte, wenn die KI zielt (${S().hand.length - h0})`); }
+  // Tekuthal: Proliferate zweimal
+  await reset(); { const tk = C('Tekuthal, Inquiry Dominus', {pw:3, tg:5}), b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); b.c = 1; put(tk, b);
+    w.__src = N('Quelle', 'Sorcery', ''); const pr = ev('proliferate(window.__src)'); for(let i = 0; i < 2; i++){ await wait(250); await clickCard('Bär'); await click('OK'); await click('Fertig'); await click('Weiter'); } await drain(); await pr;
+    check(b.c === 3, `Tekuthal: zweimal Proliferate → 3 Marken (${b.c})`); }
+
+  // The Great Goblin: Marke auf einen Goblin → 2 Schaden an die KI; anderer Goblin stirbt → oberste Karte ins Exil
+  await reset(); { const gg = C('The Great Goblin', {pw:2, tg:2}), gb = N('Kobold', 'Creature — Goblin', '', {pw:1, tg:1}), b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(gg, gb, b);
+    w.__b = b; ev('abilEvent({kind:"countersOn", c:window.__b})'); await wait(300); await drain(); check(ev('BOT.life') === 20, 'The Great Goblin: Marke auf den Bären löst nicht aus');
+    w.__g = gb; ev('abilEvent({kind:"countersOn", c:window.__g})'); await wait(300); await click('KI'); await wait(300); await drain();
+    check(ev('BOT.life') === 18, `The Great Goblin: Marke auf den Kobold → KI 18 (${ev('BOT.life')})`);
+    const l0 = S().library.length; ev('moveCard(window.__g.u, "gy")'); await wait(400); await drain();
+    check(S().library.length === l0 - 1 && S().ex.length === 1, `The Great Goblin: Kobold stirbt → oberste Karte ins Exil (${S().ex.map(c => c.n).join()})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
