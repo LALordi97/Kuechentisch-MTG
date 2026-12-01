@@ -1,4 +1,4 @@
-// KI verbessern (01.12.2026): die KI wandelt tote Karten um (Cycling)
+// KI verbessern (01.12.2026): die KI wandelt tote Karten um (Cycling, Landcycling); ihre Länder kommen getappt ins Spiel, wenn sie müssen
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -30,6 +30,32 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // 5: heurMain2 wandelt am Ende um
   reset(); { lands(6); hand('Zyklus-Insel', 'Land — Island', 'Cycling {2}', '', 0);
     ev('withBot("bot", () => heurMain2())'); check(ev('BOT.gy.some(c => c.n === "Zyklus-Insel")'), 'heurMain2: totes Land wird umgewandelt'); }
+
+  // 6: Landcycling mit 2 Ländern und keinem Land auf der Hand → Sumpf gesucht
+  reset(); { lands(2); hand('Zyklus-Kreatur', 'Creature — Horror', 'Swampcycling {2}', '{6}{B}{B}', 8); ev('BOT.library = [newCard({n:"Insel", type:"Basic Land — Island", o:""}), newCard({n:"Sumpf", type:"Basic Land — Swamp", o:""})]; botChanged()');
+    ev('withBot("bot", () => botCycle(0))'); check(ev('BOT.hand.map(c => c.n).join()') === 'Sumpf' && ev('BOT.gy.some(c => c.n === "Zyklus-Kreatur")'), `Swampcycling: Sumpf auf der Hand (${ev('BOT.hand.map(c => c.n).join()')})`); }
+  // 7: mit Land auf der Hand kein Landcycling
+  reset(); { lands(2); hand('Zyklus-Kreatur', 'Creature — Horror', 'Swampcycling {2}', '{6}{B}{B}', 8); hand('Wald', 'Basic Land — Forest', '', '', 0); ev('BOT.library = [newCard({n:"Sumpf", type:"Basic Land — Swamp", o:""})]; botChanged()');
+    ev('withBot("bot", () => botCycle(0))'); check(!ev('BOT.gy.length'), 'Land auf der Hand: kein Landcycling'); }
+
+  // 8: Länder der KI kommen getappt ins Spiel, wenn sie es müssen
+  const landH = (n, o) => hand(n, 'Land', o, '', 0);
+  reset(); { lands(2); landH('Tempel', 'This land enters tapped.\nWhen this land enters, scry 1.\n{T}: Add {U} or {B}.'); ev('BOT.landPlayed = false');
+    ev('withBot("bot", () => botPlayLand())'); check(ev('BOT.bf.find(c => c.n === "Tempel").tap') === true, 'Tempel kommt bei der KI getappt ins Spiel'); }
+  reset(); { lands(4); landH('Schnell', 'This land enters tapped unless you control two or fewer other lands.\n{T}: Add {U} or {B}.'); ev('BOT.landPlayed = false');
+    ev('withBot("bot", () => botPlayLand())'); check(ev('BOT.bf.find(c => c.n === "Schnell").tap') === true, 'Fastland mit 4 anderen Ländern: getappt'); }
+  reset(); { lands(1); landH('Schnell', 'This land enters tapped unless you control two or fewer other lands.\n{T}: Add {U} or {B}.'); ev('BOT.landPlayed = false');
+    ev('withBot("bot", () => botPlayLand())'); check(!ev('BOT.bf.find(c => c.n === "Schnell").tap'), 'Fastland mit 1 anderem Land: ungetappt'); }
+  // 9: Shockland: zahlt 2 Leben nur, wenn ein Zauber genau auf die nächste Manastufe passt
+  reset(); { lands(2); landH('Schock', 'As this land enters, you may pay 2 life. If you don\'t, it enters tapped.\n{T}: Add {U} or {B}.'); hand('Drei', 'Creature — Bear', '', '{2}{U}', 3); ev('BOT.landPlayed = false');
+    ev('withBot("bot", () => botPlayLand())'); check(!ev('BOT.bf.find(c => c.n === "Schock").tap') && ev('BOT.life') === 18, `Shockland mit Drei-Mana-Zauber: 2 Leben, ungetappt (${ev('BOT.life')})`); }
+  reset(); { lands(2); landH('Schock', 'As this land enters, you may pay 2 life. If you don\'t, it enters tapped.\n{T}: Add {U} or {B}.'); ev('BOT.landPlayed = false');
+    ev('withBot("bot", () => botPlayLand())'); check(ev('BOT.bf.find(c => c.n === "Schock").tap') === true && ev('BOT.life') === 20, 'Shockland ohne passenden Zauber: getappt, kein Leben'); }
+  // 10: getapptes und ungetapptes Land: mit passendem Zauber das ungetappte, sonst das getappte
+  reset(); { lands(2); landH('Tempel', 'This land enters tapped.\n{T}: Add {U}.'); landH('Insel', '{T}: Add {U}.'); hand('Drei', 'Creature — Bear', '', '{2}{U}', 3); ev('BOT.landPlayed = false');
+    ev('withBot("bot", () => botPlayLand())'); check(ev('BOT.bf.some(c => c.n === "Insel")'), 'mit Drei-Mana-Zauber: Insel (ungetappt) zuerst'); }
+  reset(); { lands(2); landH('Tempel', 'This land enters tapped.\n{T}: Add {U}.'); landH('Insel', '{T}: Add {U}.'); ev('BOT.landPlayed = false');
+    ev('withBot("bot", () => botPlayLand())'); check(ev('BOT.bf.some(c => c.n === "Tempel")'), 'ohne passenden Zauber: Tempel (getappt) zuerst'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

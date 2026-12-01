@@ -29,7 +29,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const spell = async (n, x = {}) => { w.__sp = C(n, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
   const steps = async (src, st, ctx = {}) => { w.__src = src; w.__st = st; w.__ctx = ctx; const pr = ev('runSteps(window.__st, window.__src, window.__ctx)'); await wait(150); return pr; };
-  const AUTO = ["Sram, Senior Edificer", "Steamcore Scholar", "Stonehorn Dignitary", "Swarmyard Massacre", "Sword of Feast and Famine", "Syphon Mind", "Syr Ginger, the Meal Ender", "Tamiyo's Safekeeping", "Teferi, Hero of Dominaria", "Teferi, Master of Time", "Tempt with Bunnies", "Tempt with Discovery", "Temur Battle Rage", "Terror of the Peaks", "Tetsuko Umezawa, Fugitive", "The Gitrog Monster", "The Meathook Massacre", "The Master of Lake-town", "The Ozolith", "The Balrog of Moria", "Squirrel Nest", "The Odd Acorn Gang", "The Book of Exalted Deeds", "The Black Gate", "Summons of Saruman", "The Last Agni Kai", "Szarel, Genesis Shepherd", "Surrak, Elusive Hunter", "Tekuthal, Inquiry Dominus", "The Great Goblin"];
+  const AUTO = ["Sram, Senior Edificer", "Steamcore Scholar", "Stonehorn Dignitary", "Swarmyard Massacre", "Sword of Feast and Famine", "Syphon Mind", "Syr Ginger, the Meal Ender", "Tamiyo's Safekeeping", "Teferi, Hero of Dominaria", "Teferi, Master of Time", "Tempt with Bunnies", "Tempt with Discovery", "Temur Battle Rage", "Terror of the Peaks", "Tetsuko Umezawa, Fugitive", "The Gitrog Monster", "The Meathook Massacre", "The Master of Lake-town", "The Ozolith", "The Balrog of Moria", "Squirrel Nest", "The Odd Acorn Gang", "The Book of Exalted Deeds", "The Black Gate", "Summons of Saruman", "The Last Agni Kai", "Szarel, Genesis Shepherd", "Surrak, Elusive Hunter", "Tekuthal, Inquiry Dominus", "The Great Goblin", "Tato Farmer", "The Master, Transcendent", "Teferi's Puzzle Box"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
 
   // Sram: Aura/Ausrüstung/Fahrzeug wirken → ziehen
@@ -186,6 +186,25 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(ev('BOT.life') === 18, `The Great Goblin: Marke auf den Kobold → KI 18 (${ev('BOT.life')})`);
     const l0 = S().library.length; ev('moveCard(window.__g.u, "gy")'); await wait(400); await drain();
     check(S().library.length === l0 - 1 && S().ex.length === 1, `The Great Goblin: Kobold stirbt → oberste Karte ins Exil (${S().ex.map(c => c.n).join()})`); }
+
+  // Tato Farmer: Landfall → zwei Strahlungsmarken; {T}: gemahlenes Land getappt ins Spiel
+  await reset(); { const tf = C('Tato Farmer', {pw:2, tg:3}); tf.sick = false; put(tf); const r0 = ev('marksOf().RAD') || 0;
+    const pr = ev('runTrigger')(tf, abil(tf, /rad counters/), {kind:"enter", c:N('Wald', 'Basic Land — Forest', '')}); await wait(300); await click('Ja'); await wait(200); await drain(); await pr;
+    check((ev('marksOf().RAD') || 0) - r0 === 2, `Tato Farmer: zwei Strahlungsmarken (${ev('marksOf().RAD')})`);
+    ev('BOT.library = [newCard({n:"KI-Sumpf", type:"Basic Land — Swamp", o:""}), newCard({n:"KI-Bär", type:"Creature — Bear", o:"", pw:2, tg:2})]; botChanged()');
+    await ev('requestOpp("bot", {kind:"mill", n:2, src:"Test"})'); await wait(100); w.__old = N('Alt-Wald', 'Basic Land — Forest', ''); ev('S.gy.push(window.__old); commit()');
+    const pr2 = run(tf, /milled this turn/); await wait(300); const shown = cardsShown().join('|'); await clickCard('KI-Sumpf'); await wait(400); await drain(); await pr2;
+    const l = S().bf.find(c => c.n === 'KI-Sumpf'); check(!/Alt-Wald|KI-Bär/.test(shown) && l && l.tap, `Tato Farmer: nur das gemahlene Land zur Wahl, KI-Sumpf getappt bei mir (${shown})`); }
+  // The Master, Transcendent: gemahlene Kreatur als grüner 3/3-Mutant
+  await reset(); { const mt = C('The Master, Transcendent', {pw:2, tg:2}); mt.sick = false; put(mt); ev('S.library = [newCard({n:"Drache", type:"Creature — Dragon", o:"Flying", pw:5, tg:5})]; commit()');
+    await steps(mt, ev('parseSteps')('Mill a card.', mt)); await drain();
+    const pr = run(mt, /milled this turn/); await wait(300); await clickCard('Drache'); await wait(300); await drain(); await pr;
+    const dr = S().bf.find(c => c.n === 'Drache'); check(dr && pt(dr) === '3/3' && /Mutant/.test(dr.type) && !/Dragon/.test(dr.type), `The Master, Transcendent: Drache als 3/3-Mutant (${dr && pt(dr)}, ${dr && dr.type})`); }
+  // Teferi's Puzzle Box: im Ziehschritt Hand unter die Bibliothek, gleich viele ziehen
+  await reset(); { const pb = C("Teferi's Puzzle Box"); put(pb); ev('S.hand = [newCard({n:"A", type:"Instant", o:""}), newCard({n:"B", type:"Instant", o:""})]; S.library = Array(5).fill(0).map((_, i) => newCard({n:"Neu" + i, type:"Sorcery", o:""})); commit()');
+    ev('S.deck = S.library.slice(); S.turn = 5; onMyTurnStart()'); await wait(300); await drain();
+    check(S().hand.length === 3 && !S().hand.some(c => /^(A|B|Neu0)$/.test(c.n)) && S().library.slice(-3).map(c => c.n).join() === 'A,B,Neu0', `Teferi's Puzzle Box: Hand (A, B, gezogene Neu0) unten, drei neue Karten (${S().hand.map(c => c.n).join()} / ${S().library.map(c => c.n).join()})`);
+    ev('BOT.hand = [newCard({n:"KA", type:"Instant", o:""})]; botChanged()'); check(ev('puzzleBoxes()') === 1, 'Teferi\'s Puzzle Box: wird gezählt'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

@@ -2419,6 +2419,16 @@ function botCycle(reserve = 0){
     payPlan(plan); BOT.hand.splice(BOT.hand.indexOf(c), 1); BOT.gy.push(c); botDraw(1);
     botLog(`wandelt ${c.n} um (Cycling ${m[1]})`); botChanged(); commit();
   }
+  // Landcycling: zu wenig Länder und keines auf der Hand → ein Land suchen
+  for(const c of BOT.hand.slice()){
+    if(BOT.bf.filter(isLand).length >= 4 || BOT.hand.some(isLand) || !BOT.hand.includes(c)) break;
+    const m = String(c.o || "").match(/^(Basic land|Plains|Island|Swamp|Mountain|Forest)cycling\s*((?:\{[^}]+\})+)/mi); if(!m || castPlan(c)) continue;
+    const want = x => isLand(x) && (/^basic land$/i.test(m[1]) ? /\bBasic\b/.test(x.type || "") : new RegExp(`\\b${m[1]}\\b`, "i").test(x.type || ""));
+    const t = BOT.library.find(want); if(!t) continue;
+    const plan = planPayment(m[2]); if(!plan) continue;
+    payPlan(plan); BOT.hand.splice(BOT.hand.indexOf(c), 1); BOT.gy.push(c); BOT.library.splice(BOT.library.indexOf(t), 1); BOT.hand.push(t); BOT.library = shuffle(BOT.library);
+    botLog(`wandelt ${c.n} um (${m[1]}cycling) und sucht ${t.n}`); botChanged(); commit(); break;
+  }
 }
 function botActivate(reserve = 0){
   let guard = 0;
@@ -2561,11 +2571,28 @@ function botPlayLand(){
   // Farbe, die in der Hand fehlt, zuerst
   const have = new Set(BOT.bf.filter(isLand).flatMap(srcColors));
   const need = new Set(BOT.hand.filter(c => !isLand(c)).flatMap(c => (c.mc || "").match(/[WUBRG]/g) || []));
-  const score = l => srcColors(l).filter(x => need.has(x) && !have.has(x)).length * 3 + srcColors(l).length + manaOf(l);
+  // KI verbessern (01.12.2026): getappte Länder lieber, wenn kein Zauber genau auf die nächste Manastufe passt
+  const curve = BOT.hand.some(c => !isLand(c) && (c.cmc || 0) === BOT.bf.filter(isLand).length + 1);
+  const score = l => srcColors(l).filter(x => need.has(x) && !have.has(x)).length * 3 + srcColors(l).length + manaOf(l) + (botLandTapped(l).tapped ? (curve ? -3 : 0.5) : 0);
   const l = lands.sort((a, b) => score(b) - score(a))[0];
-  BOT.hand.splice(BOT.hand.indexOf(l), 1); BOT.bf.push(l); BOT.landPlayed = true; botLog(`spielt Land ${l.n}`);
+  BOT.hand.splice(BOT.hand.indexOf(l), 1); const et = botLandTapped(l); if(et.tapped) l.tap = true; if(et.life){ BOT.life -= et.life; } BOT.bf.push(l); BOT.landPlayed = true; botLog(`spielt Land ${l.n}${et.tapped ? " (getappt)" : ""}${et.life ? ` und zahlt ${et.life} Leben` : ""}`);
   botCrackFetch(l);
   if(!BOT.rites2 && ritesOn()){ BOT.rites2 = true; BOT.landPlayed = false; botPlayLand(); BOT.landPlayed = true; } // Rites of Flourishing (Nacht 29.11.2026)
+}
+/* KI verbessern (01.12.2026): Länder der KI, die getappt ins Spiel kommen (wie enterTapped bei mir) */
+function botLandTapped(c){
+  const t = String(c.o || ""), SELF = selfPat(c);
+  const line = t.split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()); const has = re => line.some(l => re.test(l));
+  const others = BOT.bf.filter(x => x !== c && isLand(x));
+  if(has(new RegExp(`^(${SELF}|this (land|creature|artifact|permanent)) enters tapped(?: with [^.]+ counters? on it)?\\.?$`, "i"))) return {tapped:true};
+  if(has(/enters tapped unless you have two or more opponents/i)) return {tapped:liveOpps().length < 2};
+  { const m = t.match(/enters tapped unless you control (two or fewer other lands|two or more other lands|an? (.+?))\./i);
+    if(m) return {tapped:!(/two or fewer/.test(m[1]) ? others.length <= 2 : /two or more/.test(m[1]) ? others.length >= 2 : others.some(x => cardFilter(m[2])(x)))}; }
+  { const m = t.match(/As (?:this land|[^.]+?) enters, you may pay (\d+) life\. If you don't, it enters tapped/i);
+    if(m){ const n = +m[1]; const want = BOT.hand.some(x => !isLand(x) && (x.cmc || 0) === others.length + 1); return BOT.life > 10 && want ? {tapped:false, life:n} : {tapped:true}; } }
+  { const rv = t.match(/As this land enters, you may reveal an? (.+?) card from your hand\. If you don't, this land enters tapped/i);
+    if(rv) return {tapped:!BOT.hand.some(x => x !== c && cardFilter(rv[1])(x))}; }
+  return {tapped:false};
 }
 /* Fetchland (Misty Rainforest, Polluted Delta …): 1 Leben zahlen, opfern, passendes Land aus der Bibliothek ins Spiel */
 function botCrackFetch(l){
@@ -2967,7 +2994,7 @@ async function botTurn(){
     BOT.bf.forEach(c => { if(c.frz){ delete c.frz; if(c.tap){ botLog(`${c.n} bleibt getappt (enttappt diesmal nicht)`); c.sick = false; delete c.tkwOff; delete c.phased; delete c.pump; return; } } // Nacht 30.11.2026
       if(!jail && !auraNoUntap(c)) c.tap = false; else if(c.tap && auraNoUntap(c)) botLog(`${c.n} bleibt getappt (Aura)`); c.sick = false; delete c.tkwOff; delete c.phased; delete c.pump; });
     botLog(`beginnt Zug ${BOT.turn}`);
-    if(!(BOT.turn === 1 && BOT.onPlay)) { if(!botDraw(1)) return; { const fd = fontDraws(); if(fd){ botDraw(fd); botLog(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); } } }
+    if(!(BOT.turn === 1 && BOT.onPlay)) { if(!botDraw(1)) return; { const fd = fontDraws(); if(fd){ botDraw(fd); botLog(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); } } for(let i = puzzleBoxes(); i > 0; i--){ const n = BOT.hand.length; BOT.library.push(...BOT.hand.splice(0)); botDraw(n); botLog(`Teferi's Puzzle Box: legt ${n} Handkarten unter die Bibliothek und zieht ${n}`); } }
     let plan = null;
     if(claudeOn()){
       try { botLog("denkt nach …"); plan = await callClaude(`Es ist dein Zug ${BOT.turn}; du hast bereits gezogen. Plane den ganzen Zug.`, TURN_TOOL); }
@@ -3807,7 +3834,7 @@ function onMyTurnStart(){
   if(archOn()) setTimeout(() => queued(() => schemeMotion()), 0);
   if(!S.deck.length || !S.library.length){ act(`beginnt den Zug (Runde ${TURN.n}) und enttappt alles`); commit(); return; }
   act(`beginnt den Zug (Runde ${TURN.n}) und enttappt alles${skipDraw ? " (im ersten Zug wird nicht gezogen)" : ""}`);
-  if(skipDraw) commit(); else { const fd = fontDraws(); draw(1 + fd); if(fd) act(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); }
+  if(skipDraw) commit(); else { const fd = fontDraws(); draw(1 + fd); if(fd) act(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); for(let i = puzzleBoxes(); i > 0; i--){ const n = S.hand.length; S.library.push(...S.hand.splice(0)); draw(n); act(`Teferi's Puzzle Box: legt ${n} Handkarten unter die Bibliothek und zieht ${n}`); } }
 }
 /* Erinnerungen an ausgelöste Fähigkeiten deiner Karten */
 const TRIGGERS = {
@@ -5725,6 +5752,10 @@ function matchStep2(p, src, full, SELF){
   p = p.replace(/^(he|she) deals /i, "it deals ");
   // Nacht 01.12.2026
   if((m = p.match(/^[Tt]arget ([A-Z][a-z]+) gets ([+-]\d+)\/([+-]\d+)(?: and gains ([a-z ,]+?))? until end of turn$/)) && !/^(?:Creature|Artifact|Player|Opponent|Permanent)$/.test(m[1])) return [{t:"pump", who:"target " + m[1].toLowerCase() + " creature", p:m[2], tg:m[3], kw:m[4] || ""}]; // The Odd Acorn Gang
+  if(/^(?:that player puts the cards in their hand on the bottom of their library in any order|draws that many cards)$/i.test(p) && PUZZLE_RE.test((src && src.o) || full || "")) return [{t:"skip"}]; // Teferi's Puzzle Box: regelt der Ziehschritt
+  if(/^you may get two rad counters$/i.test(p)) return [{t:"selfRad", n:2, may:true}]; // Tato Farmer
+  if((m = p.match(/^put target (land|creature) card in a graveyard that was milled this turn onto the battlefield( tapped)? under your control$/i))) return [{t:"milledToBf", ty:m[1].toLowerCase(), tapped:!!m[2], mutant:/It's a green Mutant with base power and toughness 3\/3/i.test((src && src.o) || full || "")}]; // Tato Farmer, The Master, Transcendent
+  if(/^it's a green mutant with base power and toughness 3\/3$/i.test(p)) return [{t:"skip"}];
   if(/^if the creature the opponent controls is dealt excess damage this way, add that much \{R\}$/i.test(p)) return [{t:"agniMana"}]; // The Last Agni Kai
   if(/^until end of turn, you don't lose unspent red mana as steps and phases end$/i.test(p)) return [{t:"keepRed"}];
   if((m = p.match(/^put a number of \+1\/\+1 counters equal to (?:this creature|[A-Z][^']*?)'s power on up to one other target creature$/))) return [{t:"szarel"}]; // Szarel, Genesis Shepherd
@@ -7574,6 +7605,8 @@ const GEORGIOU_RE = /^You don't lose the game for having 0 or less life\.?$/m;
 const FONT_RE = /^At the beginning of each player's draw step, that player draws two additional cards\.?$/m;
 const HOWL_RE = /^At the beginning of each player's draw step, if this artifact is untapped, that player draws an additional card\.?$/m; // Howling Mine (Nacht 25.11.2026)
 const KAMI_DRAW_RE = /^At the beginning of each player's draw step, that player draws an additional card\.?$/m; // Kami of the Crescent Moon (Nacht 25.11.2026)
+const PUZZLE_RE = /^At the beginning of each player's draw step, that player puts the cards in their hand on the bottom of their library in any order, then draws that many cards\.?$/m; // Teferi's Puzzle Box (Nacht 01.12.2026)
+const puzzleBoxes = () => { const all = [...S.bf.filter(x => !x.fd), ...oppBfCards()]; return all.filter(x => PUZZLE_RE.test(x.o || "")).length; };
 const fontDraws = () => { const all = [...S.bf.filter(x => !x.fd), ...oppBfCards()]; return all.filter(x => FONT_RE.test(x.o || "")).length * 2 + all.filter(x => !x.tap && HOWL_RE.test(x.o || "")).length + all.filter(x => KAMI_DRAW_RE.test(x.o || "")).length; };
 const FORGE_RE = /^You may pay \{0\} rather than pay the equip cost of the first equip ability you activate during each of your turns\.?$/m;
 const FORGE_INSTANT_RE = /^During your turn, you may activate equip abilities any time you could cast an instant\.?$/m; // Ausrüsten ist in der App ohnehin jederzeit möglich
@@ -7658,6 +7691,8 @@ function grantedActs(c){
     const t = o.match(GRANT_TYPE_RE); if(t && isCreature(c) && typeMatch(c, t[1])) out.push({by:x.n, text:t[2]}); });
   return out;
 }
+function noteMilled(cards){ if(!Array.isArray(cards) || !cards.length || typeof S === "undefined" || !S) return; const k = turnKey(); if(!S.milledT || S.milledT.k !== k) S.milledT = {k, us:[]}; cards.forEach(c => { if(c && c.u && !S.milledT.us.includes(c.u)) S.milledT.us.push(c.u); }); S.milledT.us = S.milledT.us.slice(-200); } // Tato Farmer, The Master, Transcendent
+function milledThisTurn(c){ return !!c && !!S.milledT && S.milledT.k === turnKey() && S.milledT.us.includes(c.u); }
 function lifeWard(c){ const m = c && noReminder(c.o || "").match(LIFE_WARD_RE); return m ? +m[1] : 0; }
 /* Nacht 29.11.2026 */
 const RITES_RE = /^Each player may play an additional land on each of their turns\.?$/m; // Rites of Flourishing
@@ -8767,6 +8802,20 @@ async function runSteps(steps, src, ctx = {}){
         else { if(n) hitOpponent(t.pid, {kind:"ctr", amount:n, card:t.card.u, src:src.n}); if(ks.length) hitOpponent(t.pid, {kind:"kwc", kw:ks.join(","), card:t.card.u, src:src.n}); }
         act(`${src.n}: verschiebt die Marken auf ${t.card.n}`); commit(); break;
       }
+      case "selfRad": { marksOf().RAD += st.n; act(`${src.n}: du erhältst ${st.n} Strahlungsmarken`); commit(); break; }
+      case "milledToBf": { // Tato Farmer, The Master, Transcendent: Karte, die diesen Zug gemahlen wurde
+        const ok = c => c && milledThisTurn(c) && (st.ty === "land" ? /\bLand\b/.test(c.type || "") : /\bCreature\b/.test(c.type || ""));
+        const pool = [...S.gy.filter(ok).map(c => ({c, pid:me.id})), ...liveOpps().flatMap(o => (isBotId(o.id) ? botOf(o.id).gy : (Array.isArray((others[o.id] || {}).gy) ? others[o.id].gy : [])).filter(ok).map(c => ({c, pid:o.id})))];
+        if(!pool.length){ act(`${src.n}: keine passende Karte, die diesen Zug gemahlen wurde`); break; }
+        const p = (await pickCards(`${src.n}: welche gemahlene Karte ins Spiel?`, pool.map(e => e.c), 1, {none:"Keine"})) || []; const c = p[0]; if(!c) break; const e = pool.find(z => z.c === c);
+        let b = null;
+        if(e.pid === me.id){ moveCard(c.u, "bf"); b = S.bf.find(x => x.u === c.u); }
+        else { const before = S.bf.length; await requestOpp(e.pid, {kind:"giveFromGy", u:c.u, src:src.n}); await new Promise(z => setTimeout(z, 80)); b = S.bf.length > before ? S.bf.slice(before).find(x => x.n === c.n) : null; }
+        if(!b){ act(`${src.n}: ${c.n} nicht gefunden`); break; }
+        if(st.tapped) b.tap = true;
+        if(st.mutant){ if(!b._animOrig) b._animOrig = {type:b.type, pw:b.pw, tg:b.tg, kw:b.kw}; b.type = String(b.type || "Creature").replace(/\s*—.*$/, "") + " — Mutant"; b.pw = 3; b.tg = 3; }
+        act(`${src.n}: ${b.n} kommt${st.tapped ? " getappt" : ""} unter deiner Kontrolle ins Spiel${st.mutant ? " (grüner 3/3-Mutant)" : ""}`); commit(); break;
+      }
       case "agniMana": { // The Last Agni Kai: Überschussschaden des Kampfs als {R}
         const f = ctx.fight; if(!f){ act(`${src.n}: kein Kampf – kein Mana`); break; }
         const n = Math.max(0, f.pa - f.tb); if(!n){ act(`${src.n}: kein Überschussschaden`); break; }
@@ -9269,7 +9318,7 @@ async function runSteps(steps, src, ctx = {}){
         pe[0].eq = t.card.u; act(`${src.n}: legt ${pe[0].n} an ${t.card.n} an`); commit(); break;
       }
       case "oppMill": { const n = st.half ? 0 : await needX(); for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"mill", n, half:!!st.half, src:src.n}); const cs = r && Array.isArray(r.cards) ? r.cards : []; act(`${src.n}: ${o.name} mahlt ${cs.map(c => c.n).join(", ") || "nichts"}`); } break; }
-      case "mill": { const n = await needX(); const k = Math.min(n, S.library.length); const milled = S.library.splice(0, k); S.gy.push(...milled); if(milled.some(isPermanentType)) noteToGyPerm(); ctx.lastMany = milled; act(`${src.n}: mahlt ${k} Karte(n)`); hedgeLands(milled); break; }
+      case "mill": { const n = await needX(); const k = Math.min(n, S.library.length); const milled = S.library.splice(0, k); S.gy.push(...milled); noteMilled(milled); if(milled.some(isPermanentType)) noteToGyPerm(); ctx.lastMany = milled; act(`${src.n}: mahlt ${k} Karte(n)`); hedgeLands(milled); break; }
       case "shuffle": S.library = shuffle(S.library); act("mischt die Bibliothek"); break;
       case "handTop": {
         const n = await needX();
@@ -12970,7 +13019,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  TETSUKO_RE, PW_OPP_KW_RE, LIFE_WARD_RE, GRANT_LAND_RE, GRANT_TYPE_RE, TEKUTHAL_RE, /^You may activate loyalty abilities of [^.]+ on any player's turn any time you could cast an instant\.?$/, // Nacht 01.12.2026 (die App kennt keine Zeitpunkt-Sperre für Loyalität)
+  TETSUKO_RE, PW_OPP_KW_RE, LIFE_WARD_RE, GRANT_LAND_RE, GRANT_TYPE_RE, TEKUTHAL_RE, PUZZLE_RE, /^You may activate loyalty abilities of [^.]+ on any player's turn any time you could cast an instant\.?$/, // Nacht 01.12.2026 (die App kennt keine Zeitpunkt-Sperre für Loyalität)
   TWO_TYPE_LORD_RE, FLYING_KW_RE, ONLY_FLYERS_RE, SOLPHIM_RE, SHADOW_MORT_RE, WEBSLING_RE, COAT_RE, /^You may cast Aura and Equipment spells as though they had flash\.?$/, // Nacht 30.11.2026 (die App kennt keine Zeitpunkt-Sperre)
   RITES_RE, SANDMAN_RE, TYPE_WARD_RE, FOOD_RED_RE, RHET_RE, VALK_RE, CHOSEN_LORD_RE, REGAL_RE, // Nacht 29.11.2026
   TWO_TYPE_KW_RE, PEREGRIN_RE, PURESTEEL_RE, QUEST_RENEW_RE, MULDAYA_RE, REVEAL_TOP_RE, NYXBORN_RE, // Nacht 28.11.2026
@@ -13152,8 +13201,9 @@ const REQS = {};
 const pubCard = c => ({u:c.u, n:c.n, img:c.img, back:c.back, type:c.type, mc:c.mc, cmc:c.cmc, pw:c.pw, tg:c.tg, o:String(c.o || "").slice(0, 300)});
 function requestOpp(pid, req, ms = 180000){
   if(req && req.kind === "mill" && typeof S !== "undefined" && S && Array.isArray(S.bf)){ const k = S.bf.filter(x => !x.fd && BRUVAC_RE.test(x.o || "")).length; if(k){ const n0 = parseInt(req.n, 10) || 0; req = {...req, n:n0 * 2 ** k}; act(`Bruvac: ${oppByPid(pid)} mahlt ${req.n} statt ${n0}`); } }
-  return new Promise(res => {
+  return new Promise(res0 => {
     const id = uid();
+    const res = r => { if(req && req.kind === "mill" && r && Array.isArray(r.cards)) noteMilled(r.cards); res0(r); }; // Nacht 01.12.2026: «milled this turn»
     REQS[id] = res;
     setTimeout(() => { if(REQS[id]){ delete REQS[id]; res(null); } }, ms);
     sendTo(pid, {t:"req", id, req});
@@ -13322,7 +13372,7 @@ function receiveReq(m){
   if(q.kind === "darkDeal"){ const k = S.hand.length; S.hand.slice().forEach(c => moveCard(c.u, "gy")); if(k > 1) draw(k - 1); act(`wirft ${k} Karte(n) ab und zieht ${Math.max(0, k - 1)} (${by}: ${src})`); commit(); reply({n:k}); return; }
   if(q.kind === "lastGift"){ const sac = S.bf.filter(c => !c.fd && isCreature(c)); sac.forEach(c => moveCard(c.u, "gy")); const back = S.gy.filter(c => isCreature(c) && !sac.includes(c)); back.forEach(c => moveCard(c.u, "bf")); act(`opfert ${sac.length} Kreatur(en), holt ${back.length} zurück (${by}: ${src})`); commit(); reply({sac:sac.length, back:back.length}); return; }
   if(q.kind === "chaosTop"){ const c = S.library[0]; const perm = !!c && isPermanentType(c); if(perm) moveCard(c.u, "bf"); act(c ? `deckt ${c.n} auf${perm ? " und bringt sie ins Spiel" : ""} (${by}: ${src})` : `Bibliothek leer (${by}: ${src})`); commit(); reply({card:c ? c.n : null, perm}); return; }
-  if(q.kind === "mill"){ const n = q.half ? Math.ceil(S.library.length / 2) : Math.max(0, Math.min(20, parseInt(q.n, 10) || 0)); const m2 = S.library.splice(0, n); S.gy.push(...m2); act(`mahlt ${m2.length} Karte(n) (${by}: ${src})`); commit(); reply({cards:m2.map(pubCard)}); hedgeLands(m2); return; }
+  if(q.kind === "mill"){ const n = q.half ? Math.ceil(S.library.length / 2) : Math.max(0, Math.min(20, parseInt(q.n, 10) || 0)); const m2 = S.library.splice(0, n); S.gy.push(...m2); noteMilled(m2); act(`mahlt ${m2.length} Karte(n) (${by}: ${src})`); commit(); reply({cards:m2.map(pubCard)}); hedgeLands(m2); return; }
   if(q.kind === "mayTap"){ const c = S.bf.find(x => x.u === q.u); if(!c || c.tap){ reply({tapped:false}); return; } queued(async () => { const ok = await confirmMay({n:`${by}: ${src}`}, `${c.n} tappen (sonst bekommt ${by} ein Token)`); if(ok && S.bf.includes(c)){ c.tap = true; act(`tappt ${c.n} (${src})`); commit(); } reply({tapped:!!ok}); }); return; }
   if(q.kind === "giveHandAll"){ const cards = S.hand.splice(0); act(`${by} sieht deine Hand an und verbannt sie verdeckt (${cards.length} Karten, ${src}) – am Ende des Zuges kommen nicht gespielte zurück`); commit(); reply({cards:cards.map(fullCard)}); return; }
   if(q.kind === "welder"){
@@ -14108,7 +14158,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.01-3";
+const APP_VERSION = "2026.12.01-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
