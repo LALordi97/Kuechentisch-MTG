@@ -63,5 +63,17 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const pa = ev('BOT.bf.find(c => c.n === "Schläfer")'), pb = ev('BOT.bf.find(c => c.n === "Wachser")');
     check(pa && pa.tap === true, 'Schläfer kommt bei der KI getappt'); check(pb && ev('power')(pb) === 2 && ev('tough')(pb) === 2, `Wachser hat zwei Marken (${pb && ev('power')(pb)}/${pb && ev('tough')(pb)})`); }
 
+  // 12: Eintritts-Auslöser der KI (ziehen, Token, Leben, Verlust)
+  reset(); { lands(6); const a = hand('Seher', 'Creature — Human', 'When this creature enters, draw a card.', '{1}{U}', 2); const b = hand('Hirte', 'Creature — Human', 'When this creature enters, create two 1/1 white Soldier creature tokens.', '{3}', 3);
+    ev('BOT.library = Array(5).fill(0).map(() => newCard({n:"KI-Karte", type:"Sorcery", o:""})); botChanged()'); const h0 = ev('BOT.hand.length');
+    ev('withBot("bot", () => { botCastHeur(BOT.hand.find(c => c.n === "Seher")); botCastHeur(BOT.hand.find(c => c.n === "Hirte")); })');
+    check(ev('BOT.hand.length') === h0 - 2 + 1, `Seher: KI zieht eine Karte (${ev('BOT.hand.length')})`);
+    check(ev('BOT.bf.filter(c => /Soldier/.test(c.type || c.n)).length') === 2, `Hirte: zwei Soldaten (${ev('BOT.bf.map(c => c.n).join()')})`); }
+  reset(); { lands(4); hand('Priester', 'Creature — Human', 'When this creature enters, you gain 3 life.', '{2}', 2); hand('Blutsauger', 'Creature — Vampire', 'When this creature enters, each opponent loses 2 life.', '{2}', 2);
+    ev('withBot("bot", () => { botCastHeur(BOT.hand.find(c => c.n === "Priester")); botCastHeur(BOT.hand.find(c => c.n === "Blutsauger")); })');
+    check(ev('BOT.life') === 23 && ev('S.life') === 18, `Priester +3 Leben für die KI, Blutsauger -2 für mich (${ev('BOT.life')}, ${ev('S.life')})`); }
+  reset(); { lands(4); hand('Vielleicht', 'Creature — Human', 'When this creature enters, if you control a Wizard, draw a card.', '{1}{U}', 2); const h0 = ev('BOT.hand.length');
+    ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Vielleicht")))'); check(ev('BOT.hand.length') === h0 - 1, 'Bedingte Auslöser («if …») lässt die KI weg'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

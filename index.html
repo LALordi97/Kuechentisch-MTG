@@ -2483,6 +2483,23 @@ function heurResolve(c){
   else if(rem){ if(!applyRemovalToMe(c, rem) && rem.face && meTargetable()){ const v = oppDmgToMe(rem.amount, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); } }
   else if(!perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); }
   const d = perm ? 0 : drawCount(c); if(d && !/opponent draws|target player draws/i.test(c.o || "")) botDraw(d);
+  if(perm && BOT.bf.includes(c)) botEtb(c); // KI verbessern (01.12.2026)
+}
+/* KI verbessern (01.12.2026): einfache Eintritts-Auslöser der KI-Kreaturen (ziehen, Token, Leben, Schaden/Verlust für jeden Gegner) */
+function botEtb(c){
+  const SELF = selfPat(c);
+  String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()).forEach(l => {
+    const m = l.match(new RegExp(`^When (?:this (?:creature|permanent|artifact|enchantment)|${SELF}) enters(?: the battlefield)?, (.+?)\\.?$`, "i")); if(!m) return;
+    const t = m[1]; if(/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(t)) return;
+    let k;
+    if((k = t.match(/^(?:you may )?draw (a|one|two|three|\d+) cards?$/i))){ const n = nWord(k[1]) || +k[1] || 1; botDraw(n); botLog(`${c.n}: zieht ${n}`); }
+    else if((k = t.match(/^create (a|an|one|two|three|\d+) (\d+\/\d+ [a-z ]+?) creature tokens?(?: with ([a-z, ]+?))?$/i))){ const n = nWord(k[1]) || +k[1] || 1; botTokens(k[2], n, false, k[3] || ""); botLog(`${c.n}: ${n} Token (${k[2]})`); }
+    else if((k = t.match(/^you gain (\d+|one|two|three|four|five) life$/i))){ const n = nWord(k[1]) || +k[1] || 0; BOT.life += n; botLog(`${c.n}: erhält ${n} Leben`); }
+    else if((k = t.match(/^(?:it|this creature|[^,]+?) deals (\d+) damage to each opponent$/i))){ const v = oppDmgToMe(+k[1], c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); }
+    else if((k = t.match(/^each opponent loses (\d+|one|two|three) life$/i))){ const n = nWord(k[1]) || +k[1] || 0; S.life -= n; botLog(`${c.n}: du verlierst ${n} Leben`); }
+    else return;
+    botChanged(); commit();
+  });
 }
 function botCastHeur(c, why){
   if(!isLand(c) && botCastLocked(c)) return false;
@@ -14165,7 +14182,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.01-5";
+const APP_VERSION = "2026.12.01-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
