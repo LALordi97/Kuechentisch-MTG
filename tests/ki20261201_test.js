@@ -57,5 +57,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   reset(); { lands(2); landH('Tempel', 'This land enters tapped.\n{T}: Add {U}.'); landH('Insel', '{T}: Add {U}.'); ev('BOT.landPlayed = false');
     ev('withBot("bot", () => botPlayLand())'); check(ev('BOT.bf.some(c => c.n === "Tempel")'), 'ohne passenden Zauber: Tempel (getappt) zuerst'); }
 
+  // 11: Kreaturen der KI, die getappt oder mit Marken ins Spiel kommen
+  reset(); { lands(5); const a = hand('Schläfer', 'Creature — Bear', 'This creature enters tapped.', '{1}{U}', 2); const b = hand('Wachser', 'Creature — Hydra', 'This creature enters with two +1/+1 counters on it.', '{2}{U}', 3); b.pw = 0; b.tg = 0; a.pw = 3; a.tg = 3;
+    ev('withBot("bot", () => { castFromHand(BOT.hand.find(c => c.n === "Schläfer"), castPlan(BOT.hand.find(c => c.n === "Schläfer"))); castFromHand(BOT.hand.find(c => c.n === "Wachser"), castPlan(BOT.hand.find(c => c.n === "Wachser"))); })');
+    const pa = ev('BOT.bf.find(c => c.n === "Schläfer")'), pb = ev('BOT.bf.find(c => c.n === "Wachser")');
+    check(pa && pa.tap === true, 'Schläfer kommt bei der KI getappt'); check(pb && ev('power')(pb) === 2 && ev('tough')(pb) === 2, `Wachser hat zwei Marken (${pb && ev('power')(pb)}/${pb && ev('tough')(pb)})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

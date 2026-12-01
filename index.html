@@ -2356,7 +2356,7 @@ function castFromHand(c, plan, extra){
   const fromCz = BOT.cz.includes(c);
   if(fromCz){ BOT.cz.splice(BOT.cz.indexOf(c), 1); BOT.cmdCasts++; c.cmdr = true; }
   else BOT.hand.splice(BOT.hand.indexOf(c), 1);
-  if(isPermanentType(c)){ c.sick = true; c.tap = false; BOT.bf.push(c); if(/\bPlaneswalker\b/.test(c.type || "") && c.loy != null && !(c.c > 0)){ c.c = parseInt(c.loy, 10) || 0; c.cn = "loyalty"; } botAuraAttach(c); } // Loyalität, Auren (Nacht 29.11.2026)
+  if(isPermanentType(c)){ c.sick = true; c.tap = false; BOT.bf.push(c); if(/\bPlaneswalker\b/.test(c.type || "") && c.loy != null && !(c.c > 0)){ c.c = parseInt(c.loy, 10) || 0; c.cn = "loyalty"; } botEnterState(c); botAuraAttach(c); } // Loyalität, Auren (Nacht 29.11.2026)
 }
 /* KI verbessern (29.11.2026): Auren und Ausrüstung der KI wirken auf ihre Kreaturen (und KI-Auren auf meine) */
 function attachPool(){
@@ -2578,6 +2578,13 @@ function botPlayLand(){
   BOT.hand.splice(BOT.hand.indexOf(l), 1); const et = botLandTapped(l); if(et.tapped) l.tap = true; if(et.life){ BOT.life -= et.life; } BOT.bf.push(l); BOT.landPlayed = true; botLog(`spielt Land ${l.n}${et.tapped ? " (getappt)" : ""}${et.life ? ` und zahlt ${et.life} Leben` : ""}`);
   botCrackFetch(l);
   if(!BOT.rites2 && ritesOn()){ BOT.rites2 = true; BOT.landPlayed = false; botPlayLand(); BOT.landPlayed = true; } // Rites of Flourishing (Nacht 29.11.2026)
+}
+/* KI verbessern (01.12.2026): bleibende Karten der KI, die getappt oder mit +1/+1-Marken ins Spiel kommen */
+function botEnterState(c){
+  const SELF = selfPat(c), t = noReminder(String(c.o || ""));
+  if(new RegExp(`^(?:${SELF}|this (?:creature|artifact|enchantment|permanent|vehicle)) enters tapped\\.?$`, "im").test(t)){ c.tap = true; botLog(`${c.n} kommt getappt ins Spiel`); }
+  const m = t.match(new RegExp(`^(?:${SELF}|this (?:creature|artifact|permanent|vehicle)) enters (?:the battlefield )?with (an?|one|two|three|four|five|six|\\d+) \\+1\\/\\+1 counters? on it\\.?$`, "im"));
+  if(m && isCreature(c)){ const n = nWord(m[1]) || +m[1] || 0; if(n){ c.c = (c.c || 0) + n; botLog(`${c.n} kommt mit ${n} +1/+1-Marke(n)`); } }
 }
 /* KI verbessern (01.12.2026): Länder der KI, die getappt ins Spiel kommen (wie enterTapped bei mir) */
 function botLandTapped(c){
@@ -14158,7 +14165,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.01-4";
+const APP_VERSION = "2026.12.01-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
