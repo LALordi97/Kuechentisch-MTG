@@ -2403,6 +2403,23 @@ function botActAbilities(c){
   return String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim().match(/^((?:\{[0-9WUBRGCX]\}|\{T\})(?:\s*,?\s*(?:\{[0-9WUBRGC]\}|\{T\}))*)\s*:\s*(.+)$/)).filter(Boolean)
     .map(m => ({cost:m[1], tap:/\{T\}/.test(m[1]), mana:m[1].replace(/\{T\}/g, "").replace(/[\s,]/g, ""), text:m[2]})).filter(a => !/\{X\}/.test(a.cost) && !/^Add\b/i.test(a.text) && !/Activate only (?:during|if|when)|discard|sacrifice|\bthen\b|\bpay\b|loses? \d+ life|each player/i.test(a.text));
 }
+/* KI verbessern (01.12.2026): tote Karten umwandeln (Cycling) – überzählige Länder bei genug Ländern im Spiel, Zauber weit über dem eigenen Mana */
+function botCycleDead(c){
+  const lands = BOT.bf.filter(isLand).length;
+  if(isLand(c)) return lands >= 5;
+  return (c.cmc || 0) >= lands + 3 && !castPlan(c);
+}
+function botCycle(reserve = 0){
+  let guard = 0;
+  for(const c of BOT.hand.slice()){
+    if(guard++ > 10 || !BOT.hand.includes(c)) continue;
+    const m = String(c.o || "").match(/^Cycling\s*((?:\{[^}]+\})+)\s*(?:\(|$)/m); if(!m || !botCycleDead(c)) continue;
+    const plan = planPayment(m[1]); if(!plan) continue;
+    const pc = parseCost(m[1]); if(manaUnits().length - (pc.generic + pc.req.length) < reserve) continue;
+    payPlan(plan); BOT.hand.splice(BOT.hand.indexOf(c), 1); BOT.gy.push(c); botDraw(1);
+    botLog(`wandelt ${c.n} um (Cycling ${m[1]})`); botChanged(); commit();
+  }
+}
 function botActivate(reserve = 0){
   let guard = 0;
   for(const c of BOT.bf.slice()){
@@ -2687,6 +2704,7 @@ function heurMain2(){
   });
   botPlaneswalkers(); // Nacht 29.11.2026
   botActivate(reserve);
+  botCycle(reserve); // KI verbessern (01.12.2026)
 }
 function delneyFor(c){
   if(S.bf.includes(c)) return S.bf.some(x => !x.fd && /Creatures you control with power 2 or less can't be blocked by creatures with power 3 or greater/i.test(x.o || ""));
@@ -14090,7 +14108,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.01-2";
+const APP_VERSION = "2026.12.01-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
