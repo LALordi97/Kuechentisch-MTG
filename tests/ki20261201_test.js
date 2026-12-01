@@ -75,5 +75,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   reset(); { lands(4); hand('Vielleicht', 'Creature — Human', 'When this creature enters, if you control a Wizard, draw a card.', '{1}{U}', 2); const h0 = ev('BOT.hand.length');
     ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Vielleicht")))'); check(ev('BOT.hand.length') === h0 - 1, 'Bedingte Auslöser («if …») lässt die KI weg'); }
 
+  // 13: Eintritts-Removal der KI mit Schaden und Zurückschicken
+  const myCr = (n, pw, tg) => { w.__m = ev('newCard')({n, type:'Creature — Test', o:'', pw, tg, img:null}); ev('S.bf.push(window.__m); commit()'); return w.__m; };
+  reset(); { lands(4); myCr('Mein Bär', 2, 2); hand('Funkenwerfer', 'Creature — Goblin', 'When this creature enters, it deals 2 damage to any target.', '{2}', 2);
+    ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Funkenwerfer")))'); check(ev('S.gy.some(c => c.n === "Mein Bär")'), `Funkenwerfer: 2 Schaden töten meinen Bären (${ev('S.bf.map(c => c.n).join()')})`); }
+  reset(); { lands(4); myCr('Mein Riese', 5, 5); hand('Wellenreiter', 'Creature — Merfolk', "When this creature enters, return target creature an opponent controls to its owner's hand.", '{3}', 3);
+    ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Wellenreiter")))'); check(ev('S.hand.some(c => c.n === "Mein Riese")'), 'Wellenreiter: mein Riese geht auf die Hand'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
