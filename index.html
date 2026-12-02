@@ -2105,7 +2105,7 @@ const isPermanentType = c => /\b(Creature|Artifact|Enchantment|Planeswalker|Batt
 const isInstant = c => /\bInstant\b/.test(c.type || "") || /\bFlash\b/i.test((c.o || "").split("\n")[0]);
 const kwHas = (c, k) => !(c.tkwOff && c.tkwOff.includes(k)) && !(k === "flying" && typeof hammerLoses === "function" && hammerLoses(c)) && kwHas0(c, k);
 const attachKw = (c, k) => typeof S !== "undefined" && S && Array.isArray(S.bf) && !!c && !!c.u && attachPool().some(x => x.eq === c.u && x !== c && (() => { const m = String(x.o || "").match(/(?:Enchanted|Equipped) creature (?:gets [+-]\d+\/[+-]\d+(?: for each \+1\/\+1 counter on this Aura)? and )?has ([a-z ,]+?)(?: and ward \{\d+\})?(?:\.|$)/im); return !!m && m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map(s => s.trim().toLowerCase()).includes(k); })());
-const kwHas0 = (c, k) => (c.kwc || []).includes(k) || (c.ntkw || []).includes(k) || tribalKw(c, k) || (typeof nightKw === "function" && nightKw(c, k)) || (typeof night21Kw === "function" && night21Kw(c, k)) || (typeof night22Kw === "function" && night22Kw(c, k)) || (typeof night23Kw === "function" && night23Kw(c, k)) || (typeof night24Kw === "function" && night24Kw(c, k)) || (typeof night26Kw === "function" && night26Kw(c, k)) || (typeof night27Kw === "function" && night27Kw(c, k)) || (typeof night28Kw === "function" && night28Kw(c, k)) || (typeof night30Kw === "function" && night30Kw(c, k)) || (typeof night01Kw === "function" && night01Kw(c, k)) || (typeof botLordKw === "function" && botLordKw(c, k)) ||
+const kwHas0 = (c, k) => (c.kwc || []).includes(k) || (c.ntkw || []).includes(k) || tribalKw(c, k) || (typeof nightKw === "function" && nightKw(c, k)) || (typeof night21Kw === "function" && night21Kw(c, k)) || (typeof night22Kw === "function" && night22Kw(c, k)) || (typeof night23Kw === "function" && night23Kw(c, k)) || (typeof night24Kw === "function" && night24Kw(c, k)) || (typeof night26Kw === "function" && night26Kw(c, k)) || (typeof night27Kw === "function" && night27Kw(c, k)) || (typeof night28Kw === "function" && night28Kw(c, k)) || (typeof night30Kw === "function" && night30Kw(c, k)) || (typeof night01Kw === "function" && night01Kw(c, k)) || (typeof night02Kw === "function" && night02Kw(c, k)) || (typeof botLordKw === "function" && botLordKw(c, k)) ||
   (k === "first strike" && (/^During your turn, (?:this creature|[^,]+?) has first strike/im.test(c.o || "") || /^(?:This creature|[^.\n]+?) has first strike during your turn/im.test(c.o || "")) && typeof TURN !== "undefined" && TURN.active === me.id) ||
   chosenKwFor(c, k) ||
   (/As long as a creature card with flying is in a graveyard, (?:this creature|[^,]+?) has flying\. The same is true for/i.test(c.o || "") && new RegExp(`\\b${k}\\b`, "i").test(c.o.split("The same is true for")[1] || "") && gyKw(k)) ||
@@ -2366,9 +2366,9 @@ function attachPool(){
 }
 /* Nacht 29.11.2026: «Enchanted creature can't attack or block» (Pacifism, Arrest …) gilt auf beiden Seiten */
 function lockPool(){ const out = attachPool(); Object.entries(typeof others !== "undefined" ? others : {}).forEach(([id, o]) => { if(id !== (me && me.id) && o && Array.isArray(o.bf)) o.bf.forEach(x => { if(x && x.eq) out.push(x); }); }); return out; }
-function auraNoAttack(c){ return !!c && !!c.u && lockPool().some(x => x.eq === c.u && x !== c && !x.fd && /^Enchanted creature can't attack(?: or block)?(?:[.,]| and|$)/im.test(x.o || "")); }
+function auraNoAttack(c){ return (typeof landsLocked === "function" && landsLocked(c)) || !!c && !!c.u && lockPool().some(x => x.eq === c.u && x !== c && !x.fd && /^Enchanted creature can't attack(?: or block)?(?:[.,]| and|$)/im.test(x.o || "")); }
 function auraNoUntap(c){ return !!c && !!c.u && lockPool().some(x => x.eq === c.u && x !== c && !x.fd && /^Enchanted (?:creature|permanent|land|artifact) doesn't untap during its controller's untap step/im.test(x.o || "")); }
-function auraNoBlock(c){ return !!c && !!c.u && lockPool().some(x => x.eq === c.u && x !== c && !x.fd && /^Enchanted creature can't (?:attack or )?block(?:[.,]| and|$)/im.test(x.o || "")); }
+function auraNoBlock(c){ return (typeof landsLocked === "function" && landsLocked(c)) || !!c && !!c.u && lockPool().some(x => x.eq === c.u && x !== c && !x.fd && /^Enchanted creature can't (?:attack or )?block(?:[.,]| and|$)/im.test(x.o || "")); }
 const AURA_BAD_RE = /Enchanted creature (?:gets -|can't attack|can't block|doesn't untap|loses all abilities)|Enchanted creature's controller/i;
 function botAuraAttach(c){
   if(!/\bAura\b/.test(c.type || "") || !/^Enchant creature\s*$/im.test(c.o || "") || c.eq) return;
@@ -2672,6 +2672,7 @@ function botLordBoost(c){
     if((m = o.match(TWO_TYPE_LORD_RE)) && x !== c && (typeMatch(c, m[1]) || typeMatch(c, m[2]))) add(m[3], m[4]);
     if((m = o.match(/^(Other )?(?!Creature)([A-Z][a-z]+?)(?:ves|es|s) you control get \+(\d+)\/\+(\d+)\.?$/m)) && (!m[1] || x !== c)){ const ty = m[2] === "Dwar" ? "Dwarf" : m[2] === "El" ? "Elf" : m[2]; if(typeMatch(c, ty) || typeMatch(c, m[2] + "f") || typeMatch(c, m[2] + "e")) add(m[3], m[4]); }
     if((m = o.match(OTHER_TYPE_LORD_KW_RE)) && x !== c && typeMatch(c, m[1])) add(m[2], m[3]);
+    if((m = o.match(NONTOKEN_LORD_RE)) && x !== c && !c.tok) add(m[1], m[2]); // Thraben Watcher (Nacht 02.12.2026)
   }
   return r;
 }
@@ -2850,6 +2851,7 @@ function botChooseAttackers(def){
   const danger = () => alphaLethal(oppAtk, stayHome(), BOT.life); // 28.11.2026: mit Fliegen/Trampelschaden wie alphaLethal
   const hopeless = alphaLethal(oppAtk, BOT.bf.filter(c => isCreature(c)), BOT.life); // zu Hause bleiben rettet ohnehin nicht – dann angreifen
   while(atk.length && !hopeless && danger()) atk.sort((a, b) => tough(b) - tough(a)).shift();
+  cands.filter(mustAttack).forEach(c => { if(!atk.includes(c)) atk.push(c); }); // Toski: greift jeden Kampf an, wenn möglich (Nacht 02.12.2026)
   return atk;
 }
 /* --- Claude --- */
@@ -3219,6 +3221,7 @@ function openAttackDialog(preTarget){
     }
     cb.onchange = () => cb.checked ? chosen.set(c.u, sel ? sel.value : def) : chosen.delete(c.u);
     el.addEventListener("click", () => { cb.checked = !cb.checked; cb.onchange(); });
+    if(mustAttack(c) && !(c.sick && !kwHas(c, "haste"))){ cb.checked = true; cb.onchange(); lab.append(document.createTextNode(" (muss angreifen)")); } // Toski (Nacht 02.12.2026)
     w.append(el, lab); if(sel) w.append(sel);
     if(ptUnknown(c) || c.pwO != null) w.append(ptInputs(c));
     g.append(w);
@@ -4469,7 +4472,7 @@ function selfPat(src){
 /* -1/-1-Marken auf eine eigene Karte legen; Vizier of Remedies legt pro Exemplar eine weniger */
 const VIZIER_RE = /^If one or more -1\/-1 counters would be put on a creature you control, that many -1\/-1 counters minus one are put on it instead/im;
 const ISSHIN_RE = /^If a creature attacking causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/im, PRODIGY_RE = /^If a triggered ability of a Shaman or another Wizard you control triggers, that ability triggers an additional time\.?$/im; // Nacht 25.11.2026
-const HERALD_TOP_RE = /look at the top card of your library\. If it's a creature card of the chosen type, you may reveal it and put it into your hand/i, HERALD_COST_RE = /^Creature spells you cast of the chosen type cost \{(\d+)\} less to cast\.?$/i; // Herald's Horn (Nacht 25.11.2026)
+const HERALD_TOP_RE = /look at the top card of your library\. If it's a creature card of the chosen type, you may reveal it and put it into your hand/i, HERALD_COST_RE = /^Creature spells (?:you cast )?of the chosen type cost \{(\d+)\} less to cast\.?$/i; // Herald's Horn (Nacht 25.11.2026)
 const HEDGE_RE = /^Whenever one or more land cards are put into your graveyard from your library, put them onto the battlefield tapped\.?$/im; // Hedge Shredder (Nacht 25.11.2026)
 function hedgeLands(milled){
   if(!Array.isArray(milled) || !milled.length || !S.bf.some(x => !x.fd && HEDGE_RE.test(x.o || ""))) return;
@@ -5439,6 +5442,7 @@ function manaEnter(c){
   { const pw = t.match(PARTNER_WITH_RE); if(pw && typeof S !== "undefined" && S.bf.includes(c)) partnerWith(c, pw[1].trim()); } // Merry (Nacht 27.11.2026)
   if(isCreature(c) && typeof S !== "undefined" && typeMatch(c, "Angel")) S.bf.filter(x => x !== c && !x.fd && /Each other Angel you control enters with an additional \+1\/\+1 counter on it for each Angel you already control/i.test(x.o || "")).forEach(x => { const n = S.bf.filter(y => y !== c && !y.fd && isCreature(y) && typeMatch(y, "Angel")).length; if(n){ c.c = (c.c || 0) + n; act(`${c.n} kommt mit ${n} zusätzlichen +1/+1-Marke(n) (${x.n})`); } });
   if(isCreature(c) && typeof S !== "undefined") S.bf.filter(x => x !== c && !x.fd).forEach(x => { const m = String(x.o || "").match(/Each other creature you control enters with an additional (\S+(?: strike)?) counter on it/i); if(!m) return; const k = m[1].toLowerCase(); if(k === "+1/+1") c.c = (c.c || 0) + 1; else c.kwc = [...(c.kwc || []), k]; act(`${c.n} kommt mit einer ${k}-Marke ins Spiel (${x.n})`); });
+  if(isCreature(c) && typeof S !== "undefined" && S.bf.some(x => x !== c && !x.fd && VSOCIAL_RE.test(x.o || "")) && liveOpps().some(o => lifeLostThisTurn(o.id) > 0)) S.bf.filter(x => x !== c && !x.fd).forEach(x => { const m = noReminder(x.o || "").match(VSOCIAL_RE); if(m && typeMatch(c, m[1])){ c.c = (c.c || 0) + 1; c.cn = c.cn || "+1/+1"; act(`${c.n} kommt mit einer zusätzlichen +1/+1-Marke ins Spiel (${x.n})`); } }); // Vampire Socialite (Nacht 02.12.2026)
   if(/^Sunburst\b/m.test(t)){
     const sp = c.spent || {}; const n = ["W", "U", "B", "R", "G"].filter(k => (sp[k] || 0) > 0).length;
     c.c = n; c.cn = isCreature(c) ? "+1/+1" : "charge"; delete c.spent;
@@ -5770,10 +5774,29 @@ function matchStep(p, src, full){
   return res;
 }
 function matchStep2(p, src, full, SELF){
-  let m, may = false;
+  let m, m2, may = false;
   p = p.replace(/^you (create|search|return|exile|destroy|scry|surveil|mill|sacrifice|shuffle)\b/i, "$1");
   const repeat = /repeat this process/i.test(full || "");
   p = p.replace(/^(he|she) deals /i, "it deals ");
+  // Nacht 02.12.2026
+  if(/^end the turn$/i.test(p)) return [{t:"endTurnNow"}]; // Ultima
+  if(/^its controller adds an additional one mana of the chosen color$/i.test(p)) return [{t:"skip"}]; // Utopia Sprawl: beim Tappen (SPRAWL_RE)
+  if(/^you win the game if there are twenty or more counters on it or you have twenty or more cards in hand$/i.test(p)) return [{t:"toadWin"}]; // Twenty-Toed Toad
+  if(/^put up to one target instant or sorcery card from your graveyard on top of your library$/i.test(p)) return [{t:"gyTopLib"}]; // Treason of Isengard
+  if((m = p.match(/^you gain (\d+) life, draw (\w+) cards$/i))) return [{t:"gain", n:m[1]}, {t:"draw", n:m[2]}]; // Ugin, the Spirit Dragon −10
+  if((m = p.match(/^put up to (\w+) permanent cards from your hand onto the battlefield$/i))) return [{t:"handToBfAny", ty:"permanent", max:nWord(m[1]) || +m[1] || 1}];
+  if(new RegExp(`^(?:${SELF}|it) deals damage equal to that spell's mana value to any target$`, "i").test(p)) return [{t:"damage", n:"X", who:"any target", xexpr:"that spell's mana value"}]; // Thor, God of Thunder
+  if(/^double target creature's power until end of turn$/i.test(p)) return [{t:"dblPower"}]; // The Skullspore Nexus
+  if(/^for each opponent, return up to one target artifact or creature that player controls to its owner's hand$/i.test(p)) return [{t:"bouncePerOpp"}]; // The Theorist, Jace Beleren
+  if(/^each opponent mills cards equal to the number of cards in your hand$/i.test(p)) return [{t:"oppMill", n:"X", xexpr:"the number of cards in your hand"}]; // The Water Crystal
+  if(/^reveal the top card of your library and put it into your hand$/i.test(p)) return [{t:"prophetTop"}]; // Twilight Prophet
+  if((m = p.match(/^if this spell was cast from (your hand|exile), (.+)$/i))){ const sub = matchStep2(m[2], src, full, SELF); if(sub.length && !sub.some(s => s.t === "manual")) return sub.map(s => ({...s, ifFrom:/exile/i.test(m[1]) ? "ex" : "hand"})); } // Transpose
+  if(/^that creature deals damage equal to its power to each other creature$/i.test(p)) return [{t:"greedily"}]; // Too Greedily, Too Deep
+  if((m = p.match(/^discover (\d+)$/i))) return [{t:"discover", n:+m[1]}]; // Trumpeting Carnosaur
+  if((m = p.match(new RegExp(`^(?:${SELF}|it) deals (\\d+) damage to target creature or planeswalker$`, "i"))) && (m2 = ((src && src.o) || full || "").match(/If this spell was bargained, instead it deals (\d+) damage to that permanent/i))) return [{t:"torchBargain", n:+m[1], nb:+m2[1]}]; // Torch the Tower
+  if(/^if this spell was bargained, instead it deals \d+ damage to that permanent$/i.test(p)) return [{t:"skip"}];
+  if(/^scry 1$/i.test(p) && /If this spell was bargained, instead it deals 3 damage to that permanent and you scry 1/i.test((src && src.o) || full || "")) return [{t:"dig", n:"1", mode:"scry", ifBargain:true}];
+  if(/^if a permanent dealt damage by [^,]+ would die this turn, exile it instead$/i.test(p)) return [{t:"dieExile"}];
   // Nacht 01.12.2026
   if((m = p.match(/^[Tt]arget ([A-Z][a-z]+) gets ([+-]\d+)\/([+-]\d+)(?: and gains ([a-z ,]+?))? until end of turn$/)) && !/^(?:Creature|Artifact|Player|Opponent|Permanent)$/.test(m[1])) return [{t:"pump", who:"target " + m[1].toLowerCase() + " creature", p:m[2], tg:m[3], kw:m[4] || ""}]; // The Odd Acorn Gang
   if(/^(?:that player puts the cards in their hand on the bottom of their library in any order|draws that many cards)$/i.test(p) && PUZZLE_RE.test((src && src.o) || full || "")) return [{t:"skip"}]; // Teferi's Puzzle Box: regelt der Ziehschritt
@@ -7273,6 +7296,7 @@ function kinnanBonus(src, o){
   if(isLand(src) && S.monarch){ const k = mine.filter(x => REGAL_RE.test(x.o || "")).length; if(k){ const col = o.add[0] !== "C" && POOL_ORDER.includes(o.add[0]) ? o.add[0] : regalColor(); poolAdd(Array(k).fill(col)); act(`Regal Behemoth: +${k}× {${col}} für ${src.n} (Monarch)`); } } // Nacht 29.11.2026
   if(isCreature(src)) mine.forEach(x => { const m = String(x.o || "").match(/Whenever you tap a creature for mana, add an additional ((?:\{[WUBRGC]\})+)/i); if(m){ poolAdd(m[1].match(/[WUBRGC]/g)); act(`${x.n}: +${m[1]} für ${src.n}`); } });
   mine.filter(x => x.eq === src.u).forEach(x => { const m = String(x.o || "").match(/Whenever enchanted land is tapped for mana, its controller adds an additional ((?:\{[WUBRGC]\})+)/i); if(m){ poolAdd(m[1].match(/[WUBRGC]/g)); act(`${x.n}: +${m[1]} für ${src.n}`); } });
+  mine.filter(x => x.eq === src.u && x.chosen && SPRAWL_RE.test(noReminder(x.o || ""))).forEach(x => { const col = Object.keys(MANA_NAME).find(k => MANA_NAME[k] === x.chosen) || (POOL_ORDER.includes(x.chosen) ? x.chosen : null); if(col){ poolAdd([col]); act(`${x.n}: +{${col}} für ${src.n}`); } }); // Utopia Sprawl (Nacht 02.12.2026)
 }
 /* Auren und Ausrüstung: Boni für die verzauberte/ausgerüstete Kreatur */
 function attachBoost(c){
@@ -7489,6 +7513,7 @@ function lordBoost0(c){
   { const nb = night22Boost(c); p += nb.p; t += nb.t; }
   { const nb = night23Boost(c); p += nb.p; t += nb.t; }
   { const nb = night24Boost(c); p += nb.p; t += nb.t; }
+  { const nb = night02Boost(c); p += nb.p; t += nb.t; } // Thraben Watcher (Nacht 02.12.2026)
   if(c.ptc){ p += c.ptc.p || 0; t += c.ptc.t || 0; }
   return {p, t};
 }
@@ -7690,6 +7715,26 @@ function night30Kw(c, k){
   for(const x of S.bf){ if(x === c || x.fd || !x.o) continue; const m = noReminder(x.o).match(FLYING_KW_RE); if(m && k !== "flying" && kwListHas(m[1], k) && kwHas(c, "flying")) return true; }
   return false;
 }
+/* Nacht 02.12.2026 */
+const NONTOKEN_LORD_RE = /^Other nontoken creatures you control get \+(\d+)\/\+(\d+) and have ([a-z ,]+?)\.?$/m; // Thraben Watcher
+const LANDS_LOCK_RE = /^(?:This creature|[A-Z][^.\n]*?) can't attack or block unless you control (\w+) or more lands\.?$/m; // Topiary Stomper
+const MUST_ATK_SELF_RE = /^(?:This creature|(?!(?:Creatures|Other|Each|All)\b)[A-Z][^.\n]{0,40}?) attacks each combat if able\.?$/m; // Toski, Bearer of Secrets
+const TWINFLAME_RE = /^If a source you control would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead\.?$/m; // Twinflame Tyrant (giselaDmg)
+const VSOCIAL_RE = /^As long as an opponent lost life this turn, each other ([A-Z][a-z]+) you control enters with an additional \+1\/\+1 counter on it\.?$/m; // Vampire Socialite (manaEnter)
+const WATER_RE = /^If an opponent would mill one or more cards, they mill that many cards plus (\w+) instead\.?$/m; // The Water Crystal (requestOpp)
+const SPRAWL_RE = /^Whenever enchanted (?:land|Forest|Island|Swamp|Mountain|Plains) is tapped for mana, its controller adds an additional one mana of the chosen color\.?$/m; // Utopia Sprawl (manaTapExtra)
+function landsLocked(c){ const m = c && c.o && noReminder(c.o).match(LANDS_LOCK_RE); if(!m || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return false; return bfOfCard(c).filter(x => x && !x.fd && isLand(x)).length < (nWord(m[1]) || 0); }
+function mustAttack(c){ return !!c && !!c.o && MUST_ATK_SELF_RE.test(noReminder(c.o)); }
+function nontokenLord(c, bf){
+  const r = {p:0, t:0, kw:[]}; if(!c || c.tok || !isCreature(c) || !Array.isArray(bf)) return r;
+  bf.forEach(x => { if(!x || x === c || x.fd || !x.o || x.noAb) return; const m = noReminder(x.o).match(NONTOKEN_LORD_RE); if(m){ r.p += +m[1]; r.t += +m[2]; r.kw.push(m[3]); } });
+  return r;
+}
+function night02Boost(c){ const r = nontokenLord(c, S.bf); return {p:r.p, t:r.t}; }
+function night02Kw(c, k){
+  if(!c || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return false;
+  return nontokenLord(c, bfOfCard(c)).kw.some(l => kwListHas(l, k));
+}
 /* Nacht 01.12.2026 */
 const LEAVE_ANY_RE = /^Whenever a creature you control leaves the battlefield,/m;
 const OZOLITH_RE = /^Whenever a creature you control leaves the battlefield, if it had counters on it, put those counters on /m; // The Ozolith
@@ -7768,7 +7813,7 @@ function night24Kw(c, k){
 /* Gisela, Blade of Goldnight: Schaden an Gegnern doppelt, an mir halbiert (abgerundet) */
 function giselaDmg(v, mine){
   if(!S || !Array.isArray(S.bf)) return v;
-  if(mine){ const k = S.bf.filter(x => !x.fd && GISELA_RE.test(x.o || "")).length; return v * 2 ** k; }
+  if(mine){ const k = S.bf.filter(x => !x.fd && (GISELA_RE.test(x.o || "") || TWINFLAME_RE.test(x.o || ""))).length; return v * 2 ** k; } // Twinflame Tyrant (Nacht 02.12.2026)
   const k = S.bf.filter(x => !x.fd && GISELA2_RE.test(x.o || "")).length; for(let i = 0; i < k; i++) v = Math.floor(v / 2); return v;
 }
 function night22Kw(c, k){
@@ -8424,6 +8469,8 @@ async function runSteps(steps, src, ctx = {}){
     if(st.unlessFd && (S.fdEnterKey === turnKey() || S.fdUpKey === turnKey())){ act(`${src.n}: diesen Zug verdeckt ins Spiel gebracht oder aufgedeckt – kein Abwerfen`); continue; } // Oblivious Bookworm (Nacht 28.11.2026)
     if(st.unlessEntered && src.enterKey === turnKey()){ act(`${src.n}: diesen Zug ins Spiel gekommen – kein Abwerfen`); continue; } // Moon-Circuit Hacker
     if(st.ifTgtMine && !(ctx.target && ctx.target.mine)) continue;
+    if(st.ifBargain && !src.bargained) continue; // Torch the Tower (Nacht 02.12.2026)
+    if(st.ifFrom && (st.ifFrom === "ex" ? src._fromZone !== "ex" : !!(src.fromGy || (src._fromZone && src._fromZone !== "hand")))){ act(`${src.n}: nicht ${st.ifFrom === "ex" ? "aus dem Exil" : "aus der Hand"} gewirkt – entfällt`); continue; } // Transpose (Nacht 02.12.2026)
     if(st.ifCond && !interveningIf(`if ${st.ifCond}, x`, src).ok) continue;
     if(st.ifSelfCtr != null && (Math.abs(src.c || 0) < st.ifSelfCtr || !S.bf.includes(src))) continue;
     if(st.ifDiscNonland && !src.discNonland){ act(`${src.n}: abgeworfene Karte war ein Land – entfällt`); continue; } // Nacht 24.11.2026
@@ -8811,6 +8858,61 @@ async function runSteps(steps, src, ctx = {}){
         if(n){ poolAdd(Array(n).fill("G")); S.life += n; act(`${src.n}: +${"{G}".repeat(n)} und ${n} Leben`); }
         draw(1); for(const o of liveOpps()) await requestOpp(o.id, {kind:"draw", n:1, src:src.n});
         commit(); break;
+      }
+      // Nacht 02.12.2026
+      case "toadWin": { // Twenty-Toed Toad
+        const ctrs = Math.abs(src.c || 0) + (src.kwc || []).length;
+        if(ctrs >= 20 || S.hand.length >= 20){ await runSteps([{t:"winGame"}], src, ctx); break; }
+        act(`${src.n}: ${ctrs} Marken, ${S.hand.length} Handkarten – noch kein Sieg`); break;
+      }
+      case "gyTopLib": { // Treason of Isengard
+        const l = S.gy.filter(c => /\b(Instant|Sorcery)\b/.test(c.type || "") && c !== src); if(!l.length){ act(`${src.n}: keine Spontanzauber- oder Hexereikarte im Friedhof`); break; }
+        const p = (await pickCards(`${src.n}: welche Karte oben auf die Bibliothek? (bis zu eine)`, l, 1, {none:"Keine"})) || []; if(!p[0] || !S.gy.includes(p[0])) break;
+        moveCard(p[0].u, "library"); const i = S.library.indexOf(p[0]); if(i > 0){ S.library.splice(i, 1); S.library.unshift(p[0]); }
+        act(`${src.n}: ${p[0].n} kommt oben auf die Bibliothek`); commit(); break;
+      }
+      case "dblPower": { // The Skullspore Nexus
+        const t = await pickTarget(`${src.n}: Stärke welcher Kreatur verdoppeln?`, "target creature", false); if(!t || t.kind !== "card") break;
+        const X = Math.max(0, power(t.card)); if(!X){ act(`${src.n}: ${t.card.n} hat Stärke 0`); break; }
+        if(t.mine){ t.card.pump = {p:((t.card.pump && t.card.pump.p) || 0) + X, t:(t.card.pump && t.card.pump.t) || 0}; commit(); }
+        else hitOpponent(t.pid, {kind:"pump", kw:`+${X}/+0`, card:t.card.u, src:src.n});
+        act(`${src.n}: Stärke von ${t.card.n} verdoppelt (+${X}/+0)`); break;
+      }
+      case "bouncePerOpp": { // The Theorist, Jace Beleren −2
+        for(const o of liveOpps()){ const bfo = isBotId(o.id) ? botOf(o.id).bf : (Array.isArray((others[o.id] || {}).bf) ? others[o.id].bf : []); const l = bfo.filter(c => c && !c.fd && !c.phased && (isCreature(c) || /\bArtifact\b/.test(c.type || ""))); if(!l.length) continue;
+          const p = (await pickCards(`${src.n}: welches Artefakt / welche Kreatur von ${o.name} auf die Hand? (bis zu eine)`, l, 1, {none:"Keine"})) || []; if(!p[0]) continue;
+          hitOpponent(o.id, {kind:"bounce", card:p[0].u, src:src.n}); act(`${src.n}: ${p[0].n} von ${o.name} geht auf die Hand zurück`); }
+        commit(); break;
+      }
+      case "prophetTop": { // Twilight Prophet: Karte auf die Hand, X = ihr Manawert
+        const c = S.library[0]; if(!c){ ctx.X = 0; break; } moveCard(c.u, "hand"); ctx.X = c.cmc || 0;
+        act(`${src.n}: deckt ${c.n} auf (Manawert ${ctx.X}) und nimmt sie auf die Hand`); commit(); break;
+      }
+      case "greedily": { // Too Greedily, Too Deep: die geholte Kreatur verteilt Schaden
+        const c = ctx.last; if(!c || !S.bf.includes(c)){ act(`${src.n}: keine Kreatur ins Spiel gekommen`); break; }
+        const n = Math.max(0, power(c)); if(!n){ act(`${src.n}: ${c.n} hat Stärke 0`); break; }
+        S.bf.filter(x => x !== c && !x.fd && isCreature(x)).forEach(x => applyHitToCard(x, {kind:"damage", amount:n}, false));
+        liveOpps().forEach(o => (isBotId(o.id) ? botOf(o.id).bf : (Array.isArray((others[o.id] || {}).bf) ? others[o.id].bf : [])).filter(x => x && isCreature(x)).forEach(x => hitOpponent(o.id, {kind:"damage", amount:n, card:x.u, src:c.n})));
+        act(`${c.n}: ${n} Schaden an jede andere Kreatur`); commit(); break;
+      }
+      case "discover": { // Discover N
+        const n = st.n, rev = []; let hit = null;
+        while(S.library.length){ const c = S.library.shift(); rev.push(c); if(!isLand(c) && (c.cmc || 0) <= n){ hit = c; break; } }
+        S.library.push(...shuffle(rev.filter(c => c !== hit)));
+        act(`${src.n}: Discover ${n} – deckt ${rev.map(c => c.n).join(", ") || "nichts"} auf`);
+        if(!hit){ commit(); break; }
+        S.library.unshift(hit);
+        if(await confirmMay(src, `${hit.n} gratis wirken (sonst auf die Hand)`)){
+          moveCard(hit.u, "hand"); hit.payMc = ""; act(`${src.n}: wirkt ${hit.n} gratis`);
+          if(/\b(Instant|Sorcery)\b/.test(hit.type || "")) await castSpell(hit.u); else await play(hit.u);
+          delete hit.payMc;
+        } else { moveCard(hit.u, "hand"); act(`${src.n}: ${hit.n} kommt auf die Hand`); }
+        commit(); break;
+      }
+      case "torchBargain": { // Torch the Tower: gebargaint 3 statt 2 Schaden
+        const n = src.bargained ? st.nb : st.n;
+        const t = await pickTarget(`${src.n}: ${n} Schaden an …`, "target creature or planeswalker", false); if(!t) break;
+        ctx.target = t; damageTarget(t, n, src); if(src.bargained) act(`${src.n}: gebargaint – ${n} statt ${st.n} Schaden`); break;
       }
       // Nacht 01.12.2026
       case "ozolithIn": { // The Ozolith: Marken der verschwundenen Kreatur
@@ -10585,7 +10687,7 @@ async function runSteps(steps, src, ctx = {}){
       }
       case "handToBfAny": {
         const ok = c => st.ty === "permanent" ? isPermanentType(c) : st.ty === "land" ? isLand(c) : st.ty === "artifact" ? /\bArtifact\b/.test(c.type || "") : isCreature(c);
-        const list = S.hand.filter(c => ok(c) && (!st.sub || typeMatch(c, st.sub))); const p = list.length ? await pickCards(`${src.n}: welche Karte${st.one ? "" : "n"} aus der Hand ins Spiel?`, list, st.one ? 1 : list.length, st.one ? {none:"Keine"} : {none:"Keine", min:0}) : [];
+        const list = S.hand.filter(c => ok(c) && (!st.sub || typeMatch(c, st.sub))); const p = list.length ? await pickCards(`${src.n}: welche Karte${st.one ? "" : "n"} aus der Hand ins Spiel?${st.max ? ` (bis zu ${st.max})` : ""}`, list, st.one ? 1 : st.max ? Math.min(st.max, list.length) : list.length, st.one ? {none:"Keine"} : {none:"Keine", min:0}) : [];
         (p || []).forEach(c => { if(S.hand.includes(c)) moveCard(c.u, "bf"); }); act(`${src.n}: ${(p || []).length} Karte(n) aus der Hand ins Spiel${(p || []).length ? ": " + p.map(c => c.n).join(", ") : ""}`); commit(); break;
       }
       case "gishath": {
@@ -12096,7 +12198,7 @@ async function makeTokens(st, src, ctx){
       const types = words.filter(w => !COLW[w] && w !== "colorless" && w !== "and" && w !== "creature").map(w => w[0].toUpperCase() + w.slice(1));
       const pw = m[1] === "x" ? (ctx.X || 0) : +m[1], tg = m[2] === "x" ? (ctx.X || 0) : +m[2];
       t = {n: types.filter(x => !/^(Artifact|Enchantment)$/.test(x)).join(" ") || "Token", type:`Token ${m[4] ? m[4][0].toUpperCase() + m[4].slice(1) + " " : ""}Creature — ${types.filter(x => !/^(Artifact|Enchantment)$/.test(x)).join(" ")}`, pw, tg,
-        kw: (st.extra.match(/\b(flying|haste|vigilance|trample|lifelink|deathtouch|menace|reach|first strike)\b/gi) || []).map(k => k[0].toUpperCase() + k.slice(1)), o: st.extra ? st.extra : "", mc: colors.map(cl => `{${COLW[cl] || ""}}`).join("")};
+        kw: (st.extra.match(/\b(flying|haste|vigilance|trample|lifelink|deathtouch|menace|reach|first strike)\b/gi) || []).map(k => k[0].toUpperCase() + k.slice(1)), o: st.extra ? st.extra.replace(/^"([^"]+)"$/, "$1") : "", mc: colors.map(cl => `{${COLW[cl] || ""}}`).join("")};
     }
   }
   if(!t){ await manualNote(src, [`Token erzeugen: ${n}× ${st.desc}. Nutze dafür «Token» oben.`]); return; }
@@ -12220,7 +12322,10 @@ function interveningIf(text, src, opts){
   const m = text.match(/^if (.+?), (.+)$/i); if(!m) return {ok:true, text};
   const c = m[1].toLowerCase(); let ok = null;
   let k;
-  if((k = c.match(/^you gained (\d+|one|two|three) or more life this turn$/))) ok = lifeGainedThisTurn() >= nWord(k[1]);
+  if((k = c.match(/^you have exactly (\w+) cards in your hand$/))) ok = S.hand.length === (nWord(k[1]) || NUMW2[k[1]] || +k[1]); // Triskaidekaphile (Nacht 02.12.2026)
+  else if(/^an opponent lost life this turn$/.test(c)) ok = liveOpps().some(o => lifeLostThisTurn(o.id) > 0); // Vampire Socialite (Nacht 02.12.2026)
+  else if(/^you have the city's blessing$/.test(c)) ok = !!S.blessing; // Twilight Prophet (Nacht 02.12.2026)
+  else if((k = c.match(/^you gained (\d+|one|two|three) or more life this turn$/))) ok = lifeGainedThisTurn() >= nWord(k[1]);
   else if(/^you gained life this turn$/.test(c)) ok = lifeGainedThisTurn() > 0;
   else if((k = c.match(/^it had an? ([a-z]+) counter on it$/))) ok = !!src && (SEP_CTR.includes(k[1]) ? (src[k[1]] || 0) > 0 : (src.lastC || 0) > 0 && String(src.cn || "") === k[1]); // Nine-Lives Familiar (Nacht 27.11.2026)
   else if(/^it had counters on it$/.test(c)){ const sn = opts && opts.ev && opts.ev.ctrSnap; ok = !!sn && (!!sn.c || sn.kwc.length > 0); } // The Ozolith (Nacht 01.12.2026)
@@ -13043,6 +13148,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
+  NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
   TETSUKO_RE, PW_OPP_KW_RE, LIFE_WARD_RE, GRANT_LAND_RE, GRANT_TYPE_RE, TEKUTHAL_RE, PUZZLE_RE, /^You may activate loyalty abilities of [^.]+ on any player's turn any time you could cast an instant\.?$/, // Nacht 01.12.2026 (die App kennt keine Zeitpunkt-Sperre für Loyalität)
   TWO_TYPE_LORD_RE, FLYING_KW_RE, ONLY_FLYERS_RE, SOLPHIM_RE, SHADOW_MORT_RE, WEBSLING_RE, COAT_RE, /^You may cast Aura and Equipment spells as though they had flash\.?$/, // Nacht 30.11.2026 (die App kennt keine Zeitpunkt-Sperre)
   RITES_RE, SANDMAN_RE, TYPE_WARD_RE, FOOD_RED_RE, RHET_RE, VALK_RE, CHOSEN_LORD_RE, REGAL_RE, // Nacht 29.11.2026
@@ -13224,6 +13330,7 @@ function bindAbilityCheck(body){
 const REQS = {};
 const pubCard = c => ({u:c.u, n:c.n, img:c.img, back:c.back, type:c.type, mc:c.mc, cmc:c.cmc, pw:c.pw, tg:c.tg, o:String(c.o || "").slice(0, 300)});
 function requestOpp(pid, req, ms = 180000){
+  if(req && req.kind === "mill" && !req.half && typeof S !== "undefined" && S && Array.isArray(S.bf) && (parseInt(req.n, 10) || 0) > 0){ const ws = S.bf.filter(x => !x.fd && WATER_RE.test(noReminder(x.o || ""))); if(ws.length){ const plus = ws.reduce((a, x) => a + (nWord(noReminder(x.o).match(WATER_RE)[1]) || 0), 0); req = {...req, n:(parseInt(req.n, 10) || 0) + plus}; act(`${ws[0].n}: Gegner mahlt ${plus} Karten mehr`); } } // The Water Crystal (Nacht 02.12.2026)
   if(req && req.kind === "mill" && typeof S !== "undefined" && S && Array.isArray(S.bf)){ const k = S.bf.filter(x => !x.fd && BRUVAC_RE.test(x.o || "")).length; if(k){ const n0 = parseInt(req.n, 10) || 0; req = {...req, n:n0 * 2 ** k}; act(`Bruvac: ${oppByPid(pid)} mahlt ${req.n} statt ${n0}`); } }
   return new Promise(res0 => {
     const id = uid();
@@ -14182,7 +14289,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.01-7";
+const APP_VERSION = "2026.12.02-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
