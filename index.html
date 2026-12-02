@@ -3113,6 +3113,7 @@ function computeCombat(attackers, blocks){
 /* Kampfschaden-Auslöser: Ragavan, Psychic Frog … (eigene Angreifer) und «deals combat damage to you» */
 function combatHitEvents(hits, pid){
   (hits || []).forEach((x, i) => { if(x.a && S.bf.includes(x.a) || x.a && S.gy.includes(x.a)) abilEvent({kind:"combatDamage", c:x.a, pid, much:x.amount, first:i === 0}, [x.a]); });
+  (hits || []).forEach(x => { if(!x.a || !S.bf.includes(x.a) || !(x.amount > 0)) return; S.bf.filter(e => !e.fd && e.eq === x.a.u && CLEAVER_RE.test(noReminder(e.o || ""))).forEach(e => queuedNow(async () => { act(`${x.a.n} (${e.n}): ${x.amount} Treasure`); await makeTokens({t:"token", n:String(x.amount), desc:"Treasure", extra:"", tapped:false}, x.a, {}); commit(); })); }); // The Reaver Cleaver (Nacht 02.12.2026)
 }
 function resolveCombat(attackers, blocks, attackerIsBot){
   const r = computeCombat(attackers, blocks);
@@ -7752,6 +7753,7 @@ const TWINFLAME_RE = /^If a source you control would deal damage to an opponent 
 const VSOCIAL_RE = /^As long as an opponent lost life this turn, each other ([A-Z][a-z]+) you control enters with an additional \+1\/\+1 counter on it\.?$/m; // Vampire Socialite (manaEnter)
 const WATER_RE = /^If an opponent would mill one or more cards, they mill that many cards plus (\w+) instead\.?$/m; // The Water Crystal (requestOpp)
 const GRANT_EQ_RE = /^Equipped creature has "(\{[^"]+?\}: [^"]+)"\.?$/m; // Umbral Mantle (grantedActs)
+const CLEAVER_RE = /^Equipped creature gets \+(\d+)\/\+(\d+) and has ([a-z ]+?) and "Whenever this creature deals combat damage to a player or planeswalker, create that many Treasure tokens\."\.?$/m; // The Reaver Cleaver (combatHitEvents, night02Kw)
 const SPRAWL_RE = /^Whenever enchanted (?:land|Forest|Island|Swamp|Mountain|Plains) is tapped for mana, its controller adds an additional one mana of the chosen color\.?$/m; // Utopia Sprawl (manaTapExtra)
 function landsLocked(c){ const m = c && c.o && noReminder(c.o).match(LANDS_LOCK_RE); if(!m || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return false; return bfOfCard(c).filter(x => x && !x.fd && isLand(x)).length < (nWord(m[1]) || 0); }
 function mustAttack(c){ return !!c && !!c.o && MUST_ATK_SELF_RE.test(noReminder(c.o)); }
@@ -7763,6 +7765,7 @@ function nontokenLord(c, bf){
 function night02Boost(c){ const r = nontokenLord(c, S.bf); return {p:r.p, t:r.t}; }
 function night02Kw(c, k){
   if(!c || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return false;
+  if(c.u && attachPool().some(x => x && x.eq === c.u && x !== c && !x.fd && (() => { const m = noReminder(x.o || "").match(CLEAVER_RE); return !!m && kwListHas(m[3], k); })())) return true; // The Reaver Cleaver
   return nontokenLord(c, bfOfCard(c)).kw.some(l => kwListHas(l, k));
 }
 /* Nacht 01.12.2026 */
@@ -12337,6 +12340,8 @@ function trigMatches(ab, src, ev){
     if(new RegExp(`^${SELFc} deals combat damage to (a player|an opponent|a player or (?:a )?planeswalker|a player or battle|one or more players)$`, "i").test(cond)) return ev.c === src;
     let m2 = cond.match(/^(a|another|an) (.*?)\s*creatures? you control deals combat damage to (a player|an opponent|a player or planeswalker)$/i);
     if(m2) return !(m2[1].toLowerCase() === "another" && ev.c === src) && descMatch((m2[2] + " creature").trim(), ev.c);
+    m2 = cond.match(/^one or more creatures you control with power (\d+) or greater deal combat damage to (?:a player|an opponent)$/i); // Tifa (Nacht 02.12.2026): einmal pro Kampf, sobald eine passende Kreatur trifft
+    if(m2){ if(!ev.c || power(ev.c) < +m2[1]) return false; const k = `${turnKey()}|${S.atkNKey === turnKey() ? (S.atkN || 1) : 1}`; if(src._pwHitKey === k) return false; src._pwHitKey = k; return true; }
     m2 = cond.match(/^one or more (.*?)\s*creatures? you control deal combat damage to (a player|an opponent|one or more players)$/i);
     if(m2) return ev.first && descMatch((m2[1] + " creature").trim(), ev.c);
     return false;
@@ -13195,7 +13200,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  /^Melee\b/, GRANT_EQ_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
+  /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
   TETSUKO_RE, PW_OPP_KW_RE, LIFE_WARD_RE, GRANT_LAND_RE, GRANT_TYPE_RE, TEKUTHAL_RE, PUZZLE_RE, /^You may activate loyalty abilities of [^.]+ on any player's turn any time you could cast an instant\.?$/, // Nacht 01.12.2026 (die App kennt keine Zeitpunkt-Sperre für Loyalität)
   TWO_TYPE_LORD_RE, FLYING_KW_RE, ONLY_FLYERS_RE, SOLPHIM_RE, SHADOW_MORT_RE, WEBSLING_RE, COAT_RE, /^You may cast Aura and Equipment spells as though they had flash\.?$/, // Nacht 30.11.2026 (die App kennt keine Zeitpunkt-Sperre)
   RITES_RE, SANDMAN_RE, TYPE_WARD_RE, FOOD_RED_RE, RHET_RE, VALK_RE, CHOSEN_LORD_RE, REGAL_RE, // Nacht 29.11.2026
@@ -14336,7 +14341,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.02-5";
+const APP_VERSION = "2026.12.02-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

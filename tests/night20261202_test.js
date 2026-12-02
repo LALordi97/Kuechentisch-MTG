@@ -29,7 +29,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
   const steps = async (src, st, ctx = {}) => { w.__src = src; w.__st = st; w.__ctx = ctx; const pr = ev('runSteps(window.__st, window.__src, window.__ctx)'); await wait(150); return pr; };
-  const AUTO = ["Thraben Watcher", "Topiary Stomper", "Toski, Bearer of Secrets", "Twinflame Tyrant", "Urza's Incubator", "Vampire Socialite", "Utopia Sprawl", "The Water Crystal", "Triskaidekaphile", "Twilight Prophet", "Treason of Isengard", "Ultima", "Ugin, the Spirit Dragon", "Twenty-Toed Toad", "Thor, God of Thunder", "The Skullspore Nexus", "The Theorist, Jace Beleren", "Transpose", "Too Greedily, Too Deep", "Trumpeting Carnosaur", "Torch the Tower", "The Unbeatable Squirrel Girl", "Three Tree City", "Ultimate Magic: Holy", "Valakut Exploration", "Tifa, Martial Artist", "The Wise Mothman", "The Ruinous Wrecking Crew", "Umbral Mantle"];
+  const AUTO = ["Thraben Watcher", "Topiary Stomper", "Toski, Bearer of Secrets", "Twinflame Tyrant", "Urza's Incubator", "Vampire Socialite", "Utopia Sprawl", "The Water Crystal", "Triskaidekaphile", "Twilight Prophet", "Treason of Isengard", "Ultima", "Ugin, the Spirit Dragon", "Twenty-Toed Toad", "Thor, God of Thunder", "The Skullspore Nexus", "The Theorist, Jace Beleren", "Transpose", "Too Greedily, Too Deep", "Trumpeting Carnosaur", "Torch the Tower", "The Unbeatable Squirrel Girl", "Three Tree City", "Ultimate Magic: Holy", "Valakut Exploration", "Tifa, Martial Artist", "The Wise Mothman", "The Ruinous Wrecking Crew", "Umbral Mantle", "The Reaver Cleaver"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const log = () => $('#log').textContent;
 
@@ -157,6 +157,11 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const st = ev('parseSteps')("If it's the first combat phase of your turn, there is an additional combat phase after this phase.", tf);
     await steps(tf, st); await drain(); check(ev('S.xCombat && S.xCombat.n') === 1, `Tifa: zusätzliche Kampfphase (${ev('JSON.stringify(S.xCombat)')})`);
     ev('S.atkN = 2'); await steps(tf, st); await drain(); check(ev('S.xCombat.n') === 1, 'Tifa: in der zweiten Kampfphase keine weitere');
+    { const ab = abil(tf, /power 7 or greater/); const big = N('Koloss', 'Creature — Giant', '', {pw:7, tg:7}), sm = N('Zwerg', 'Creature — Dwarf', '', {pw:3, tg:3}); put(big, sm); ev('S.atkN = 1');
+      const tm = e => ev('trigMatches')(ab, tf, e);
+      const r1 = tm({kind:"combatDamage", c:sm, pid:'bot', much:3, first:true}), r2 = tm({kind:"combatDamage", c:big, pid:'bot', much:7, first:false}), r3 = tm({kind:"combatDamage", c:big, pid:'bot', much:7, first:false});
+      check(!r1 && r2 && !r3, `Tifa: löst einmal aus, sobald die 7er-Kreatur trifft (${r1}, ${r2}, ${r3})`);
+      ev('S.atkN = 2'); check(tm({kind:"combatDamage", c:big, pid:'bot', much:7, first:true}), 'Tifa: in der zusätzlichen Kampfphase wieder'); }
     ev('openAttackDialog()'); await wait(60); const cb = d.querySelector('#modalBox input[type=checkbox]'); cb.click(); await wait(20); await click('Angreifen'); await wait(500); await drain();
     check(/Tifa, Martial Artist: Melee \+1\/\+1/.test(log()), 'Tifa: Melee +1/+1 gegen einen Gegner'); await wait(300); await drain(); }
   // The Wise Mothman: Strahlung für alle; gemahlene Nichtländer → Marken
@@ -178,6 +183,13 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     w.__g = ev('newCard')({n:b.n, type:b.type, o:g[0].text}); const a = ev('parseAbilities(window.__g)').find(x => x.kind === 'act');
     await steps(b, a.steps || ev('parseSteps')(a.text, b)); await drain(); check(pt(b) === '4/4', `Umbral Mantle: Bär 4/4 (${pt(b)})`);
     const nb = N('Ohne', 'Creature — Bear', '', {pw:2, tg:2}); put(nb); check(ev('grantedActs')(nb).length === 0, 'Umbral Mantle: nicht ausgerüstete Kreatur ohne Fähigkeit'); }
+
+  // The Reaver Cleaver: +1/+1, Trampelschaden, Kampfschaden an Spieler → so viele Schätze
+  await reset(); { const b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); const rc = C('The Reaver Cleaver'); rc.eq = b.u; put(b, rc);
+    check(pt(b) === '3/3' && kw(b, 'trample'), `The Reaver Cleaver: Bär 3/3 mit Trampelschaden (${pt(b)})`);
+    w.__b = b; ev('combatHitEvents([{a:window.__b, amount:3}], "bot")'); await wait(400); await drain();
+    const tr = S().bf.filter(c => c.tok && /Treasure/.test((c.type || '') + c.n)).length; check(tr === 3, `The Reaver Cleaver: 3 Schätze (${tr})`);
+    const o = N('Ohne', 'Creature — Bear', '', {pw:2, tg:2}); put(o); check(!kw(o, 'trample'), 'The Reaver Cleaver: nicht ausgerüstete Kreatur ohne Trampelschaden'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
