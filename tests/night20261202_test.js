@@ -95,6 +95,10 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   await reset(); { const tt = C('Twenty-Toed Toad', {pw:3, tg:4, c:5}); put(tt); await run(tt, /win the game if there are twenty/); await drain();
     check(!/gewinnt das Spiel/.test(log()), 'Twenty-Toed Toad: mit 5 Marken kein Sieg');
     tt.c = 20; await run(tt, /win the game if there are twenty/); await drain(); check(/Twenty-Toed Toad: gewinnt das Spiel/.test(log()), 'Twenty-Toed Toad: mit 20 Marken Sieg'); }
+  await reset(); { const tt = C('Twenty-Toed Toad', {pw:3, tg:4}); const b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(tt, b); const ab = abil(tt, /two or more creatures/);
+    ev(`S.attacking = ["${tt.u}"]`); const r1 = ev('trigMatches')(ab, tt, {kind:"attack", c:tt, first:true});
+    ev(`S.attacking = ["${tt.u}", "${b.u}"]`); const r2 = ev('trigMatches')(ab, tt, {kind:"attack", c:tt, first:true}), r3 = ev('trigMatches')(ab, tt, {kind:"attack", c:b, first:false});
+    check(!r1 && r2 && !r3, `Twenty-Toed Toad: «attack with two or more creatures» einmal bei zwei Angreifern (${r1}, ${r2}, ${r3})`); }
   // Thor: Schaden = Manawert des Nichtkreaturzaubers
   await reset(); { const th = C('Thor, God of Thunder', {pw:5, tg:5}); put(th); opp('KI-Riese', {pw:3, tg:3}); w.__sp = N('Dreier', 'Sorcery', '', {cmc:3});
     const pr = ev('runTrigger')(th, abil(th, /that spell's mana value/), {kind:"cast", c:w.__sp}); await wait(300); await clickCard('KI-Riese'); await wait(300); await drain(); await pr;
@@ -190,6 +194,17 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     w.__b = b; ev('combatHitEvents([{a:window.__b, amount:3}], "bot")'); await wait(400); await drain();
     const tr = S().bf.filter(c => c.tok && /Treasure/.test((c.type || '') + c.n)).length; check(tr === 3, `The Reaver Cleaver: 3 Schätze (${tr})`);
     const o = N('Ohne', 'Creature — Bear', '', {pw:2, tg:2}); put(o); check(!kw(o, 'trample'), 'The Reaver Cleaver: nicht ausgerüstete Kreatur ohne Trampelschaden'); }
+
+  // Auslöser der heutigen Karten feuern über trigMatches
+  await reset(); { const ve = C('Valakut Exploration'), th = C('Thor, God of Thunder', {pw:5, tg:5}), to = C('Toski, Bearer of Secrets', {pw:1, tg:1}), sg = C('The Unbeatable Squirrel Girl', {pw:2, tg:2}), wm = C('The Wise Mothman', {pw:3, tg:3});
+    const land = N('Berg', 'Basic Land — Mountain', ''), b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(ve, th, to, sg, wm, land, b);
+    const tm = (c, re, e) => ev('trigMatches')(abil(c, re), c, e);
+    check(tm(ve, /exile the top card/, {kind:"enter", c:land}) && !tm(ve, /exile the top card/, {kind:"enter", c:b}), 'Valakut Exploration: Landfall nur für Länder');
+    w.__sp = N('Blitz', 'Instant', '', {cmc:1}); w.__cr = N('Wurm', 'Creature — Wurm', '', {cmc:5});
+    check(tm(th, /that spell's mana value/, {kind:"cast", c:w.__sp}) && !tm(th, /that spell's mana value/, {kind:"cast", c:w.__cr}), 'Thor: nur bei Nichtkreaturzaubern');
+    check(tm(to, /draw a card/, {kind:"combatDamage", c:b, pid:'bot', much:2, first:true}), 'Toski: Kampfschaden einer Kreatur → ziehen');
+    check(tm(sg, /enters or attacks/, {kind:"attack", c:sg, first:true}) && tm(sg, /enters or attacks/, {kind:"enter", c:sg}), 'Squirrel Girl: beim Eintreten und Angreifen');
+    check(tm(wm, /rad counter/, {kind:"attack", c:wm, first:true}) && tm(wm, /nonland cards are milled/, {kind:"milled", nonland:1}) && !tm(wm, /nonland cards are milled/, {kind:"milled", nonland:0}), 'The Wise Mothman: Angriff und Mahlen'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
