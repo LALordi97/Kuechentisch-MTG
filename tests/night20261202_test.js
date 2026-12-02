@@ -29,7 +29,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
   const steps = async (src, st, ctx = {}) => { w.__src = src; w.__st = st; w.__ctx = ctx; const pr = ev('runSteps(window.__st, window.__src, window.__ctx)'); await wait(150); return pr; };
-  const AUTO = ["Thraben Watcher", "Topiary Stomper", "Toski, Bearer of Secrets", "Twinflame Tyrant", "Urza's Incubator", "Vampire Socialite", "Utopia Sprawl", "The Water Crystal", "Triskaidekaphile", "Twilight Prophet", "Treason of Isengard", "Ultima", "Ugin, the Spirit Dragon", "Twenty-Toed Toad", "Thor, God of Thunder", "The Skullspore Nexus", "The Theorist, Jace Beleren", "Transpose", "Too Greedily, Too Deep", "Trumpeting Carnosaur", "Torch the Tower", "The Unbeatable Squirrel Girl", "Three Tree City", "Ultimate Magic: Holy", "Valakut Exploration", "Tifa, Martial Artist", "The Wise Mothman"];
+  const AUTO = ["Thraben Watcher", "Topiary Stomper", "Toski, Bearer of Secrets", "Twinflame Tyrant", "Urza's Incubator", "Vampire Socialite", "Utopia Sprawl", "The Water Crystal", "Triskaidekaphile", "Twilight Prophet", "Treason of Isengard", "Ultima", "Ugin, the Spirit Dragon", "Twenty-Toed Toad", "Thor, God of Thunder", "The Skullspore Nexus", "The Theorist, Jace Beleren", "Transpose", "Too Greedily, Too Deep", "Trumpeting Carnosaur", "Torch the Tower", "The Unbeatable Squirrel Girl", "Three Tree City", "Ultimate Magic: Holy", "Valakut Exploration", "Tifa, Martial Artist", "The Wise Mothman", "The Ruinous Wrecking Crew", "Umbral Mantle"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const log = () => $('#log').textContent;
 
@@ -166,6 +166,18 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(b);
     ev('noteMilled([newCard({n:"Z1", type:"Instant", o:""}), newCard({n:"L1", type:"Basic Land — Swamp", o:""})])'); await wait(300); await clickCard('Bär'); await wait(300); await drain(); await wait(200);
     check((b.c || 0) === 1, `The Wise Mothman: ein Nichtland gemahlen → Bär +1/+1 (${b.c})`); }
+
+  // The Ruinous Wrecking Crew: «choose up to X» mit X aus dem Wirken
+  await reset(); { const rc = C('The Ruinous Wrecking Crew', {pw:0, tg:0}); rc.lastX = 1; put(rc);
+    const pr = ev('runTrigger')(rc, abil(rc, /choose up to X/i), {kind:"enter", c:rc}); await wait(300);
+    const title = $('#modalBox').textContent; await clickIncl('loses 2 life'); await clickIncl('Discard a card'); await click('Ausführen'); await wait(300); await clickIncl('KI'); await wait(300); await drain(); await pr;
+    check(/bis zu 1 Modus/.test(title) && ev('BOT.life') === 18, `Wrecking Crew: X = 1 → ein Modus, KI 18 Leben (${ev('BOT.life')}, «${title.slice(0, 60)}»)`); }
+  // Umbral Mantle: ausgerüstete Kreatur erhält «{3}, {Q}: +2/+2»
+  await reset(); { const b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); const um = C('Umbral Mantle'); um.eq = b.u; put(b, um);
+    const g = ev('grantedActs')(b); check(g.length === 1 && /\{Q\}/.test(g[0].text), `Umbral Mantle: Bär hat die Fähigkeit (${JSON.stringify(g)})`);
+    w.__g = ev('newCard')({n:b.n, type:b.type, o:g[0].text}); const a = ev('parseAbilities(window.__g)').find(x => x.kind === 'act');
+    await steps(b, a.steps || ev('parseSteps')(a.text, b)); await drain(); check(pt(b) === '4/4', `Umbral Mantle: Bär 4/4 (${pt(b)})`);
+    const nb = N('Ohne', 'Creature — Bear', '', {pw:2, tg:2}); put(nb); check(ev('grantedActs')(nb).length === 0, 'Umbral Mantle: nicht ausgerüstete Kreatur ohne Fähigkeit'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

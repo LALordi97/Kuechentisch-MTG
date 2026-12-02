@@ -5645,7 +5645,7 @@ function parseAbilities(c){
   const out = [];
   const isPW = /Planeswalker/.test(c.type || ""), isSpell = /\b(Instant|Sorcery)\b/.test(c.type || ""), saga = isSaga(c);
   const ltTexts = lifeTriggers(c).map(t => t.text.slice(0, 50));
-  const MODAL_RE = /(?:^|\.\s*)choose (one|two|three|up to one|up to two|up to three|one or more|one or both|any number)(?: or more)?\s*(?:[—-]|\. If you control a commander as you cast this spell, you may choose both instead\.?|\. If you control six or more lands, choose both instead\.?|\. If this spell's additional cost was paid, choose both instead\.?|\. If you have no cards in hand, choose one or more instead\.?|\. You may choose the same mode more than once\.?| that hasn't been chosen this turn\s*[—-])\s*$/i;
+  const MODAL_RE = /(?:^|\.\s*)choose (one|two|three|up to one|up to two|up to three|up to X|one or more|one or both|any number)(?: or more)?\s*(?:[—-]|\. If you control a commander as you cast this spell, you may choose both instead\.?|\. If you control six or more lands, choose both instead\.?|\. If this spell's additional cost was paid, choose both instead\.?|\. If you have no cards in hand, choose one or more instead\.?|\. You may choose the same mode more than once\.?| that hasn't been chosen this turn\s*[—-])\s*$/i;
   const withModal = (ab) => { const mm = ab.text.match(MODAL_RE); if(mm){ ab.modal = {n:/or more/i.test(mm[0].replace(/\. If you have no cards in hand, choose one or more instead\.?/i, "")) ? "one or more" : mm[1].toLowerCase(), modes:[], line:mm[0]}; ab.text = ab.text.slice(0, mm.index).trim(); } return ab; };
   String(c.o).split("\n").forEach(raw => {
     let line = cleanLine(raw); if(!line) return;
@@ -7732,6 +7732,7 @@ const MUST_ATK_SELF_RE = /^(?:This creature|(?!(?:Creatures|Other|Each|All)\b)[A
 const TWINFLAME_RE = /^If a source you control would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead\.?$/m; // Twinflame Tyrant (giselaDmg)
 const VSOCIAL_RE = /^As long as an opponent lost life this turn, each other ([A-Z][a-z]+) you control enters with an additional \+1\/\+1 counter on it\.?$/m; // Vampire Socialite (manaEnter)
 const WATER_RE = /^If an opponent would mill one or more cards, they mill that many cards plus (\w+) instead\.?$/m; // The Water Crystal (requestOpp)
+const GRANT_EQ_RE = /^Equipped creature has "(\{[^"]+?\}: [^"]+)"\.?$/m; // Umbral Mantle (grantedActs)
 const SPRAWL_RE = /^Whenever enchanted (?:land|Forest|Island|Swamp|Mountain|Plains) is tapped for mana, its controller adds an additional one mana of the chosen color\.?$/m; // Utopia Sprawl (manaTapExtra)
 function landsLocked(c){ const m = c && c.o && noReminder(c.o).match(LANDS_LOCK_RE); if(!m || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return false; return bfOfCard(c).filter(x => x && !x.fd && isLand(x)).length < (nWord(m[1]) || 0); }
 function mustAttack(c){ return !!c && !!c.o && MUST_ATK_SELF_RE.test(noReminder(c.o)); }
@@ -7767,7 +7768,8 @@ function grantedActs(c){
   const out = []; if(!c || !S.bf.includes(c) || c.fd) return out;
   S.bf.forEach(x => { if(x.fd || !x.o) return; const o = noReminder(x.o);
     const l = o.match(GRANT_LAND_RE); if(l && x.eq === c.u && isLand(c)) out.push({by:x.n, text:l[1]});
-    const t = o.match(GRANT_TYPE_RE); if(t && isCreature(c) && typeMatch(c, t[1])) out.push({by:x.n, text:t[2]}); });
+    const t = o.match(GRANT_TYPE_RE); if(t && isCreature(c) && typeMatch(c, t[1])) out.push({by:x.n, text:t[2]});
+    const e = o.match(GRANT_EQ_RE); if(e && x.eq === c.u && isCreature(c)) out.push({by:x.n, text:e[1]}); }); // Umbral Mantle (Nacht 02.12.2026)
   return out;
 }
 function noteMilled(cards){ if(!Array.isArray(cards) || !cards.length || typeof S === "undefined" || !S) return;
@@ -9669,6 +9671,7 @@ async function runSteps(steps, src, ctx = {}){
         let pid = me.id;
         if(st.who !== "each player"){ const t = await pickTarget(`${src.n}: welcher Spieler?`, st.who === "target opponent" ? "target opponent" : "target player", false); if(!t) break; pid = t.pid; }
         ctx.forPid = pid;
+        if(pid !== me.id && st.who !== "each player" && st.sub.length === 1 && st.sub[0].t === "lose" && /^\d+$/.test(String(st.sub[0].n))){ const n = +st.sub[0].n; hitOpponent(pid, {kind:"loss", amount:n, src:src.n}); act(`${src.n}: ${oppByPid(pid)} verliert ${n} Leben`); break; } // «Target opponent loses N life» wirkt jetzt direkt (Nacht 02.12.2026)
         if(pid === me.id || st.who === "each player"){ if(st.sub.length) await runSteps(st.sub, src, ctx); else manual.push(st.text); }
         if(pid !== me.id || st.who === "each player"){ act(`${src.n}: ${st.who === "each player" ? "jeder andere Spieler" : oppByPid(pid)} – ${st.text}`); toast(`<b>${esc(src.n)}:</b> ${esc(st.text)} (macht der Mitspieler selbst)`); }
         break;
@@ -12723,7 +12726,7 @@ async function chooseModes(src, modal){
   if(modal.line && /If you have no cards in hand, choose one or more instead/i.test(modal.line) && !S.hand.length && modal.n === "one"){ act(`${src.n}: keine Handkarten – ein oder mehr Modi`); modal = {...modal, n:"one or more"}; }
   const cmdrBoth = modal.line && /If you control a commander as you cast this spell, you may choose both instead/i.test(modal.line) && S.bf.some(c => c.cmdr && !c.fd);
   const upTo = /up to|one or more|any number/.test(modal.n) || cmdrBoth;
-  const max = cmdrBoth ? 2 : /one or more|any number/.test(modal.n) ? modal.modes.length : (nWord(modal.n.replace("up to ", "")) || 1);
+  const max = cmdrBoth ? 2 : /one or more|any number/.test(modal.n) ? modal.modes.length : modal.n === "up to x" ? Math.min(modal.modes.length, Math.max(0, +(src.lastX ?? 0) || 0)) : (nWord(modal.n.replace("up to ", "")) || 1); // «up to X»: The Ruinous Wrecking Crew (Nacht 02.12.2026)
   return abilModal(`${src.n}: ${upTo ? "bis zu " : ""}${max} Modus${max > 1 ? "/Modi" : ""} wählen`, (box, done) => {
     const chosen = new Set();
     const ok = btn("Ausführen", () => done(modal.modes.filter((_, i) => chosen.has(i))), "primary");
@@ -13173,7 +13176,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  /^Melee\b/, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
+  /^Melee\b/, GRANT_EQ_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
   TETSUKO_RE, PW_OPP_KW_RE, LIFE_WARD_RE, GRANT_LAND_RE, GRANT_TYPE_RE, TEKUTHAL_RE, PUZZLE_RE, /^You may activate loyalty abilities of [^.]+ on any player's turn any time you could cast an instant\.?$/, // Nacht 01.12.2026 (die App kennt keine Zeitpunkt-Sperre für Loyalität)
   TWO_TYPE_LORD_RE, FLYING_KW_RE, ONLY_FLYERS_RE, SOLPHIM_RE, SHADOW_MORT_RE, WEBSLING_RE, COAT_RE, /^You may cast Aura and Equipment spells as though they had flash\.?$/, // Nacht 30.11.2026 (die App kennt keine Zeitpunkt-Sperre)
   RITES_RE, SANDMAN_RE, TYPE_WARD_RE, FOOD_RED_RE, RHET_RE, VALK_RE, CHOSEN_LORD_RE, REGAL_RE, // Nacht 29.11.2026
@@ -14314,7 +14317,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.02-2";
+const APP_VERSION = "2026.12.02-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
