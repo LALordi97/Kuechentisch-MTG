@@ -1,4 +1,5 @@
-// KI verbessern (02.12.2026): tödlicher Brand geht ins Gesicht (nicht auf meine Kreaturen), nur so viel, wie das Mana zusammen erlaubt, auch nach dem Kampf
+// KI verbessern (02.12.2026): tödlicher Brand geht ins Gesicht (nicht auf meine Kreaturen), nur so viel, wie das Mana zusammen erlaubt, auch nach dem Kampf;
+// Brand nur auf Spieler und Lebensverlust-Zauber wirkt die KI mit Restmana
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -39,6 +40,20 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   reset(3); lands(1); bear(); hand('Hieb', 'Hieb deals 3 damage to target creature.', 1);
   ev('withBot("bot", () => heurPrecombat())');
   check(ev('S.life') === 3, `nur Kreaturen: kein Gesichtsschaden (Leben ${ev('S.life')})`);
+
+  const sorc = (n, o, cmc) => { w.__h = ev('newCard')({n, type:'Sorcery', o, mc:'{R}', cmc, img:null}); ev('BOT.hand.push(window.__h); botChanged()'); return w.__h; };
+  // 7: Lava Spike (nur Spieler) mit Restmana nach dem Kampf
+  reset(20); lands(1); sorc('Lavaspitze', 'Lavaspitze deals 3 damage to target player or planeswalker.', 1);
+  ev('withBot("bot", () => heurMain2())'); check(ev('S.life') === 17 && ev('BOT.gy.some(c => c.n === "Lavaspitze")'), `Lavaspitze mit Restmana: 3 Schaden (Leben ${ev('S.life')})`);
+  // 8: Lebensverlust mit Lebensgewinn
+  reset(20); lands(1); sorc('Aderlass', 'Each opponent loses 2 life and you gain 2 life.', 1);
+  ev('withBot("bot", () => heurMain2())'); check(ev('S.life') === 18 && ev('BOT.life') === 22, `Aderlass: du 18, KI 22 (${ev('S.life')}, ${ev('BOT.life')})`);
+  // 9: tödlich mit Lebensverlust, auch wenn Schaden verhindert wäre
+  reset(2); lands(1); sorc('Aderlass', 'Target opponent loses 2 life.', 1); ev('S.fogMeKey = turnKey()');
+  ev('withBot("bot", () => heurPrecombat())'); check(ev('S.life') === 0, `Lebensverlust tödlich trotz Schadensverhinderung (Leben ${ev('S.life')})`);
+  // 10: Spontan-Brand nur auf Spieler am Zugende, aber nicht unter die Reserve
+  reset(20); lands(1); hand('Funke', 'Funke deals 2 damage to target player or planeswalker.', 1);
+  ev('withBot("bot", () => heurMain2())'); check(ev('S.life') === 18, `Spontan-Brand mit Restmana (Leben ${ev('S.life')})`);
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

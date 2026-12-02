@@ -2483,6 +2483,7 @@ function heurResolve(c, opts = {}){
   else if(rem && rem.kind === "edict"){ const t = myCreatures().sort((a, b) => threatScore(a) - threatScore(b))[0]; if(t){ botLog(`${c.n}: du opferst ${t.n}`); moveCard(t.u, "gy"); } }
   else if(rem){ if(!applyRemovalToMe(c, rem) && rem.face && meTargetable()){ const v = oppDmgToMe(rem.amount, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); } }
   else if(!perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); }
+  if(!perm && lossFace(c) && !S.lifeLock){ const n = lossFace(c); S.life -= n; botLog(`${c.n}: du verlierst ${n} Leben (Leben ${S.life})`); const g = noReminder(c.o || "").match(/loses? \d+ life and you gain (\d+) life/i); if(g){ BOT.life += +g[1]; botLog(`${c.n}: erhält ${g[1]} Leben`); } } // KI verbessern (02.12.2026)
   const d = perm ? 0 : drawCount(c); if(d && !/opponent draws|target player draws/i.test(c.o || "")) botDraw(d);
   if(perm && BOT.bf.includes(c)) botEtb(c); // KI verbessern (01.12.2026)
 }
@@ -2641,11 +2642,14 @@ function trickReserve(){
 const trickOk = (c, res) => !res || manaUnits().length - (c.cmc || 0) >= res;
 /* KI verbessern (02.12.2026): tödlicher Brand ins Gesicht – bisher zielte «any target» trotzdem zuerst auf meine Kreaturen,
    und die Rechnung zählte auch Zauber, für die das Mana zusammen nicht reicht; jetzt auch nach dem Kampf */
+const lossFace = c => { const m = noReminder(String(c.o || "")).match(/(?:^|\. )(?:Each opponent|Target opponent|Target player) loses (\d+) life\b/i); return m ? +m[1] : 0; };
+const faceOnly = c => !isPermanentType(c) && !removalOf(c) && !drawCount(c) && (burnFace(c) > 0 || lossFace(c) > 0); // Lava Spike, Lightning-Helix-lose Lebensverlust
+const faceDmg = c => (burnFace(c) ? oppDmgPrevent(archDmg(burnFace(c), false)) : 0) + lossFace(c);
 function botLethalBurn(){
   if(S.life <= 0 || S.lifeLock) return false;
-  const burns = BOT.hand.filter(c => !isPermanentType(c) && burnFace(c) && castPlan(c) && !botCastLocked(c)).sort((a, b) => burnFace(b) / Math.max(1, b.cmc || 0) - burnFace(a) / Math.max(1, a.cmc || 0));
+  const burns = BOT.hand.filter(c => !isPermanentType(c) && (burnFace(c) || lossFace(c)) && castPlan(c) && !botCastLocked(c)).sort((a, b) => faceDmg(b) / Math.max(1, b.cmc || 0) - faceDmg(a) / Math.max(1, a.cmc || 0));
   let mana = manaUnits().length, dmg = 0; const use = [];
-  for(const c of burns){ if(dmg >= S.life) break; if((c.cmc || 0) > mana) continue; const v = oppDmgPrevent(archDmg(burnFace(c), false)); if(v <= 0) continue; use.push(c); mana -= (c.cmc || 0); dmg += v; }
+  for(const c of burns){ if(dmg >= S.life) break; if((c.cmc || 0) > mana) continue; const v = faceDmg(c); if(v <= 0) continue; use.push(c); mana -= (c.cmc || 0); dmg += v; }
   if(dmg < S.life) return false;
   for(const c of use){ if(S.life <= 0) break; botCastHeur(c, "tödlich", {face:true}); }
   return true;
@@ -2753,7 +2757,7 @@ function heurMain2(){
   let guard = 0;
   while(guard++ < 25){
     const avail = manaUnits().length;
-    const options = [...BOT.cz, ...BOT.hand].filter(c => !isLand(c) && (isPermanentType(c) || (!isInstant(c) && (drawCount(c) || removalOf(c) || (isDiscard(c) && S.hand.length))) ));
+    const options = [...BOT.cz, ...BOT.hand].filter(c => !isLand(c) && (isPermanentType(c) || (!isInstant(c) && (drawCount(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0))) )); // faceOnly: KI verbessern (02.12.2026)
     const cands = options.map(c => ({c, plan: castPlan(c, BOT.cz.includes(c) ? 2 * BOT.cmdCasts : 0)})).filter(x => x.plan && !x.plan.free);
     if(!cands.length) break;
     const noBoard = !BOT.bf.some(isCreature);
@@ -2765,6 +2769,9 @@ function heurMain2(){
   // Restmana für Kartenziehen am Zugende (Spontanzauber)
   BOT.hand.filter(c => isInstant(c) && drawCount(c) && !removalOf(c) && !counterMatch(c, {type:"Creature"})).forEach(c => {
     if(manaUnits().length - (c.cmc || 0) >= reserve) botCastHeur(c, "am Zugende");
+  });
+  BOT.hand.filter(c => isInstant(c) && faceOnly(c) && faceDmg(c) > 0 && !counterMatch(c, {type:"Creature"})).forEach(c => { // KI verbessern (02.12.2026): Rest-Mana in Brand/Lebensverlust
+    if(manaUnits().length - (c.cmc || 0) >= reserve && BOT.hand.includes(c)) botCastHeur(c, "Restmana");
   });
   botPlaneswalkers(); // Nacht 29.11.2026
   botActivate(reserve);
@@ -14329,7 +14336,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.02-4";
+const APP_VERSION = "2026.12.02-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
