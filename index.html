@@ -2475,11 +2475,12 @@ function botPlaneswalkers(){
   });
 }
 /* eingebaute Regeln: einen Zauber mit bekanntem Effekt ausführen */
-function heurResolve(c){
+function heurResolve(c, opts = {}){
   const perm = isPermanentType(c);
   const rem = perm ? etbRemoval(c) : removalOf(c);
   if(!perm && isDiscard(c)) discardFromMe(c);
-  if(rem && rem.kind === "edict"){ const t = myCreatures().sort((a, b) => threatScore(a) - threatScore(b))[0]; if(t){ botLog(`${c.n}: du opferst ${t.n}`); moveCard(t.u, "gy"); } }
+  if(opts.face && !perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); } // KI verbessern (02.12.2026): tödlicher Brand geht ins Gesicht
+  else if(rem && rem.kind === "edict"){ const t = myCreatures().sort((a, b) => threatScore(a) - threatScore(b))[0]; if(t){ botLog(`${c.n}: du opferst ${t.n}`); moveCard(t.u, "gy"); } }
   else if(rem){ if(!applyRemovalToMe(c, rem) && rem.face && meTargetable()){ const v = oppDmgToMe(rem.amount, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); } }
   else if(!perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); }
   const d = perm ? 0 : drawCount(c); if(d && !/opponent draws|target player draws/i.test(c.o || "")) botDraw(d);
@@ -2501,12 +2502,12 @@ function botEtb(c){
     botChanged(); commit();
   });
 }
-function botCastHeur(c, why){
+function botCastHeur(c, why, opts = {}){
   if(!isLand(c) && botCastLocked(c)) return false;
   const plan = castPlan(c, BOT.cz.includes(c) ? 2 * BOT.cmdCasts : 0); if(!plan) return false;
   castFromHand(c, plan);
   botLog(`${isPermanentType(c) ? "spielt" : "wirkt"} ${c.n}${why ? " – " + why : ""}`);
-  heurResolve(c);
+  heurResolve(c, opts);
   if(!isPermanentType(c)) BOT.gy.push(c);
   else if(!removalOf(c) && !etbRemoval(c) && !isCreature(c) && !isLand(c) && c.o && !/^\{T\}: Add/.test(c.o) && /Planeswalker/.test(c.type) && !botPwAbilities(c).length) botLog(`(${c.n}: Fähigkeiten bitte selbst im Blick behalten)`);
   return true;
@@ -2638,10 +2639,20 @@ function trickReserve(){
   return pumps.length ? Math.min(...pumps.map(c => c.cmc || 1)) : 0;
 }
 const trickOk = (c, res) => !res || manaUnits().length - (c.cmc || 0) >= res;
+/* KI verbessern (02.12.2026): tödlicher Brand ins Gesicht – bisher zielte «any target» trotzdem zuerst auf meine Kreaturen,
+   und die Rechnung zählte auch Zauber, für die das Mana zusammen nicht reicht; jetzt auch nach dem Kampf */
+function botLethalBurn(){
+  if(S.life <= 0 || S.lifeLock) return false;
+  const burns = BOT.hand.filter(c => !isPermanentType(c) && burnFace(c) && castPlan(c) && !botCastLocked(c)).sort((a, b) => burnFace(b) / Math.max(1, b.cmc || 0) - burnFace(a) / Math.max(1, a.cmc || 0));
+  let mana = manaUnits().length, dmg = 0; const use = [];
+  for(const c of burns){ if(dmg >= S.life) break; if((c.cmc || 0) > mana) continue; const v = oppDmgPrevent(archDmg(burnFace(c), false)); if(v <= 0) continue; use.push(c); mana -= (c.cmc || 0); dmg += v; }
+  if(dmg < S.life) return false;
+  for(const c of use){ if(S.life <= 0) break; botCastHeur(c, "tödlich", {face:true}); }
+  return true;
+}
 function heurPrecombat(){
   // tödlicher Schaden direkt ins Gesicht?
-  const burns = BOT.hand.filter(c => burnFace(c) && castPlan(c));
-  if(burns.reduce((s, c) => s + burnFace(c), 0) >= S.life){ burns.forEach(c => botCastHeur(c, "tödlich")); return; }
+  if(botLethalBurn()) return;
   const res = trickReserve(); let held = false;
   // Handangriff früh (aber nicht mit dem Mana für den Kampftrick)
   BOT.hand.filter(c => isDiscard(c) && !isPermanentType(c) && S.hand.length).forEach(c => { if(trickOk(c, res)) botCastHeur(c); else held = true; });
@@ -2735,6 +2746,7 @@ function botHasteCast(res = 0){
   }
 }
 function heurMain2(){
+  if(botLethalBurn()) return; // KI verbessern (02.12.2026): auch nach dem Kampf
   const myHand = S.hand.length;
   const reserveCards = heldInteraction().filter(c => !isFreeSpell(c));
   const reserve = myHand && reserveCards.length ? Math.min(...reserveCards.map(c => c.cmc || 1)) : 0;
@@ -14317,7 +14329,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.02-3";
+const APP_VERSION = "2026.12.02-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
