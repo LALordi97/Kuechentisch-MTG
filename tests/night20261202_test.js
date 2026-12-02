@@ -29,7 +29,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
   const steps = async (src, st, ctx = {}) => { w.__src = src; w.__st = st; w.__ctx = ctx; const pr = ev('runSteps(window.__st, window.__src, window.__ctx)'); await wait(150); return pr; };
-  const AUTO = ["Thraben Watcher", "Topiary Stomper", "Toski, Bearer of Secrets", "Twinflame Tyrant", "Urza's Incubator", "Vampire Socialite", "Utopia Sprawl", "The Water Crystal", "Triskaidekaphile", "Twilight Prophet", "Treason of Isengard", "Ultima", "Ugin, the Spirit Dragon", "Twenty-Toed Toad", "Thor, God of Thunder", "The Skullspore Nexus", "The Theorist, Jace Beleren", "Transpose", "Too Greedily, Too Deep", "Trumpeting Carnosaur", "Torch the Tower"];
+  const AUTO = ["Thraben Watcher", "Topiary Stomper", "Toski, Bearer of Secrets", "Twinflame Tyrant", "Urza's Incubator", "Vampire Socialite", "Utopia Sprawl", "The Water Crystal", "Triskaidekaphile", "Twilight Prophet", "Treason of Isengard", "Ultima", "Ugin, the Spirit Dragon", "Twenty-Toed Toad", "Thor, God of Thunder", "The Skullspore Nexus", "The Theorist, Jace Beleren", "Transpose", "Too Greedily, Too Deep", "Trumpeting Carnosaur", "Torch the Tower", "The Unbeatable Squirrel Girl", "Three Tree City", "Ultimate Magic: Holy", "Valakut Exploration", "Tifa, Martial Artist", "The Wise Mothman"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const log = () => $('#log').textContent;
 
@@ -127,6 +127,45 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(ev('BOT.bf.some(c => c.n === "KI-Riese")'), 'Torch the Tower: ohne Bargain überlebt der 3/3'); }
   await reset(); { opp('KI-Riese', {pw:3, tg:3}); const pr = spell('Torch the Tower', {bargained:true}); await wait(250); await clickCard('KI-Riese'); await wait(300); const scry = !!d.querySelector('#modalBox .digrow'); await click('Fertig'); await wait(100); await drain(); await pr; check(scry, 'Torch the Tower: gebargaint Hellsicht 1');
     check(!ev('BOT.bf.some(c => c.n === "KI-Riese")') && ev('BOT.ex.some(c => c.n === "KI-Riese")'), `Torch the Tower: gebargaint stirbt der 3/3 und wird verbannt (gy ${ev('BOT.gy.map(c => c.n).join()')}, ex ${ev('BOT.ex.map(c => c.n).join()')}, bf ${ev('BOT.bf.map(c => c.n + ":" + (c.dmg||0)).join()')}) ${log().slice(-400)}`); }
+
+  // Paket 2
+  const clickIncl = async t => { const b = [...d.querySelectorAll('#modalBox button')].find(b => b.textContent.includes(t)); if(b){ b.click(); await wait(40); } return !!b; };
+  // The Unbeatable Squirrel Girl: Fähigkeitswort mit «?» – Auslöser beim Eintreten
+  await reset(); { const sg = C('The Unbeatable Squirrel Girl', {pw:2, tg:2}); put(sg); const a = abil(sg, /enters or attacks/);
+    check(!!a && a.kind === 'trig', `Squirrel Girl: Auslöser erkannt (${a && a.kind})`);
+    const pr = ev('runTrigger')(sg, a, {kind:"enter", c:sg}); await wait(300); await drain(); await pr;
+    check(S().bf.some(c => c.tok && /Squirrel/.test(c.type || '')), 'Squirrel Girl: Eichhörnchen-Token'); }
+  // Three Tree City: Mana in Höhe der Elfen
+  await reset(); { const tc = C('Three Tree City'); tc.chosen = 'Elf'; put(tc, N('Elfe1', 'Creature — Elf', '', {pw:1, tg:1}), N('Elfe2', 'Creature — Elf Druid', '', {pw:1, tg:1}), N('Ork', 'Creature — Orc', '', {pw:1, tg:1}));
+    const pr = run(tc, /Choose a color/); await wait(250); await clickIncl('Grün'); await wait(200); await drain(); await pr;
+    check(ev('S.pool.G') === 2, `Three Tree City: {G}{G} für zwei Elfen (${ev('JSON.stringify(S.pool)')})`); }
+  // Ultimate Magic: Holy: unzerstörbar; aus dem Exil gewirkt zusätzlich kein Schaden an mich
+  await reset(); { const b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(b); await spell('Ultimate Magic: Holy'); await drain();
+    check(kw(b, 'indestructible') && !ev('fogMe()') && ev('oppDmgPrevent(4)') === 4, 'Ultimate Magic: Holy aus der Hand: unzerstörbar, Schaden an mich bleibt');
+    await spell('Ultimate Magic: Holy', {_fromZone:'ex'}); await drain();
+    check(ev('fogMe()') && ev('oppDmgPrevent(4)') === 0 && ev('oppDmgToMe(4, "Test")') === 0, 'Ultimate Magic: Holy aus dem Exil: Schaden an mich verhindert'); }
+  // Valakut Exploration: Landfall verbannt, Endsegment in den Friedhof + Schaden
+  await reset(); { const ve = C('Valakut Exploration'); put(ve); ev('S.library.unshift(newCard({n:"Oben1", type:"Instant", o:""}), newCard({n:"Oben2", type:"Instant", o:""}))');
+    for(let i = 0; i < 2; i++){ const pr = ev('runTrigger')(ve, abil(ve, /exile the top card/), {kind:"enter", c:N('Berg', 'Basic Land — Mountain', '')}); await wait(200); await drain(); await pr; }
+    check(S().ex.filter(c => c.exWith === ve.u).length === 2, `Valakut Exploration: zwei Karten mit der Verzauberung verbannt (${S().ex.map(c => c.n).join()})`);
+    const pr = ev('runTrigger')(ve, abil(ve, /cards exiled with this enchantment/), {kind:"end"}); await wait(300); await drain(); await pr;
+    check(S().gy.some(c => c.n === 'Oben1') && S().gy.some(c => c.n === 'Oben2') && ev('BOT.life') === 18, `Valakut Exploration: beide in den Friedhof, KI 18 Leben (${ev('BOT.life')})`);
+    const pr2 = ev('runTrigger')(ve, abil(ve, /cards exiled with this enchantment/), {kind:"end"}); await wait(300); await drain(); await pr2;
+    check(ev('BOT.life') === 18, 'Valakut Exploration: ohne verbannte Karten nichts'); }
+  // Tifa: zusätzlicher Kampf nur in der ersten Kampfphase; Melee beim Angriff
+  await reset(); { const tf = C('Tifa, Martial Artist', {pw:4, tg:4}); put(tf); ev('S.atkN = 1; S.atkNKey = turnKey(); S.xCombat = null');
+    const st = ev('parseSteps')("If it's the first combat phase of your turn, there is an additional combat phase after this phase.", tf);
+    await steps(tf, st); await drain(); check(ev('S.xCombat && S.xCombat.n') === 1, `Tifa: zusätzliche Kampfphase (${ev('JSON.stringify(S.xCombat)')})`);
+    ev('S.atkN = 2'); await steps(tf, st); await drain(); check(ev('S.xCombat.n') === 1, 'Tifa: in der zweiten Kampfphase keine weitere');
+    ev('openAttackDialog()'); await wait(60); const cb = d.querySelector('#modalBox input[type=checkbox]'); cb.click(); await wait(20); await click('Angreifen'); await wait(500); await drain();
+    check(/Tifa, Martial Artist: Melee \+1\/\+1/.test(log()), 'Tifa: Melee +1/+1 gegen einen Gegner'); await wait(300); await drain(); }
+  // The Wise Mothman: Strahlung für alle; gemahlene Nichtländer → Marken
+  await reset(); { const wm = C('The Wise Mothman', {pw:3, tg:3}); put(wm); ev('S.marks = {}');
+    let pr = ev('runTrigger')(wm, abil(wm, /rad counter/), {kind:"enter", c:wm}); await wait(300); await drain(); await pr;
+    check(ev('S.marks.RAD') === 1, `The Wise Mothman: eine Strahlungsmarke für mich (${ev('JSON.stringify(S.marks)')})`);
+    const b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(b);
+    ev('noteMilled([newCard({n:"Z1", type:"Instant", o:""}), newCard({n:"L1", type:"Basic Land — Swamp", o:""})])'); await wait(300); await clickCard('Bär'); await wait(300); await drain(); await wait(200);
+    check((b.c || 0) === 1, `The Wise Mothman: ein Nichtland gemahlen → Bär +1/+1 (${b.c})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
