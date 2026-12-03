@@ -2676,6 +2676,31 @@ function heurPrecombat(){
   botOverrun(); // KI verbessern (30.11.2026)
   if(!held) botEquip(); // Nacht 29.11.2026
 }
+/* KI verbessern (03.12.2026): Was die KI für meinen Zug zurückgehalten hat (Spontanzauber-Removal, Kartenziehen, Kreaturen mit Flash),
+   wirkt sie am Ende meines Zuges – vor ihrem Enttappschritt, mit den Ländern, die noch ungetappt sind. Sonst verfällt das Mana. */
+function botEotPlays(){
+  if(!BOT || !BOT.active) return 0;
+  let n = 0, guard = 0;
+  while(guard++ < 10){
+    if(!manaUnits().length) break;
+    const rems = BOT.hand.filter(c => isInstant(c) && !isPermanentType(c) && removalOf(c) && !botCastLocked(c)).sort((a, b) => (a.cmc || 0) - (b.cmc || 0));
+    let done = false;
+    for(const c of rems){
+      const rem = removalOf(c), sc = remScore(rem);
+      const t = bestTarget((rem.any ? S.bf.filter(x => !isLand(x)) : myCreatures()).filter(x => myTargetable(x) && (!myWard(x) || !!castPlan(c, myWard(x)))), remFits(rem, false), sc);
+      if(!t || sc(t) < 2.5 || !castPlan(c)) continue;
+      if(botCastHeur(c, `am Ende deines Zuges, gegen ${t.n}`)){ n++; done = true; break; }
+    }
+    if(done) continue;
+    const flash = BOT.hand.filter(c => isInstant(c) && isPermanentType(c) && !isLand(c) && castPlan(c)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+    if(flash && botCastHeur(flash, "am Ende deines Zuges (Flash)")){ n++; continue; }
+    const dr = BOT.hand.filter(c => isInstant(c) && !isPermanentType(c) && drawCount(c) && !removalOf(c) && !counterMatch(c, {type:"Creature"}) && castPlan(c)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+    if(dr && botCastHeur(dr, "am Ende deines Zuges")){ n++; continue; }
+    break;
+  }
+  if(n) botChanged();
+  return n;
+}
 /* KI verbessern (30.11.2026): Herren und Hymnen der KI wirken auf ihre eigenen Kreaturen (bisher zählte lordBoost nur meine Seite) */
 function botLordBoost(c){
   const r = {p:0, t:0}; const id = botIds().find(i => BOTS[i].bf.includes(c)); if(!id) return r;
@@ -3035,6 +3060,7 @@ async function botTurn(){
   if(BOT.life <= 0 || S.life <= 0){ botLog("Das Spiel ist vorbei. Starte über «KI-Gegner» ein neues."); return; }
   botBusy = true; botChanged();
   try{
+    if(!claudeOn()) botEotPlays(); // KI verbessern (03.12.2026): zurückgehaltenes Mana am Ende meines Zuges nutzen
     BOT.turn++; BOT.landPlayed = false; BOT.rites2 = false;
     const jail = archActive().find(x => x.chosenPid === BOT_ID && /^Permanents the chosen player controls don't untap during their untap step/im.test(x.o || ""));
     if(jail) botLog(`enttappt nichts (${jail.n})`);
@@ -14524,7 +14550,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.03-3";
+const APP_VERSION = "2026.12.03-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
