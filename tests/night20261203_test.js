@@ -29,7 +29,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
   const steps = async (src, st, ctx = {}) => { w.__src = src; w.__st = st; w.__ctx = ctx; const pr = ev('runSteps(window.__st, window.__src, window.__ctx)'); await wait(150); return pr; };
-  const AUTO = ["Back to Basics", "Burning Wish", "Go Blank", "Shallow Grave", "Victimize", "Vohar, Vodalian Desecrator", "Adaptive Automaton", "Bloodchief's Thirst", "Chakra Meditation", "Chaos Defiler", "Genesis Device", "Kaheera, the Orphanguard", "Lost in the Maze", "Phlage, Titan of Fire's Fury", "Raph & Mikey, Troublemakers", "Skyline Cascade", "Sorceress's Schemes", "Twisted Image", "Vaultborn Tyrant", "Venerated Rotpriest", "Vexing Radgull", "Vishgraz, the Doomhive", "Veyran, Voice of Duality", "Lwaxana Troi, Charming Guest", "Thief of Existence", "Samut, Tyrant of Naktamun"];
+  const AUTO = ["Back to Basics", "Burning Wish", "Go Blank", "Shallow Grave", "Victimize", "Vohar, Vodalian Desecrator", "Adaptive Automaton", "Bloodchief's Thirst", "Chakra Meditation", "Chaos Defiler", "Genesis Device", "Kaheera, the Orphanguard", "Lost in the Maze", "Phlage, Titan of Fire's Fury", "Raph & Mikey, Troublemakers", "Skyline Cascade", "Sorceress's Schemes", "Twisted Image", "Vaultborn Tyrant", "Venerated Rotpriest", "Vexing Radgull", "Vishgraz, the Doomhive", "Veyran, Voice of Duality", "Lwaxana Troi, Charming Guest", "Thief of Existence", "Samut, Tyrant of Naktamun", "Ashiok, Dream Render", "Sakashima the Impostor"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const clickBtn = async t => { const b = [...d.querySelectorAll('#modalBox button')].find(b => b.textContent.includes(t)); if(b){ b.click(); await wait(40); } return !!b; };
   const BID = ev('BOT_ID');
@@ -156,6 +156,22 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     ev(`moveCard("${th.u}", "gy")`); await wait(300); await drain();
     check(ev('BOT.hand.length') === h0 + 1 && !(ev('S.thiefU') || []).includes(th.u), `Thief of Existence: KI zieht beim Verlassen (${ev('BOT.hand.length') - h0})`);
     const pr2 = ev('runSteps([{t:"thiefGrant"}], window.__th, {})'); await wait(100); await pr2; check(!(ev('S.thiefU') || []).includes(th.u), 'Thief of Existence: ohne Verbannen nichts'); }
+
+  // Ashiok: die KI knackt keine Fetchländer; besitzt die KI Ashiok, suche ich nicht
+  await reset(); { w.__f = N('KI-Fetch', 'Land', '{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Swamp card, put it onto the battlefield, then shuffle.'); ev('BOT.bf.push(window.__f); botChanged()');
+    put(C('Ashiok, Dream Render', {c:5})); ev('botCrackFetch(window.__f)'); check(ev('BOT.bf.includes(window.__f)') && ev('BOT.life') === 20, 'Ashiok: KI knackt das Fetchland nicht');
+    ev('S.bf = S.bf.filter(c => c.n !== "Ashiok, Dream Render"); commit()'); ev('botCrackFetch(window.__f)'); check(!ev('BOT.bf.includes(window.__f)'), 'ohne Ashiok: KI knackt das Fetchland');
+    w.__a = C('Ashiok, Dream Render', {c:5}); ev('BOT.bf.push(window.__a); botChanged(); commit()'); const h0 = S().hand.length, l0 = S().library.length;
+    w.__s = N('Suche', 'Sorcery', ''); const pr = ev('searchStep({what:"a basic land card", rest:"put it into your hand"}, window.__s, {})'); await wait(150); const asked = open(); await drain(); await pr;
+    check(!asked && S().hand.length === h0 && S().library.length === l0, 'Ashiok (KI): ich durchsuche meine Bibliothek nicht'); }
+
+  // Sakashima: Kopie mit eigenem Namen, legendär, mit der Rückkehr-Fähigkeit
+  await reset(); { const sk = C('Sakashima the Impostor', {pw:3, tg:1}); put(N('Riese', 'Creature — Giant', 'Trample', {pw:5, tg:5, cmc:5})); S().bf.push(sk); w.__sk = sk;
+    const pr = ev('cloneEnter(window.__sk)'); await wait(150); await clickCard('Riese'); await wait(150); await drain(); await pr;
+    check(sk.n === 'Sakashima the Impostor' && /^Legendary\b/.test(sk.type) && /Giant/.test(sk.type) && pt(sk) === '5/5', `Sakashima: Kopie des Riesen mit eigenem Namen, legendär (${sk.n}, ${sk.type}, ${pt(sk)})`);
+    const a = abil(sk, /Return Sakashima/); check(!!a, 'Sakashima: hat die Rückkehr-Fähigkeit');
+    if(a){ w.__a = a; const st = ev('parseSteps(window.__a.text, window.__sk)').map(x => x.t); check(st.join() === 'bounceSelfEnd', `Sakashima: Fähigkeit automatisch (${st.join()})`);
+      const pr2 = steps(sk, [{t:"bounceSelfEnd"}]); await pr2; check(S().delayed.some(x => x.action === 'bounce' && x.u === sk.u), 'Sakashima: Rückkehr in der Endphase vorgemerkt'); } }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

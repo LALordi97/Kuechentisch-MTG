@@ -2424,6 +2424,7 @@ function botCycle(reserve = 0){
     if(BOT.bf.filter(isLand).length >= 4 || BOT.hand.some(isLand) || !BOT.hand.includes(c)) break;
     const m = String(c.o || "").match(/^(Basic land|Plains|Island|Swamp|Mountain|Forest)cycling\s*((?:\{[^}]+\})+)/mi); if(!m || castPlan(c)) continue;
     const want = x => isLand(x) && (/^basic land$/i.test(m[1]) ? /\bBasic\b/.test(x.type || "") : new RegExp(`\\b${m[1]}\\b`, "i").test(x.type || ""));
+    if(ashiokBlocksBot()) break; // Ashiok, Dream Render (Nacht 03.12.2026)
     const t = BOT.library.find(want); if(!t) continue;
     const plan = planPayment(m[2]); if(!plan) continue;
     payPlan(plan); BOT.hand.splice(BOT.hand.indexOf(c), 1); BOT.gy.push(c); BOT.library.splice(BOT.library.indexOf(t), 1); BOT.hand.push(t); BOT.library = shuffle(BOT.library);
@@ -2623,7 +2624,7 @@ function botLandTapped(c){
 /* Fetchland (Misty Rainforest, Polluted Delta …): 1 Leben zahlen, opfern, passendes Land aus der Bibliothek ins Spiel */
 function botCrackFetch(l){
   const m = String(l.o || "").match(/^\{T\}, Pay 1 life, Sacrifice (?:this land|[^:]+): Search your library for an? ([A-Z][a-z]+) or ([A-Z][a-z]+) card, put it onto the battlefield/m);
-  if(!m || !BOT.bf.includes(l)) return;
+  if(!m || !BOT.bf.includes(l) || ashiokBlocksBot()) return; // Ashiok (Nacht 03.12.2026): die KI knackt keine Fetchländer
   const want = [m[1], m[2]];
   const cand = BOT.library.filter(c => isLand(c) && want.some(t => new RegExp(`\\b${t}\\b`).test(c.type || "")));
   if(!cand.length) return;
@@ -5821,6 +5822,7 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^you gain (\d+) life$/i)) && /If you discarded an? (?:instant or sorcery|creature|land|nonland) card this way, each opponent loses \d+ life and you gain \d+ life/i.test((src && src.o) || full || "")){ const dt = ((src && src.o) || full || "").match(/If you discarded an? (instant or sorcery|creature|land|nonland) card this way/i)[1]; return [{t:"gain", n:m[1], ifDiscTy:dt}]; }
   if(/^you may cast target instant or sorcery card from your graveyard this turn$/i.test(p)) return [{t:"grantFb"}]; // Vohar: wie Flashback (Manakosten, danach ins Exil)
   if(/^if that spell would be put into your graveyard, exile it instead$/i.test(p)) return [{t:"skip"}]; // gyCastTurn verbannt selbst
+  if(new RegExp(`^return (?:${SELF}|it) to its owner's hand at the beginning of the next end step$`, "i").test(p)) return [{t:"bounceSelfEnd"}]; // Sakashima the Impostor
   if(new RegExp(`^(?:${SELF}|it) gains "When this creature leaves the battlefield, target opponent draws a card\\.?"$`, "i").test(p)) return [{t:"thiefGrant"}]; // Thief of Existence
   if(/^choose another target creature you control$/i.test(p) && /For as long as [^,]+ remains tapped, if a triggered ability of that creature triggers, that ability triggers an additional time/i.test((src && src.o) || full || "")) return [{t:"lwaxBind"}]; // Lwaxana Troi
   if(/^for as long as [^,]+ remains tapped, if a triggered ability of that creature triggers, that ability triggers an additional time$/i.test(p)) return [{t:"skip"}];
@@ -7290,7 +7292,7 @@ async function cloneEnter(c){
     box.append(grid, btn("Nicht kopieren", () => done(null), "small"));
   });
   if(!pick || !S.bf.includes(c)) return;
-  applyCopy(c, pick.card, pick.pid, {eot, except:(o.replace(/\([^)]*\)/g, "").match(/, except (.+?)\.\s*(?:\n|$)/i) || [, ""])[1]});
+  applyCopy(c, pick.card, pick.pid, {eot, except:(o.replace(/\([^)]*\)/g, "").match(/, except (.+?)\.\s*(?:\n|$)/i) || o.match(/, except (.+?"[^"\n]*")\.?\s*(?:\n|$)/i) || [, ""])[1]}); // zweites Muster: Sakashima (Nacht 03.12.2026)
   const ev = {kind:"enter", c};
   parseAbilities(c).filter(a => a.kind === "trig" && trigMatches(a, c, ev)).forEach(a => queued(() => runTrigger(c, a, ev)));
 }
@@ -7313,6 +7315,11 @@ function applyCopy(c, t, pid, opts = {}){
   Object.assign(c, {n:t.n, img:t.img || null, back:t.back || null, type, o:String(info.o || ""), mc:t.mc || "", cmc:t.cmc || 0, pw:t.pwO ?? t.pw ?? null, tg:t.tgO ?? t.tg ?? null, kw:[...new Set(kw)], tk:info.tk || []});
   if(nm){ const subs = nm[4].trim().split(/\s+/), [main, sub = ""] = c.type.split("—").map(z => z.trim()); const have = sub.split(/\s+/).filter(Boolean);
     c.n = nm[1]; c.pw = +nm[2]; c.tg = +nm[3]; c.type = `${main} — ${[...have, ...subs.filter(z => !have.includes(z))].join(" ")}`; }
+  { // Sakashima the Impostor (Nacht 03.12.2026): «its name is X, it's legendary in addition to its other types, and it has "…"»
+    const nm2 = !nm && ex.match(/^(?:his|her|its) name is ([^,]+?)(?:,|$)/); if(nm2) c.n = nm2[1].trim();
+    if(/it's legendary in addition to its other types/i.test(ex) && !/\bLegendary\b/.test(c.type || "")) c.type = "Legendary " + c.type;
+    const gr = ex.match(/it has "([^"]+?)\.?"$/); if(gr) c.o = (c.o ? c.o + "\n" : "") + gr[1] + ".";
+  }
   if(opts.eot) c._copyEot = true;
   delete c._ab; delete c._abO;
   act(`${c._orig.n} wird zur Kopie von ${t.n}${opts.eot ? " bis Ende des Zuges" : ""}${addType || veh ? ` (${veh ? "Fahrzeug, Crew " + veh[1] : "zusätzlich " + addType}${addKw ? ", " + addKw : ""})` : ""}`);
@@ -7801,6 +7808,8 @@ function night02Kw(c, k){
   return nontokenLord(c, bfOfCard(c)).kw.some(l => kwListHas(l, k));
 }
 /* Nacht 03.12.2026 */
+const ASHIOK_RE = /^Spells and abilities your opponents control can't cause their controller to search their library\.?$/m; // Ashiok, Dream Render (searchStep, KI)
+function ashiokBlocksBot(){ return typeof S !== "undefined" && !!S && Array.isArray(S.bf) && (S.bf.some(x => !x.fd && !x.noAb && ASHIOK_RE.test(x.o || "")) || (typeof BOTS !== "undefined" && botIds().some(i => i !== BOT_ID && BOTS[i].active !== false && BOTS[i].bf.some(x => !x.fd && ASHIOK_RE.test(x.o || ""))))); }
 const VEYRAN_RE = /^If you casting or copying an instant or sorcery spell causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/m; // Veyran (Auslöser-Schleife)
 const LWAX_RE = /For as long as [^,]+ remains tapped, if a triggered ability of that creature triggers, that ability triggers an additional time/i; // Lwaxana Troi
 const LWAX_NOUNTAP_RE = /^You may choose not to untap [^.]+ during your untap step\.?$/m; // Lwaxana Troi (Enttappschritt)
@@ -8521,6 +8530,7 @@ function actOnTarget(t, a, src){
 }
 async function searchStep(st, src, ctx){
   const what = st.what, rest = st.rest || "";
+  { const ash = [...oppBfCards(), ...(typeof BOTS !== "undefined" ? botIds().filter(i => BOTS[i].active !== false).flatMap(i => BOTS[i].bf) : [])].find(x => x && !x.fd && !S.bf.includes(x) && ASHIOK_RE.test(x.o || "")); if(ash){ act(`${src.n}: ${ash.n} verhindert, dass du deine Bibliothek durchsuchst`); toast(`<b>${esc(ash.n)}:</b> Du kannst deine Bibliothek nicht durchsuchen.`); return; } } // Ashiok, Dream Render (Nacht 03.12.2026)
   { const arb = allBfCards().find(x => x.n === "Leonin Arbiter" || /^Players can't search libraries\. Any player may pay \{(\d+)\}/im.test(x.o || ""));
     if(arb && S.arbiterKey !== turnKey()){
       const cost = (String(arb.o || "").match(/Any player may pay (\{\d+\})/i) || [, "{2}"])[1];
@@ -8974,6 +8984,10 @@ async function runSteps(steps, src, ctx = {}){
         poolAdd(Array(n).fill(col)); act(`${src.n}: +${n}× {${col}} (${n} ${src.chosen})`); commit(); break;
       }
       /* Nacht 03.12.2026 */
+      case "bounceSelfEnd": { // Sakashima the Impostor
+        if(!S.bf.includes(src)) break; S.delayed = Array.isArray(S.delayed) ? S.delayed : []; S.delayed.push({when:"end", action:"bounce", u:src.u, n:src.n, src:src.n});
+        act(`${src.n}: geht in der nächsten Endphase auf die Hand zurück`); commit(); break;
+      }
       case "thiefGrant": { // Thief of Existence: nur wenn etwas verbannt wurde
         if(!(ctx.target && ctx.target.card)){ act(`${src.n}: nichts verbannt – keine zusätzliche Fähigkeit`); break; }
         S.thiefU = [...(S.thiefU || []).filter(u => u !== src.u), src.u]; act(`${src.n}: erhält «Verlässt das Spiel: ein Gegner deiner Wahl zieht eine Karte»`); commit(); break;
@@ -13367,7 +13381,7 @@ function oppDrawScan(){
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
-  VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
+  /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
   /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
   TETSUKO_RE, PW_OPP_KW_RE, LIFE_WARD_RE, GRANT_LAND_RE, GRANT_TYPE_RE, TEKUTHAL_RE, PUZZLE_RE, /^You may activate loyalty abilities of [^.]+ on any player's turn any time you could cast an instant\.?$/, // Nacht 01.12.2026 (die App kennt keine Zeitpunkt-Sperre für Loyalität)
   TWO_TYPE_LORD_RE, FLYING_KW_RE, ONLY_FLYERS_RE, SOLPHIM_RE, SHADOW_MORT_RE, WEBSLING_RE, COAT_RE, /^You may cast Aura and Equipment spells as though they had flash\.?$/, // Nacht 30.11.2026 (die App kennt keine Zeitpunkt-Sperre)
@@ -14510,7 +14524,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.03-2";
+const APP_VERSION = "2026.12.03-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
