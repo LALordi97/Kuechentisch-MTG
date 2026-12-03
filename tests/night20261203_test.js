@@ -29,7 +29,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
   const steps = async (src, st, ctx = {}) => { w.__src = src; w.__st = st; w.__ctx = ctx; const pr = ev('runSteps(window.__st, window.__src, window.__ctx)'); await wait(150); return pr; };
-  const AUTO = ["Back to Basics", "Burning Wish", "Go Blank", "Shallow Grave", "Victimize", "Vohar, Vodalian Desecrator", "Adaptive Automaton", "Bloodchief's Thirst", "Chakra Meditation", "Chaos Defiler", "Genesis Device", "Kaheera, the Orphanguard", "Lost in the Maze", "Phlage, Titan of Fire's Fury", "Raph & Mikey, Troublemakers", "Skyline Cascade", "Sorceress's Schemes", "Twisted Image", "Vaultborn Tyrant", "Venerated Rotpriest", "Vexing Radgull", "Vishgraz, the Doomhive"];
+  const AUTO = ["Back to Basics", "Burning Wish", "Go Blank", "Shallow Grave", "Victimize", "Vohar, Vodalian Desecrator", "Adaptive Automaton", "Bloodchief's Thirst", "Chakra Meditation", "Chaos Defiler", "Genesis Device", "Kaheera, the Orphanguard", "Lost in the Maze", "Phlage, Titan of Fire's Fury", "Raph & Mikey, Troublemakers", "Skyline Cascade", "Sorceress's Schemes", "Twisted Image", "Vaultborn Tyrant", "Venerated Rotpriest", "Vexing Radgull", "Vishgraz, the Doomhive", "Veyran, Voice of Duality", "Lwaxana Troi, Charming Guest", "Thief of Existence", "Samut, Tyrant of Naktamun"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const clickBtn = async t => { const b = [...d.querySelectorAll('#modalBox button')].find(b => b.textContent.includes(t)); if(b){ b.click(); await wait(40); } return !!b; };
   const BID = ev('BOT_ID');
@@ -134,6 +134,28 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(ev('BOT.life') === 19 && S().life === 21, `Vohar: Land abgeworfen → nichts (${ev('BOT.life')}, ${S().life})`);
     const bl = S().gy.find(c => c.n === 'Blitz'); const pr3 = run(vo, /cast target instant/); await wait(200); await clickCard('Blitz'); await wait(200); await drain(); await pr3;
     check(bl.fbKey === ev('turnKey()'), 'Vohar: Blitz diesen Zug aus dem Friedhof wirkbar (wie Flashback, danach Exil)'); }
+
+  // Veyran: Auslöser durch Spontanzauber/Hexereien lösen doppelt aus
+  await reset(); { const se = N('Seher', 'Creature — Human', 'Whenever you cast an instant or sorcery spell, you gain 1 life.', {pw:1, tg:1}); put(se); w.__i = N('Blitz', 'Instant', '', {cmc:1});
+    ev('abilEvent({kind:"cast", c:window.__i})'); await wait(300); await drain(); const a = S().life;
+    put(C('Veyran, Voice of Duality', {pw:2, tg:2})); ev('abilEvent({kind:"cast", c:window.__i})'); await wait(400); await drain(); const b = S().life;
+    w.__k = N('Bär', 'Creature — Bear', '', {cmc:2}); ev('abilEvent({kind:"cast", c:window.__k})'); await wait(300); await drain();
+    check(a === 21 && b === 23 && S().life === 23, `Veyran: Seher löst bei Spontanzauber zweimal aus (${a}, ${b}, ${S().life})`); }
+  // Lwaxana Troi: gewählte Kreatur löst doppelt aus, solange Lwaxana getappt ist; bleibt beim Enttappen getappt
+  await reset(); { const lw = C('Lwaxana Troi, Charming Guest', {pw:1, tg:3}); const se = N('Seher', 'Creature — Human', 'Whenever you cast an instant or sorcery spell, you gain 1 life.', {pw:1, tg:1}); put(lw, se);
+    const pr = steps(lw, [{t:"lwaxBind"}]); await wait(150); await clickCard('Seher'); await wait(150); await drain(); await pr;
+    check(lw.lwaxTgt === se.u, 'Lwaxana Troi: Seher gewählt'); lw.tap = true; w.__i = N('Blitz', 'Instant', '', {cmc:1});
+    ev('abilEvent({kind:"cast", c:window.__i})'); await wait(400); await drain(); const a = S().life;
+    lw.tap = false; ev('abilEvent({kind:"cast", c:window.__i})'); await wait(400); await drain();
+    check(a === 22 && S().life === 23, `Lwaxana Troi: getappt doppelt, enttappt einfach (${a}, ${S().life})`);
+    lw.tap = true; check(ev('LWAX_NOUNTAP_RE').test(lw.o), 'Lwaxana Troi: «may choose not to untap» erkannt'); }
+  // Thief of Existence: nach dem Verbannen zieht ein Gegner, wenn der Dieb das Spiel verlässt
+  await reset(); { const th = C('Thief of Existence', {pw:3, tg:3}); const o = opp('KI-Relikt', {type:'Artifact', cmc:2}); put(th); const h0 = ev('BOT.hand.length');
+    w.__th = th; w.__o = o; const pr = ev('runSteps([{t:"thiefGrant"}], window.__th, {target:{kind:"card", card:window.__o, pid:BOT_ID}})'); await wait(100); await pr;
+    check((ev('S.thiefU') || []).includes(th.u), 'Thief of Existence: Fähigkeit vorgemerkt');
+    ev(`moveCard("${th.u}", "gy")`); await wait(300); await drain();
+    check(ev('BOT.hand.length') === h0 + 1 && !(ev('S.thiefU') || []).includes(th.u), `Thief of Existence: KI zieht beim Verlassen (${ev('BOT.hand.length') - h0})`);
+    const pr2 = ev('runSteps([{t:"thiefGrant"}], window.__th, {})'); await wait(100); await pr2; check(!(ev('S.thiefU') || []).includes(th.u), 'Thief of Existence: ohne Verbannen nichts'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

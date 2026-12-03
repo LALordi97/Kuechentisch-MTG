@@ -3874,7 +3874,8 @@ function onMyTurnStart(){
   setTimeout(sagaAdvanceAll, 0); // Sagas: Kapitelmarke nach dem Ziehen
   emptyPool("neuer Zug");
   { const choke = allBfCards().some(x => x.n === "Choke" || /^Islands don't untap during their controllers' untap steps/im.test(x.o || "")); const skipU = !!S.skipUntapNext; if(skipU){ S.skipUntapNext = false; act("überspringt den Enttappschritt (Time Bends to My Will)"); } S.bf.forEach(c => { c._noUntap = skipU || (choke && typeMatch(c, "Island")) || (c.stun > 0) || auraNoUntap(c) || !!c.frz; if(c.frz){ delete c.frz; if(c.tap) act(`${c.n} bleibt getappt (enttappt diesmal nicht)`); } }); }
-  S.bf.forEach(c => { delete c.phased; if(c._noUntap){ if(c.stun > 0 && c.tap){ c.stun--; act(`${c.n}: Betäubungsmarke entfernt statt Enttappen (noch ${c.stun})`); } else if(c.tap) act(`${c.n} bleibt getappt (${auraNoUntap(c) ? "Aura" : "Choke"})`); delete c._noUntap; return; } if(c.exertKey != null && c.exertKey === S.turn - 1){ act(`${c.n} bleibt getappt (angestrengt)`); return; } if(!/doesn't untap during your untap step/i.test(c.o || "")) c.tap = false; });
+  S.bf.forEach(c => { delete c.phased; if(c._noUntap){ if(c.stun > 0 && c.tap){ c.stun--; act(`${c.n}: Betäubungsmarke entfernt statt Enttappen (noch ${c.stun})`); } else if(c.tap) act(`${c.n} bleibt getappt (${auraNoUntap(c) ? "Aura" : "Choke"})`); delete c._noUntap; return; } if(c.exertKey != null && c.exertKey === S.turn - 1){ act(`${c.n} bleibt getappt (angestrengt)`); return; } if(c.tap && c.lwaxTgt && LWAX_NOUNTAP_RE.test(c.o || "") && S.bf.some(x => x.u === c.lwaxTgt)){ act(`${c.n} bleibt getappt (Verbindung bleibt; zum Lösen von Hand enttappen)`); return; } if(c.lwaxTgt && !c.tap) delete c.lwaxTgt; // Lwaxana Troi (Nacht 03.12.2026)
+    if(!/doesn't untap during your untap step/i.test(c.o || "")) c.tap = false; });
   S.protect = null; if(S.lifeLock && !S.lifeLock.eot) S.lifeLock = null;
   if(Array.isArray(S.locks)) S.locks = S.locks.filter(l => !l.untilNext);
   if(S.darkPower){ S.darkPower = null; act("A Display of My Dark Power endet"); }
@@ -4684,6 +4685,7 @@ function markOnMove(c, from, to, wasFd){
   if(c && to === "bf" && from !== "bf" && /choose two abilities from among ([a-z ,]+?)\.?$/im.test(c.o || "") && typeof abilAuto === "function" && abilAuto()) queued(async () => { const opts = c.o.match(/choose two abilities from among ([a-z ,]+?)\.?$/im)[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map(z => z.trim()); const p = await pickCards(`${c.n}: zwei Fähigkeiten wählen`, opts.map((o, i) => newCard({n:o, type:"Fähigkeit", o:"", u:"opt" + i})), 2, {none:"Abbrechen"}); c.chosenKw = (p || []).map(x => x.n.toLowerCase()); act(`${c.n}: wählt ${c.chosenKw.join(", ")}`); commit(); });
   if(c && to === "bf" && from !== "bf"){ c.enterKey = turnKey(); if(S.reflect && S.reflect.key === turnKey() && (isCreature(c) || /Planeswalker/.test(c.type || "")) && c !== S.reflect.card){ const r = S.reflect; setTimeout(() => { S.reflect = null; }, 0); applyCopy(c, r.card, r.pid, {}); act(`${c.n} kommt als Kopie von ${r.card.n} (Mystic Reflection)`); } }
   if(c && to === "bf" && from !== "bf" && !c.fd && isCreature(c) && typeof abilAuto === "function" && abilAuto() && hasExploit(c)) queued(() => exploitEnter(c));
+  if(c && from === "bf" && to !== "bf" && Array.isArray(S.thiefU) && S.thiefU.includes(c.u)){ S.thiefU = S.thiefU.filter(u => u !== c.u); queued(async () => { const t = liveOpps().length === 1 ? {pid:liveOpps()[0].id} : await pickTarget(`${c.n}: welcher Gegner zieht eine Karte?`, "target opponent", false); if(!t || !t.pid || t.pid === me.id) return; const r = await requestOpp(t.pid, {kind:"draw", n:1, src:c.n}); act(`${c.n}: ${oppByPid(t.pid)} zieht ${r && r.n != null ? r.n : 1} Karte`); }); } // Thief of Existence (Nacht 03.12.2026)
   if(c && from === "bf" && to !== "bf"){ sagaLeave(c); if(to === "gy" && !wasFd) abilEvent({kind:"die", c}, [c]); delete c.evoked; delete c.loyUsed; delete c.wasCast; delete c.pump; delete c.tkw; delete c.harnessed; }
   if(!c || !markAutoOn()) return;
   if(to === "bf" && from !== "bf" && !c.fd) markEvent({kind:"enter", c});
@@ -5819,6 +5821,9 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^you gain (\d+) life$/i)) && /If you discarded an? (?:instant or sorcery|creature|land|nonland) card this way, each opponent loses \d+ life and you gain \d+ life/i.test((src && src.o) || full || "")){ const dt = ((src && src.o) || full || "").match(/If you discarded an? (instant or sorcery|creature|land|nonland) card this way/i)[1]; return [{t:"gain", n:m[1], ifDiscTy:dt}]; }
   if(/^you may cast target instant or sorcery card from your graveyard this turn$/i.test(p)) return [{t:"grantFb"}]; // Vohar: wie Flashback (Manakosten, danach ins Exil)
   if(/^if that spell would be put into your graveyard, exile it instead$/i.test(p)) return [{t:"skip"}]; // gyCastTurn verbannt selbst
+  if(new RegExp(`^(?:${SELF}|it) gains "When this creature leaves the battlefield, target opponent draws a card\\.?"$`, "i").test(p)) return [{t:"thiefGrant"}]; // Thief of Existence
+  if(/^choose another target creature you control$/i.test(p) && /For as long as [^,]+ remains tapped, if a triggered ability of that creature triggers, that ability triggers an additional time/i.test((src && src.o) || full || "")) return [{t:"lwaxBind"}]; // Lwaxana Troi
+  if(/^for as long as [^,]+ remains tapped, if a triggered ability of that creature triggers, that ability triggers an additional time$/i.test(p)) return [{t:"skip"}];
   // Nacht 02.12.2026
   if(/^end the turn$/i.test(p)) return [{t:"endTurnNow"}]; // Ultima
   if(/^prevent all damage that would be dealt to you this turn$/i.test(p)) return [{t:"fogMe"}]; // Ultimate Magic: Holy
@@ -7796,6 +7801,9 @@ function night02Kw(c, k){
   return nontokenLord(c, bfOfCard(c)).kw.some(l => kwListHas(l, k));
 }
 /* Nacht 03.12.2026 */
+const VEYRAN_RE = /^If you casting or copying an instant or sorcery spell causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/m; // Veyran (Auslöser-Schleife)
+const LWAX_RE = /For as long as [^,]+ remains tapped, if a triggered ability of that creature triggers, that ability triggers an additional time/i; // Lwaxana Troi
+const LWAX_NOUNTAP_RE = /^You may choose not to untap [^.]+ during your untap step\.?$/m; // Lwaxana Troi (Enttappschritt)
 const B2B_RE = /^Nonbasic lands don't untap during their controllers' untap steps\.?$/m; // Back to Basics (auraNoUntap)
 const MULTI_TYPE_LORD_RE = /^Each other creature you control that's an? ((?:[A-Z][a-z]+, )+(?:or )?[A-Z][a-z]+) gets \+(\d+)\/\+(\d+)(?: and has ([a-z ,]+?))?\.?$/m; // Kaheera, the Orphanguard
 const OTHER_CHOSEN_LORD_RE = /^Other creatures you control of the chosen type get \+(\d+)\/\+(\d+)\.?$/m; // Adaptive Automaton
@@ -8966,6 +8974,15 @@ async function runSteps(steps, src, ctx = {}){
         poolAdd(Array(n).fill(col)); act(`${src.n}: +${n}× {${col}} (${n} ${src.chosen})`); commit(); break;
       }
       /* Nacht 03.12.2026 */
+      case "thiefGrant": { // Thief of Existence: nur wenn etwas verbannt wurde
+        if(!(ctx.target && ctx.target.card)){ act(`${src.n}: nichts verbannt – keine zusätzliche Fähigkeit`); break; }
+        S.thiefU = [...(S.thiefU || []).filter(u => u !== src.u), src.u]; act(`${src.n}: erhält «Verlässt das Spiel: ein Gegner deiner Wahl zieht eine Karte»`); commit(); break;
+      }
+      case "lwaxBind": { // Lwaxana Troi
+        const l = S.bf.filter(c => c !== src && !c.fd && isCreature(c)); if(!l.length){ act(`${src.n}: keine andere Kreatur`); break; }
+        const p = (await pickCards(`${src.n}: welche andere Kreatur? (ihre Auslöser lösen doppelt aus, solange ${src.n} getappt bleibt)`, l, 1, {min:1})) || []; if(!p[0]) break;
+        src.lwaxTgt = p[0].u; act(`${src.n}: Auslöser von ${p[0].n} lösen zusätzlich aus, solange ${src.n} getappt bleibt`); commit(); break;
+      }
       case "freezeTgt": { // Skyline Cascade
         const t = await pickTarget(`${src.n}: welche Kreatur enttappt im nächsten Enttappschritt nicht?`, st.who, false); if(!t || t.kind !== "card") break;
         if(t.mine){ t.card.frz = true; commit(); } else hitOpponent(t.pid, {kind:"frz", card:t.card.u, src:src.n});
@@ -12842,7 +12859,8 @@ function abilEvent(ev, extraSrc){
   }
   const thrones = S.bf.filter(x => !x.fd && x.chosen && /If a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time/i.test(x.o || ""));
   const prodigy = S.bf.filter(x => !x.fd && PRODIGY_RE.test(x.o || "")); // Harmonic Prodigy (Nacht 25.11.2026)
-  fire.forEach(({src, ab}) => { const n = reps + prodigy.filter(p => S.bf.includes(src) && isCreature(src) && (typeMatch(src, "Shaman") || (typeMatch(src, "Wizard") && src !== p))).length + (katara && isCreature(src) && typeMatch(src, "Ally") ? katara : 0) + (delney && isCreature(src) && power(src) <= 2 ? delney : 0) + thrones.filter(t => t !== src && S.bf.includes(src) && isCreature(src) && typeMatch(src, t.chosen)).length; for(let r = 0; r < n; r++) queued(() => runTrigger(src, ab, ev)); });
+  const veyran = ev.kind === "cast" && ev.c && /\b(Instant|Sorcery)\b/.test(ev.c.type || "") ? S.bf.filter(x => !x.fd && !x.noAb && VEYRAN_RE.test(x.o || "")).length : 0; // Veyran (Nacht 03.12.2026)
+  fire.forEach(({src, ab}) => { const n = reps + (veyran && S.bf.includes(src) ? veyran : 0) + S.bf.filter(x => !x.fd && x.tap && x.lwaxTgt && x.lwaxTgt === src.u && x !== src && S.bf.includes(src) && LWAX_RE.test(x.o || "")).length + prodigy.filter(p => S.bf.includes(src) && isCreature(src) && (typeMatch(src, "Shaman") || (typeMatch(src, "Wizard") && src !== p))).length + (katara && isCreature(src) && typeMatch(src, "Ally") ? katara : 0) + (delney && isCreature(src) && power(src) <= 2 ? delney : 0) + thrones.filter(t => t !== src && S.bf.includes(src) && isCreature(src) && typeMatch(src, t.chosen)).length; for(let r = 0; r < n; r++) queued(() => runTrigger(src, ab, ev)); });
   if(ev.kind === "phase" && ev.phase === "main" && ev.mine && Array.isArray(S.paradigms) && S.paradigms.length && S.paradigmKey !== turnKey()){
     S.paradigmKey = turnKey();
     S.paradigms.forEach(pd => queued(async () => { if(!(await confirmMay({n:pd.n}, `Paradigm: eine Kopie von ${pd.n} gratis wirken`))) return; const sh = newCard({n:`${pd.n} (Kopie)`, type:pd.type, o:pd.o, mc:pd.mc, cmc:pd.cmc}); act(`wirkt eine Kopie von ${pd.n} (Paradigm)`); markOnCast(sh); await ritualResolve(sh); await abilSpellResolve(sh); }));
@@ -13348,7 +13366,8 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
+  /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
+  VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
   /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
   TETSUKO_RE, PW_OPP_KW_RE, LIFE_WARD_RE, GRANT_LAND_RE, GRANT_TYPE_RE, TEKUTHAL_RE, PUZZLE_RE, /^You may activate loyalty abilities of [^.]+ on any player's turn any time you could cast an instant\.?$/, // Nacht 01.12.2026 (die App kennt keine Zeitpunkt-Sperre für Loyalität)
   TWO_TYPE_LORD_RE, FLYING_KW_RE, ONLY_FLYERS_RE, SOLPHIM_RE, SHADOW_MORT_RE, WEBSLING_RE, COAT_RE, /^You may cast Aura and Equipment spells as though they had flash\.?$/, // Nacht 30.11.2026 (die App kennt keine Zeitpunkt-Sperre)
@@ -14491,7 +14510,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.03-1";
+const APP_VERSION = "2026.12.03-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
