@@ -29,7 +29,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
   const steps = async (src, st, ctx = {}) => { w.__src = src; w.__st = st; w.__ctx = ctx; const pr = ev('runSteps(window.__st, window.__src, window.__ctx)'); await wait(150); return pr; };
-  const AUTO = ["Back to Basics", "Burning Wish", "Go Blank", "Shallow Grave", "Victimize", "Vohar, Vodalian Desecrator", "Adaptive Automaton", "Bloodchief's Thirst", "Chakra Meditation", "Chaos Defiler", "Genesis Device", "Kaheera, the Orphanguard", "Lost in the Maze", "Phlage, Titan of Fire's Fury", "Raph & Mikey, Troublemakers", "Skyline Cascade", "Sorceress's Schemes", "Twisted Image", "Vaultborn Tyrant", "Venerated Rotpriest", "Vexing Radgull", "Vishgraz, the Doomhive", "Veyran, Voice of Duality", "Lwaxana Troi, Charming Guest", "Thief of Existence", "Samut, Tyrant of Naktamun", "Ashiok, Dream Render", "Sakashima the Impostor"];
+  const AUTO = ["Back to Basics", "Burning Wish", "Go Blank", "Shallow Grave", "Victimize", "Vohar, Vodalian Desecrator", "Adaptive Automaton", "Bloodchief's Thirst", "Chakra Meditation", "Chaos Defiler", "Genesis Device", "Kaheera, the Orphanguard", "Lost in the Maze", "Phlage, Titan of Fire's Fury", "Raph & Mikey, Troublemakers", "Skyline Cascade", "Sorceress's Schemes", "Twisted Image", "Vaultborn Tyrant", "Venerated Rotpriest", "Vexing Radgull", "Vishgraz, the Doomhive", "Veyran, Voice of Duality", "Lwaxana Troi, Charming Guest", "Thief of Existence", "Samut, Tyrant of Naktamun", "Ashiok, Dream Render", "Sakashima the Impostor", "Bilbo, Thief in the Night"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const clickBtn = async t => { const b = [...d.querySelectorAll('#modalBox button')].find(b => b.textContent.includes(t)); if(b){ b.click(); await wait(40); } return !!b; };
   const BID = ev('BOT_ID');
@@ -172,6 +172,14 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const a = abil(sk, /Return Sakashima/); check(!!a, 'Sakashima: hat die Rückkehr-Fähigkeit');
     if(a){ w.__a = a; const st = ev('parseSteps(window.__a.text, window.__sk)').map(x => x.t); check(st.join() === 'bounceSelfEnd', `Sakashima: Fähigkeit automatisch (${st.join()})`);
       const pr2 = steps(sk, [{t:"bounceSelfEnd"}]); await pr2; check(S().delayed.some(x => x.action === 'bounce' && x.u === sk.u), 'Sakashima: Rückkehr in der Endphase vorgemerkt'); } }
+
+  // Bilbo: Zauber von ausserhalb der Hand {1} billiger; beim Angriff aus dem Friedhof wirken, Spontanzauber danach ins Exil
+  await reset(); { const bi = C('Bilbo, Thief in the Night', {pw:1, tg:3}); put(bi);
+    w.__x = N('Rückzauber', 'Instant', 'Draw a card.', {mc:'{2}{U}', cmc:3}); w.__x._fromZone = 'gy'; w.__y = N('Handzauber', 'Instant', 'Draw a card.', {mc:'{2}{U}', cmc:3});
+    check(ev('costMods(window.__x).less') === 1 && ev('costMods(window.__y).less') === 0, 'Bilbo: aus dem Friedhof −1, aus der Hand nicht');
+    S().gy.push(N('Einsicht', 'Instant', 'Draw a card.', {mc:'', cmc:0})); const h0 = S().hand.length;
+    const pr = run(bi, /cast an artifact, instant, or sorcery/); await wait(200); await clickCard('Einsicht'); await wait(500); await drain(); await pr; await wait(200);
+    check(S().ex.some(c => c.n === 'Einsicht') && !S().gy.some(c => c.n === 'Einsicht') && S().hand.length === h0 + 1, `Bilbo: Einsicht aus dem Friedhof gewirkt, gezogen, danach im Exil (${S().hand.length - h0}, Exil ${S().ex.map(c => c.n).join()})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

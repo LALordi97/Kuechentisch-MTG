@@ -5604,6 +5604,7 @@ function costMods(spell){
     return new RegExp(w.replace(/s$/, ""), "i").test(t);
   };
   let less = 0, more = 0; const why = [];
+  if((spell._fromZone && spell._fromZone !== "hand") || spell.fromGy){ const bb = S.bf.filter(x => !x.fd && !x.noAb && BILBO_THIEF_RE.test(x.o || "")); if(bb.length){ less += bb.length; why.push(`${bb[0].n} −${bb.length}`); } } // Bilbo (Nacht 03.12.2026)
   const own = String(spell.o || "").match(/This spell costs \{(X|\d+)\} less to cast(?:, where X is ([^.]+)|(?: for each ([^.]+)))?/i);
   if(SHADOW_MORT_RE.test(spell.o || "")){ const v = Math.max(0, (S.startLife || ((S.cz || []).length || String(S.cmdText || "").trim() || S.bf.some(c => c.cmdr) ? 40 : 20)) - S.life); if(v){ less += v; why.push(`${spell.n} −${v}`); } } // Shadow of Mortality (Nacht 30.11.2026)
   if(own){ const v = own[1] === "X" ? (xExpr(own[2] || "", spell) || 0) : (+own[1]) * (own[3] ? (/^card exiled this way$/i.test(own[3]) ? (spell.marchN || 0) : (xExpr(own[3], spell) || 0)) : 1); if(v){ less += v; why.push(`${spell.n} −${v}`); } }
@@ -5848,6 +5849,8 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^you gain (\d+) life$/i)) && /If you discarded an? (?:instant or sorcery|creature|land|nonland) card this way, each opponent loses \d+ life and you gain \d+ life/i.test((src && src.o) || full || "")){ const dt = ((src && src.o) || full || "").match(/If you discarded an? (instant or sorcery|creature|land|nonland) card this way/i)[1]; return [{t:"gain", n:m[1], ifDiscTy:dt}]; }
   if(/^you may cast target instant or sorcery card from your graveyard this turn$/i.test(p)) return [{t:"grantFb"}]; // Vohar: wie Flashback (Manakosten, danach ins Exil)
   if(/^if that spell would be put into your graveyard, exile it instead$/i.test(p)) return [{t:"skip"}]; // gyCastTurn verbannt selbst
+  if(/^you may cast an artifact, instant, or sorcery spell from your graveyard$/i.test(p)) return [{t:"bilboCast"}]; // Bilbo, Thief in the Night
+  if(/^if an instant or sorcery spell cast this way would be put into your graveyard, exile it instead$/i.test(p)) return [{t:"skip"}]; // bilboCast verbannt selbst
   if(new RegExp(`^return (?:${SELF}|it) to its owner's hand at the beginning of the next end step$`, "i").test(p)) return [{t:"bounceSelfEnd"}]; // Sakashima the Impostor
   if(new RegExp(`^(?:${SELF}|it) gains "When this creature leaves the battlefield, target opponent draws a card\\.?"$`, "i").test(p)) return [{t:"thiefGrant"}]; // Thief of Existence
   if(/^choose another target creature you control$/i.test(p) && /For as long as [^,]+ remains tapped, if a triggered ability of that creature triggers, that ability triggers an additional time/i.test((src && src.o) || full || "")) return [{t:"lwaxBind"}]; // Lwaxana Troi
@@ -7834,6 +7837,7 @@ function night02Kw(c, k){
   return nontokenLord(c, bfOfCard(c)).kw.some(l => kwListHas(l, k));
 }
 /* Nacht 03.12.2026 */
+const BILBO_THIEF_RE = /^Spells you cast from anywhere other than your hand cost \{1\} less to cast\.?$/m; // Bilbo, Thief in the Night (costMods)
 const ASHIOK_RE = /^Spells and abilities your opponents control can't cause their controller to search their library\.?$/m; // Ashiok, Dream Render (searchStep, KI)
 function ashiokBlocksBot(){ return typeof S !== "undefined" && !!S && Array.isArray(S.bf) && (S.bf.some(x => !x.fd && !x.noAb && ASHIOK_RE.test(x.o || "")) || (typeof BOTS !== "undefined" && botIds().some(i => i !== BOT_ID && BOTS[i].active !== false && BOTS[i].bf.some(x => !x.fd && ASHIOK_RE.test(x.o || ""))))); }
 const VEYRAN_RE = /^If you casting or copying an instant or sorcery spell causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/m; // Veyran (Auslöser-Schleife)
@@ -9010,6 +9014,17 @@ async function runSteps(steps, src, ctx = {}){
         poolAdd(Array(n).fill(col)); act(`${src.n}: +${n}× {${col}} (${n} ${src.chosen})`); commit(); break;
       }
       /* Nacht 03.12.2026 */
+      case "bilboCast": { // Bilbo: einen Artefakt-, Spontan- oder Hexereizauber aus dem Friedhof wirken
+        const l = S.gy.filter(c => c !== src && /\b(Artifact|Instant|Sorcery)\b/.test(c.type || "") && !isLand(c)); if(!l.length){ act(`${src.n}: nichts Passendes im Friedhof`); break; }
+        const p = (await pickCards(`${src.n}: welche Karte aus dem Friedhof wirken? (freiwillig)`, l, 1, {none:"Keine"})) || []; const c = p[0]; if(!c) break;
+        const f = findCard(c.u); if(!f || f.z !== "gy") break; S.gy.splice(f.i, 1); S.hand.push(c); commit();
+        const isp = /\b(Instant|Sorcery)\b/.test(c.type || ""); c._fromZone = "gy";
+        try{ if(isp) await castSpell(c.u); else await play(c.u); } finally { delete c._fromZone; }
+        const g = findCard(c.u);
+        if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.gy.push(c); commit(); break; }
+        if(isp && g && g.z === "gy"){ moveCard(c.u, "ex"); act(`${src.n}: ${c.n} wird verbannt statt in den Friedhof gelegt`); commit(); }
+        break;
+      }
       case "bounceSelfEnd": { // Sakashima the Impostor
         if(!S.bf.includes(src)) break; S.delayed = Array.isArray(S.delayed) ? S.delayed : []; S.delayed.push({when:"end", action:"bounce", u:src.u, n:src.n, src:src.n});
         act(`${src.n}: geht in der nächsten Endphase auf die Hand zurück`); commit(); break;
@@ -13315,7 +13330,7 @@ function abilMenuItems(c, zone){
       const avn = Object.entries(others).filter(([id]) => id !== me.id).flatMap(([, x]) => Array.isArray(x && x.bf) ? x.bf : []).filter(x => x && !x.fd && x.n === "Aven Interrupter").length;
       const mana = (a.cost.match(/\{[^}]+\}/g) || []).join("") + "{2}".repeat(avn);
       if(avn) toast(`Aven Interrupter: Flashback kostet ${2 * avn} mehr`);
-      if(mana && !(await payFor({n:`Flashback ${c.n}`, mc:mana, type:"Ability"}))) return;
+      if(mana && !(await payFor({n:`Flashback ${c.n}`, mc:mana, type:"Ability", _fromZone:"gy"}))) return;
       if(!mana){ const paid = await payAbilityCost(c, a.cost, {free:true}); if(!paid) return; }
       act(`wirkt ${c.n} mit Flashback`); markOnCast(c);
       moveCard(c.u, "ex");
@@ -13407,7 +13422,7 @@ function oppDrawScan(){
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
-  /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
+  /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
   /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
   TETSUKO_RE, PW_OPP_KW_RE, LIFE_WARD_RE, GRANT_LAND_RE, GRANT_TYPE_RE, TEKUTHAL_RE, PUZZLE_RE, /^You may activate loyalty abilities of [^.]+ on any player's turn any time you could cast an instant\.?$/, // Nacht 01.12.2026 (die App kennt keine Zeitpunkt-Sperre für Loyalität)
   TWO_TYPE_LORD_RE, FLYING_KW_RE, ONLY_FLYERS_RE, SOLPHIM_RE, SHADOW_MORT_RE, WEBSLING_RE, COAT_RE, /^You may cast Aura and Equipment spells as though they had flash\.?$/, // Nacht 30.11.2026 (die App kennt keine Zeitpunkt-Sperre)
@@ -14550,7 +14565,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.03-4";
+const APP_VERSION = "2026.12.03-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
