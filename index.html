@@ -3159,7 +3159,7 @@ function resolveCombat(attackers, blocks, attackerIsBot){
     r.deadB.forEach(c => moveCard(c.u, "gy"));
   } else {
     BOT.life -= r.dmg; S.life += r.gain;
-    if(r.poison) BOT.poison = (BOT.poison || 0) + r.poison; // Toxic (Nacht 03.12.2026)
+    if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } // Toxic (Nacht 03.12.2026)
     combatHitEvents(r.hits, BOT_ID);
     r.deadB.forEach(c => botToZone(c, "gy"));
     r.deadA.forEach(c => moveCard(c.u, "gy"));
@@ -3185,7 +3185,7 @@ function botVsBot(attackers, blocks, defId){
   const r = computeCombat(attackers, blocks);
   BOT.life += r.gain;
   r.deadA.forEach(c => botToZone(c, "gy"));
-  withBot(defId, () => { BOT.life -= r.dmg; if(r.poison) BOT.poison = (BOT.poison || 0) + r.poison; r.deadB.forEach(c => botToZone(c, "gy")); }); // Toxic (Nacht 03.12.2026)
+  withBot(defId, () => { BOT.life -= r.dmg; if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } r.deadB.forEach(c => botToZone(c, "gy")); }); // Toxic (Nacht 03.12.2026)
   botLog(`Kampf gegen ${displayName(defId)}: ${r.lines.join("; ") || "keine Angreifer"}. ${botName(defId)} verliert ${r.dmg} Leben (Leben ${botOf(defId).life}).`);
   if(botOf(defId).life <= 0) withBot(defId, () => botLog(`verliert das Spiel (Leben ${BOT.life})`));
   if(!botAlive().filter(id => id !== BOT_ID).length && S.life <= 0) botLog("gewinnt das Spiel");
@@ -3758,7 +3758,7 @@ function receiveHitBot(m){
   if(m.card){ const c = BOT.bf.find(x => x.u === m.card); if(!c) return; txt = applyHitToCard(c, m, true); }
   else if(m.kind === "loseMonarch"){ if(!BOT.monarch) return; BOT.monarch = false; txt = "die KI ist nicht mehr Monarch"; }
   else if(m.kind === "loseInit"){ if(!BOT.initiative) return; BOT.initiative = false; txt = "die KI verliert die Initiative"; }
-  else if(m.kind === "poison"){ BOT.poison += amt; txt = `${amt} Giftmarke(n) an die KI (jetzt ${BOT.poison})`; }
+  else if(m.kind === "poison"){ BOT.poison += amt; txt = `${amt} Giftmarke(n) an die KI (jetzt ${BOT.poison})`; botPoisonCheck(); }
   else if(m.kind === "rad"){ BOT.rad = (BOT.rad || 0) + amt; txt = `${amt} Strahlungsmarke(n) an die KI (jetzt ${BOT.rad})`; }
   else if(m.kind === "heal"){ BOT.life += amt; txt = `die KI erhält ${amt} Leben`; }
   else if(m.kind === "loss"){ BOT.life -= amt; txt = `die KI verliert ${amt} Leben (Leben ${BOT.life})`; if(BOT.life <= 0) botLog(`verliert das Spiel (Leben ${BOT.life})`); }
@@ -7842,6 +7842,8 @@ function night02Kw(c, k){
   return nontokenLord(c, bfOfCard(c)).kw.some(l => kwListHas(l, k));
 }
 /* Nacht 03.12.2026 */
+/* Zehn Giftmarken: die KI verliert (Leben auf 0, damit alle Prüfungen «Leben > 0» sie als ausgeschieden sehen) */
+function botPoisonCheck(){ if(BOT && (BOT.poison || 0) >= 10 && BOT.life > 0){ BOT.life = 0; botLog(`verliert das Spiel (${BOT.poison} Giftmarken)`); } }
 /* Toxic N: Kampfschaden an einen Spieler gibt zusätzlich N Giftmarken (mehrere Toxic-Fähigkeiten zählen zusammen) */
 function toxicN(c){
   if(!c) return 0; let n = 0;
@@ -14577,7 +14579,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.03-6";
+const APP_VERSION = "2026.12.03-7";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

@@ -197,5 +197,11 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const bl = ev('botChooseBlocks([window.__rp])'); check(bl.get(rp.u) && bl.get(rp.u).n === 'KI-Wand', 'KI mit 9 Giftmarken blockt den Rotpriest');
     ev('BOT.poison = 0'); const bl2 = ev('botChooseBlocks([window.__rp])'); check(!bl2.get(rp.u), 'KI ohne Giftmarken blockt nicht (Wand stirbt sonst)'); }
 
+  // Zehn Giftmarken: die KI verliert
+  await reset(); { ev('BOT.poison = 9; BOT.life = 20; BOT.bf = []; botChanged()'); const rp = C('Venerated Rotpriest', {pw:1, tg:2}); put(rp); w.__rp = rp;
+    ev('resolveCombat([window.__rp], new Map(), false)'); await wait(100);
+    check(ev('BOT.poison') === 10 && ev('BOT.life') <= 0 && !ev('botAlive().includes("bot")'), `KI mit 10 Giftmarken ist ausgeschieden (${ev('BOT.poison')}, ${ev('BOT.life')})`);
+    ev('BOT.poison = 0; BOT.life = 20; botChanged()'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
