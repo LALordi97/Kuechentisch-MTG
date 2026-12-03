@@ -181,5 +181,21 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const pr = run(bi, /cast an artifact, instant, or sorcery/); await wait(200); await clickCard('Einsicht'); await wait(500); await drain(); await pr; await wait(200);
     check(S().ex.some(c => c.n === 'Einsicht') && !S().gy.some(c => c.n === 'Einsicht') && S().hand.length === h0 + 1, `Bilbo: Einsicht aus dem Friedhof gewirkt, gezogen, danach im Exil (${S().hand.length - h0}, Exil ${S().ex.map(c => c.n).join()})`); }
 
+  // Toxic im Kampf: Giftmarken für den getroffenen Spieler (Rotpriest, Vishgraz, Mite-Token)
+  await reset(); { const rp = C('Venerated Rotpriest', {pw:1, tg:2}), vg = C('Vishgraz, the Doomhive', {pw:3, tg:3}); put(rp, vg); ev('BOT.poison = 0; BOT.bf = []; botChanged()');
+    check(ev('toxicN')(rp) === 1 && ev('toxicN')(vg) === 1 && ev('toxicN')(N('Bär', 'Creature — Bear', '')) === 0, 'toxicN: Rotpriest 1, Vishgraz 1, Bär 0');
+    w.__m = ev('newCard')({n:'Phyrexian Mite', type:'Token Artifact Creature — Phyrexian Mite', o:'', kw:['Toxic 1'], pw:1, tg:1, tok:true}); check(ev('toxicN(window.__m)') === 1, 'toxicN: Mite-Token mit Schlüsselwort');
+    w.__rp = rp; w.__vg = vg; ev('resolveCombat([window.__rp, window.__vg], new Map(), false)'); await wait(100);
+    check(ev('BOT.poison') === 2 && ev('BOT.life') === 16, `Toxic: KI hat 2 Giftmarken, 16 Leben (${ev('BOT.poison')}, ${ev('BOT.life')})`);
+    w.__k = N('KI-Gift', 'Creature — Phyrexian', 'Toxic 2', {pw:2, tg:2}); ev('BOT.bf.push(window.__k); botChanged()'); S().poison = 0;
+    ev('resolveCombat([window.__k], new Map(), true)'); await wait(100); check(S().poison === 2, `Toxic (KI greift an): ich habe 2 Giftmarken (${S().poison})`);
+    S().poison = 0; ev('BOT.poison = 0'); }
+
+  // KI blockt notfalls, wenn Giftmarken tödlich würden
+  await reset(); { ev('BOT.poison = 9; BOT.bf = []; botChanged()'); w.__bb = N('KI-Wand', 'Creature — Wall', '', {pw:0, tg:1}); ev('BOT.bf.push(window.__bb); botChanged()');
+    const rp = C('Venerated Rotpriest', {pw:1, tg:2}); put(rp); w.__rp = rp;
+    const bl = ev('botChooseBlocks([window.__rp])'); check(bl.get(rp.u) && bl.get(rp.u).n === 'KI-Wand', 'KI mit 9 Giftmarken blockt den Rotpriest');
+    ev('BOT.poison = 0'); const bl2 = ev('botChooseBlocks([window.__rp])'); check(!bl2.get(rp.u), 'KI ohne Giftmarken blockt nicht (Wand stirbt sonst)'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

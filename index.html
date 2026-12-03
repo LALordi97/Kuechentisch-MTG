@@ -3135,8 +3135,10 @@ function computeCombat(attackers, blocks){
     lines.push(`${a.n} wird von ${b.n} geblockt${bDies ? ", " + b.n + " stirbt" : ""}${aDies ? ", " + a.n + " stirbt" : ""}`);
     if(aDies) deadA.push(a); if(bDies) deadB.push(b);
   });
+  const poison = hits.reduce((t, h) => t + (h.amount > 0 ? toxicN(h.a) : 0), 0); // Toxic (Nacht 03.12.2026)
   if(dmg > 0 && attackers.length && S.bf.includes(attackers[0])){ const k = bloodletterK(); if(k){ lines.push(`Bloodletter of Aclazotz: ${dmg} → ${dmg * 2 ** k} Lebensverlust`); dmg *= 2 ** k; } }
-  return {lines, dmg, gain, cmdDmg, deadA, deadB, hits};
+  if(poison) lines.push(`${poison} Giftmarke${poison > 1 ? "n" : ""} (Toxic)`);
+  return {lines, dmg, gain, cmdDmg, deadA, deadB, hits, poison};
 }
 /* Kampfschaden-Auslöser: Ragavan, Psychic Frog … (eigene Angreifer) und «deals combat damage to you» */
 function combatHitEvents(hits, pid){
@@ -3150,12 +3152,14 @@ function resolveCombat(attackers, blocks, attackerIsBot){
     if(fogMe() && r.dmg > 0){ act(`${r.dmg} Kampfschaden an dich verhindert`); r.dmg = 0; r.cmdDmg = 0; } // Ultimate Magic: Holy (Nacht 02.12.2026)
     else noteDmgToMe(r.dmg);
     S.life -= r.dmg; BOT.life += r.gain;
+    if(r.poison && r.dmg > 0) S.poison = (S.poison || 0) + r.poison; // Toxic (Nacht 03.12.2026)
     if(r.dmg > 0) abilEvent({kind:"combatDamageToYou", much:r.dmg, pid:BOT_ID});
     if(r.cmdDmg){ S.cmd[BOT_ID] = (S.cmd[BOT_ID] || 0) + r.cmdDmg; }
     r.deadA.forEach(c => botToZone(c, "gy"));
     r.deadB.forEach(c => moveCard(c.u, "gy"));
   } else {
     BOT.life -= r.dmg; S.life += r.gain;
+    if(r.poison) BOT.poison = (BOT.poison || 0) + r.poison; // Toxic (Nacht 03.12.2026)
     combatHitEvents(r.hits, BOT_ID);
     r.deadB.forEach(c => botToZone(c, "gy"));
     r.deadA.forEach(c => moveCard(c.u, "gy"));
@@ -3181,7 +3185,7 @@ function botVsBot(attackers, blocks, defId){
   const r = computeCombat(attackers, blocks);
   BOT.life += r.gain;
   r.deadA.forEach(c => botToZone(c, "gy"));
-  withBot(defId, () => { BOT.life -= r.dmg; r.deadB.forEach(c => botToZone(c, "gy")); });
+  withBot(defId, () => { BOT.life -= r.dmg; if(r.poison) BOT.poison = (BOT.poison || 0) + r.poison; r.deadB.forEach(c => botToZone(c, "gy")); }); // Toxic (Nacht 03.12.2026)
   botLog(`Kampf gegen ${displayName(defId)}: ${r.lines.join("; ") || "keine Angreifer"}. ${botName(defId)} verliert ${r.dmg} Leben (Leben ${botOf(defId).life}).`);
   if(botOf(defId).life <= 0) withBot(defId, () => botLog(`verliert das Spiel (Leben ${BOT.life})`));
   if(!botAlive().filter(id => id !== BOT_ID).length && S.life <= 0) botLog("gewinnt das Spiel");
@@ -3433,6 +3437,7 @@ function botChooseBlocks(attackers){
   const blocks = new Map();
   const free = BOT.bf.filter(c => isCreature(c) && !c.tap);
   let remaining = attackers.reduce((s, a) => s + atkDmg(a), 0);
+  let remPoison = attackers.reduce((s, a) => s + (atkDmg(a) > 0 ? toxicN(a) : 0), 0); // Toxic (Nacht 03.12.2026)
   [...attackers].sort((a, b) => atkDmg(b) - atkDmg(a)).forEach(a => {
     if(kwHas(a, "menace")) return; // KI verbessern (27.11.2026): Menace braucht zwei Blocker, die App kennt nur einen pro Angreifer – ein Einzelblock wäre regelwidrig
     const others = attackers.filter(x => x !== a && !blocks.has(x.u));
@@ -3445,8 +3450,8 @@ function botChooseBlocks(attackers){
       || opts.find(b => kills(b) && threatScore(b) <= threatScore(a));
     // Notblock nur, wenn sonst tödlich; gegen Trampelschaden hilft er nur um die Widerstandskraft des Blockers
     const saved = b => kwHas(a, "trample") ? Math.min(atkDmg(a), Math.max(0, tough(b))) : atkDmg(a);
-    if(!pick && remaining >= BOT.life) pick = [...opts].sort((x, y) => (saved(y) - saved(x)) || (threatScore(x) - threatScore(y)))[0];
-    if(pick){ blocks.set(a.u, pick); free.splice(free.indexOf(pick), 1); remaining -= saved(pick); }
+    if(!pick && (remaining >= BOT.life || ((BOT.poison || 0) + remPoison >= 10 && toxicN(a) > 0))) pick = [...opts].sort((x, y) => (saved(y) - saved(x)) || (threatScore(x) - threatScore(y)))[0];
+    if(pick){ blocks.set(a.u, pick); free.splice(free.indexOf(pick), 1); remaining -= saved(pick); if(!kwHas(a, "trample")) remPoison -= toxicN(a); }
   });
   return blocks;
 }
@@ -7837,6 +7842,13 @@ function night02Kw(c, k){
   return nontokenLord(c, bfOfCard(c)).kw.some(l => kwListHas(l, k));
 }
 /* Nacht 03.12.2026 */
+/* Toxic N: Kampfschaden an einen Spieler gibt zusätzlich N Giftmarken (mehrere Toxic-Fähigkeiten zählen zusammen) */
+function toxicN(c){
+  if(!c) return 0; let n = 0;
+  String(c.o || "").split("\n").forEach(l => { const k = noReminder(l).trim(); if(!keywordOnly(k) && !/^Toxic \d+$/i.test(k)) return; (k.match(/\btoxic (\d+)/gi) || []).forEach(x => n += +x.match(/\d+/)[0]); });
+  if(!n) [...(c.kw || []), ...(c.tkw || [])].forEach(k => { const m = String(k).match(/^toxic (\d+)$/i); if(m) n += +m[1]; });
+  return n;
+}
 const BILBO_THIEF_RE = /^Spells you cast from anywhere other than your hand cost \{1\} less to cast\.?$/m; // Bilbo, Thief in the Night (costMods)
 const ASHIOK_RE = /^Spells and abilities your opponents control can't cause their controller to search their library\.?$/m; // Ashiok, Dream Render (searchStep, KI)
 function ashiokBlocksBot(){ return typeof S !== "undefined" && !!S && Array.isArray(S.bf) && (S.bf.some(x => !x.fd && !x.noAb && ASHIOK_RE.test(x.o || "")) || (typeof BOTS !== "undefined" && botIds().some(i => i !== BOT_ID && BOTS[i].active !== false && BOTS[i].bf.some(x => !x.fd && ASHIOK_RE.test(x.o || ""))))); }
@@ -14565,7 +14577,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.03-5";
+const APP_VERSION = "2026.12.03-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
