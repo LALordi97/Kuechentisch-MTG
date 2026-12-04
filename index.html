@@ -2481,6 +2481,7 @@ function botPlaneswalkers(){
 function heurResolve(c, opts = {}){
   const perm = isPermanentType(c);
   { const w = !perm && wipeOf(c); if(w){ botWipeResolve(c, w); return; } } // KI verbessern (04.12.2026)
+  { const r = !perm && rampOf(c); if(r){ botRampResolve(c, r); return; } } // KI verbessern (04.12.2026)
   const rem = perm ? etbRemoval(c) : removalOf(c);
   if(!perm && isDiscard(c)) discardFromMe(c);
   if(opts.face && !perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); } // KI verbessern (02.12.2026): tödlicher Brand geht ins Gesicht
@@ -2822,11 +2823,53 @@ function botHasteCast(res = 0){
     if(!botCastHeur(cands[0].c, isCreature(cands[0].c) ? "mit Eile vor dem Kampf" : "vor dem Kampf")) return;
   }
 }
+/* KI verbessern (04.12.2026): Rampen-Zauber (Rampant Growth, Cultivate, Kodama's Reach, Farseek, Sylvan Scrying …) – bisher wirkte die KI
+   Hexereien ohne Ziehen/Removal nie. Nur Zauber, deren ganzer Text genau ein Suchsatz ist; Länder nach dem Farbbedarf der Hand. */
+const RAMP_RE = /^Search your library for (a|an|up to two|two) (basic land|land|[A-Z][a-z]+(?:, [A-Z][a-z]+)*,? or [A-Z][a-z]+|[A-Z][a-z]+) cards?, (?:reveal (?:it|that card|those cards), )?(put (?:it|that card|them|those cards) onto the battlefield( tapped)?|put one onto the battlefield tapped and the other into your hand|put (?:it|that card|them) into your hand), then shuffle\.?$/;
+function rampOf(c){
+  if(!c || isPermanentType(c)) return null;
+  const m = noReminder(String(c.o || "")).replace(/\s*\n\s*/g, " ").trim().replace(/^If you have no land cards in hand, you may reveal your hand rather than pay this spell's mana cost\.\s*/, "").match(RAMP_RE); if(!m) return null;
+  const n = /two/.test(m[1]) ? 2 : 1, d = m[3];
+  const want = m[2] === "basic land" ? (x => isLand(x) && /\bBasic\b/.test(x.type || "")) : m[2] === "land" ? isLand : (() => { const ts = m[2].split(/,\s*(?:or\s+)?|\s+or\s+/).filter(Boolean); return x => isLand(x) && ts.some(t => new RegExp(`\\b${t}\\b`).test(x.type || "")); })();
+  return {n, want, split:/put one onto the battlefield tapped and the other/.test(d), hand:/into your hand$/.test(d) && !/the other/.test(d), tapped:!!m[4] || /tapped/.test(d)};
+}
+function botRampPick(list, k){ // Farbbedarf der Hand: Standardland mit der meistgebrauchten Farbe zuerst
+  const need = {}; BOT.hand.forEach(c => (String(c.mc || "").toUpperCase().match(/[WUBRG]/g) || []).forEach(x => need[x] = (need[x] || 0) + 1));
+  const have = {}; BOT.bf.filter(isLand).forEach(l => ["W", "U", "B", "R", "G"].forEach(x => { if(new RegExp(`\\b${({W:"Plains", U:"Island", B:"Swamp", R:"Mountain", G:"Forest"})[x]}\\b`).test(l.type || "")) have[x] = (have[x] || 0) + 1; }));
+  const score = l => Math.max(0, ...["W", "U", "B", "R", "G"].filter(x => new RegExp(`\\b${({W:"Plains", U:"Island", B:"Swamp", R:"Mountain", G:"Forest"})[x]}\\b`).test(l.type || "")).map(x => (need[x] || 0) - (have[x] || 0) / 2));
+  const out = []; const pool = list.slice().sort((a, b) => score(b) - score(a));
+  for(const l of pool){ if(out.length >= k) break; if(out.length && out.some(o => o.n === l.n) && pool.some(o => !out.includes(o) && o.n !== l.n && score(o) >= score(l) - 0.5)) continue; out.push(l); }
+  for(const l of pool){ if(out.length >= k) break; if(!out.includes(l)) out.push(l); }
+  return out;
+}
+function botRamp(reserve = 0){
+  if(ashiokBlocksBot()) return false;
+  const lands = BOT.bf.filter(isLand).length; if(lands >= 8) return false;
+  let done = false;
+  for(const c of BOT.hand.filter(x => rampOf(x)).sort((a, b) => (a.cmc || 0) - (b.cmc || 0))){
+    const r = rampOf(c); if(!BOT.hand.includes(c) || botCastLocked(c)) continue;
+    if(r.hand && BOT.hand.some(isLand)) continue; // nur auf die Hand: erst, wenn keine Länder mehr da sind
+    if(!BOT.library.some(r.want)) continue;
+    if(manaUnits().length - (c.cmc || 0) < reserve && lands >= 4) continue;
+    if(botCastHeur(c, "sucht Länder")) done = true;
+  }
+  return done;
+}
+function botRampResolve(c, r){
+  const got = botRampPick(BOT.library.filter(r.want), r.n);
+  got.forEach(l => BOT.library.splice(BOT.library.indexOf(l), 1));
+  const toBf = r.hand ? [] : r.split ? got.slice(0, 1) : got, toHand = r.hand ? got : r.split ? got.slice(1) : [];
+  toBf.forEach(l => { l.tap = !!r.tapped || r.split; BOT.bf.push(l); }); toHand.forEach(l => BOT.hand.push(l));
+  BOT.library = shuffle(BOT.library);
+  botLog(`${c.n}: ${toBf.length ? toBf.map(l => l.n).join(", ") + " ins Spiel" + (r.tapped || r.split ? " (getappt)" : "") : ""}${toBf.length && toHand.length ? ", " : ""}${toHand.length ? toHand.map(l => l.n).join(", ") + " auf die Hand" : ""}${got.length ? "" : "kein passendes Land"}`);
+  botChanged(); commit();
+}
 function heurMain2(){
   if(botLethalBurn()) return; // KI verbessern (02.12.2026): auch nach dem Kampf
   const myHand = S.hand.length;
   const reserveCards = heldInteraction().filter(c => !isFreeSpell(c));
   const reserve = myHand && reserveCards.length ? Math.min(...reserveCards.map(c => c.cmc || 1)) : 0;
+  botRamp(reserve); // KI verbessern (04.12.2026)
   let guard = 0;
   while(guard++ < 25){
     const avail = manaUnits().length;
@@ -14748,7 +14791,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.04-2";
+const APP_VERSION = "2026.12.04-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

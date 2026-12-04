@@ -1,4 +1,4 @@
-// KI verbessern (04.12.2026): Brettwischer – Wrath of God, Damnation, Pyroclasm, «All creatures get -N/-N» (wipeOf, botWrath)
+// KI verbessern (04.12.2026): Brettwischer – Wrath of God, Damnation, Pyroclasm, «All creatures get -N/-N» (wipeOf, botWrath); Rampen-Zauber (rampOf, botRamp)
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -43,6 +43,33 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   pre(); check(myN() === 3, 'zu wenig Mana: kein Wrath');
   // 9: wipeOf erkennt keine einzelnen Ziele und keine Spontanzauber
   check(!ev('wipeOf(newCard({n:"M", type:"Sorcery", o:"Destroy target creature."}))') && !ev('wipeOf(newCard({n:"S", type:"Instant", o:"Destroy all creatures."}))'), 'wipeOf: kein Einzelziel, kein Spontanzauber');
+
+  // Rampen-Zauber (Kartentext aus oracle_decks.json)
+  const O = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).map(r => [r[0], r[2]]));
+  const lib = (...names) => { w.__lib = names.map(n => ev('newCard')({n, type:`Basic Land — ${n}`, o:'', img:null})); ev('BOT.library = window.__lib; botChanged()'); };
+  const m2 = () => ev('withBot("bot", () => heurMain2())');
+  const bfL = () => ev('BOT.bf.filter(c => isLand(c)).map(c => c.n + (c.tap ? "*" : "")).join()');
+  // R1: Rampant Growth – ein Standardland getappt ins Spiel, nach Farbbedarf (Wald für grüne Handkarte)
+  reset(); lands(3); lib('Island', 'Forest', 'Mountain'); hand('Rampant Growth', 'Sorcery', O['Rampant Growth'], '{1}{U}', 2); hand('Grünzeug', 'Creature — Elf', '', '{G}{G}{G}{G}{G}{G}', 6, {pw:1, tg:1});
+  m2(); check(/Forest\*/.test(bfL()) && ev('BOT.gy.some(c => c.n === "Rampant Growth")') && ev('BOT.library.length') === 2, `Rampant Growth: Wald getappt ins Spiel (${bfL()})`);
+  // R2: Cultivate – eines getappt ins Spiel, eines auf die Hand
+  reset(); lands(3); lib('Forest', 'Forest', 'Plains'); hand('Cultivate', 'Sorcery', O['Cultivate'], '{2}{U}', 3);
+  m2(); check(ev('BOT.bf.filter(c => isLand(c) && !/Insel/.test(c.n)).length') === 1 && ev('BOT.hand.filter(c => isLand(c)).length') === 1 && ev('BOT.library.length') === 1, `Cultivate: eines ins Spiel, eines auf die Hand (${bfL()}; Hand ${ev('BOT.hand.map(c => c.n).join()')})`);
+  // R3: Farseek – nur Plains/Island/Swamp/Mountain, kein Wald
+  reset(); lands(3); lib('Forest', 'Mountain'); hand('Farseek', 'Sorcery', O['Farseek'], '{1}{U}', 2);
+  m2(); check(/Mountain\*/.test(bfL()) && !/Forest/.test(bfL()), `Farseek: Berg statt Wald (${bfL()})`);
+  // R4: Sylvan Scrying – mit Land auf der Hand nicht, ohne schon (auf die Hand)
+  reset(); lands(3); lib('Forest'); hand('Sylvan Scrying', 'Sorcery', O['Sylvan Scrying'], '{1}{U}', 2); hand('Ebene', 'Basic Land — Plains', '', '', 0);
+  m2(); check(ev('BOT.hand.some(c => c.n === "Sylvan Scrying")'), 'Sylvan Scrying: Land auf der Hand → wartet');
+  reset(); lands(3); lib('Forest'); hand('Sylvan Scrying', 'Sorcery', O['Sylvan Scrying'], '{1}{U}', 2);
+  m2(); check(ev('BOT.hand.some(c => c.n === "Forest")') && !ev('BOT.library.length'), 'Sylvan Scrying: Wald auf die Hand');
+  // R5: genug Länder oder keine passenden Länder → nichts
+  reset(); lands(8); lib('Forest'); hand('Rampant Growth', 'Sorcery', O['Rampant Growth'], '{1}{U}', 2);
+  m2(); check(ev('BOT.hand.some(c => c.n === "Rampant Growth")'), '8 Länder: keine Rampe');
+  reset(); lands(3); ev('BOT.library = [newCard({n:"Bär", type:"Creature — Bear", o:""})]'); hand('Rampant Growth', 'Sorcery', O['Rampant Growth'], '{1}{U}', 2);
+  m2(); check(ev('BOT.hand.some(c => c.n === "Rampant Growth")'), 'kein Standardland in der Bibliothek: keine Rampe');
+  // R6: rampOf erkennt Zauber mit Zusatzkosten (Harrow) und Mehrsatz-Texte (Many Partings) nicht
+  check(!ev(`rampOf(newCard({n:"H", type:"Instant", o:${JSON.stringify(O['Harrow'])}}))`) && !ev(`rampOf(newCard({n:"M", type:"Sorcery", o:${JSON.stringify(O['Many Partings'])}}))`), 'rampOf: Harrow und Many Partings nicht');
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
