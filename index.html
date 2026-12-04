@@ -2480,6 +2480,7 @@ function botPlaneswalkers(){
 /* eingebaute Regeln: einen Zauber mit bekanntem Effekt ausführen */
 function heurResolve(c, opts = {}){
   const perm = isPermanentType(c);
+  { const w = !perm && wipeOf(c); if(w){ botWipeResolve(c, w); return; } } // KI verbessern (04.12.2026)
   const rem = perm ? etbRemoval(c) : removalOf(c);
   if(!perm && isDiscard(c)) discardFromMe(c);
   if(opts.face && !perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); } // KI verbessern (02.12.2026): tödlicher Brand geht ins Gesicht
@@ -2657,9 +2658,52 @@ function botLethalBurn(){
   for(const c of use){ if(S.life <= 0) break; botCastHeur(c, "tödlich", {face:true}); }
   return true;
 }
+/* KI verbessern (04.12.2026): Brettwischer (Wrath of God, Damnation, Pyroclasm, «All creatures get -N/-N») – bisher wirkte die KI sie nie.
+   Nur, wenn sie dir deutlich mehr nimmt als sich selbst (oder sie sonst unter tödlichem Druck steht), und nur am Tisch ohne entfernte Mitspieler. */
+function wipeOf(c){
+  if(!c || isPermanentType(c) || isInstant(c)) return null;
+  const o = noReminder(String(c.o || "")).replace(/\n/g, " ").trim(); let m;
+  if((m = o.match(/^(Destroy|Exile) all (non-?([A-Za-z]+) )?creatures\.(?: They can't be regenerated\.)?$/i))){ const not = m[3] && !/^token$/i.test(m[3]) ? m[3][0].toUpperCase() + m[3].slice(1).toLowerCase() : null; return {kind:m[1].toLowerCase(), hits:x => isCreature(x) && !(not && typeMatch(x, not))}; }
+  if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each creature\.?$/i))) return {kind:"damage", n:+m[1], hits:x => isCreature(x)};
+  if((m = o.match(/^All creatures get -(\d+)\/-(\d+) until end of turn\.?$/i))) return {kind:"shrink", n:+m[2], hits:x => isCreature(x)};
+  return null;
+}
+function wipeKills(w, x){
+  if(!w.hits(x)) return false;
+  if(w.kind === "exile") return true;
+  if(w.kind === "destroy") return !kwHas(x, "indestructible");
+  if(w.kind === "shrink") return tough(x) <= w.n;
+  return tough(x) <= w.n && !kwHas(x, "indestructible");
+}
+function botWrath(){
+  if(Object.keys(others).some(id => id !== me.id && !isBotId(id) && others[id] && !others[id].off)) return false; // entfernte Mitspieler: nicht anfassen
+  const cands = BOT.hand.filter(c => wipeOf(c) && castPlan(c) && !botCastLocked(c)); if(!cands.length) return false;
+  const val = l => l.reduce((a, x) => a + threatScore(x) + 1, 0);
+  let best = null;
+  for(const c of cands){
+    const w = wipeOf(c);
+    const mine = myCreatures().filter(x => wipeKills(w, x)), own = BOT.bf.filter(x => isCreature(x) && wipeKills(w, x));
+    const myPow = myCreatures().reduce((a, x) => a + Math.max(0, power(x)), 0);
+    const gain = val(mine) - val(own);
+    const pressed = myPow >= BOT.life && mine.length > 0;
+    if(!(mine.length >= 2 && gain >= 6) && !(pressed && gain > 0)) continue;
+    if(!best || gain > best.gain) best = {c, w, gain};
+  }
+  if(!best) return false;
+  return botCastHeur(best.c, "Brettwischer");
+}
+function botWipeResolve(c, w){
+  const z = w.kind === "exile" ? "ex" : "gy";
+  const mine = myCreatures().filter(x => wipeKills(w, x)), own = BOT.bf.filter(x => isCreature(x) && wipeKills(w, x));
+  mine.forEach(x => moveCard(x.u, z)); own.forEach(x => botToZone(x, z));
+  if(typeof BOTS !== "undefined") botIds().filter(i => i !== BOT_ID && BOTS[i].active !== false).forEach(i => withBot(i, () => { BOT.bf.filter(x => isCreature(x) && wipeKills(w, x)).forEach(x => botToZone(x, z)); botChanged(); }));
+  botLog(`${c.n}: ${mine.length ? mine.map(x => x.n).join(", ") : "keine deiner Kreaturen"} ${z === "ex" ? "verbannt" : "stirbt"}${own.length ? `; eigene: ${own.map(x => x.n).join(", ")}` : ""}`);
+  botChanged(); commit();
+}
 function heurPrecombat(){
   // tödlicher Schaden direkt ins Gesicht?
   if(botLethalBurn()) return;
+  botWrath(); // KI verbessern (04.12.2026)
   const res = trickReserve(); let held = false;
   // Handangriff früh (aber nicht mit dem Mana für den Kampftrick)
   BOT.hand.filter(c => isDiscard(c) && !isPermanentType(c) && S.hand.length).forEach(c => { if(trickOk(c, res)) botCastHeur(c); else held = true; });
@@ -14704,7 +14748,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.04-1";
+const APP_VERSION = "2026.12.04-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
