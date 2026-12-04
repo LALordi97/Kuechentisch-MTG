@@ -1,4 +1,4 @@
-// KI verbessern (04.12.2026): Brettwischer – Wrath of God, Damnation, Pyroclasm, «All creatures get -N/-N» (wipeOf, botWrath); Rampen-Zauber (rampOf, botRamp); Artefakt-/Verzauberungs-Removal (aeRemOf, botAeRemoval)
+// KI verbessern (04.12.2026): Brettwischer – Wrath of God, Damnation, Pyroclasm, «All creatures get -N/-N» (wipeOf, botWrath); Rampen-Zauber (rampOf, botRamp); Artefakt-/Verzauberungs-Removal (aeRemOf, botAeRemoval); Wiederbelebung (reanOf, botReanimate)
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -92,6 +92,26 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // A6: unzerstörbares Artefakt wird nicht zerstört
   reset(); lands(3); myP('Panzer', 'Artifact', '{T}: Add {C}{C}.', {kw:['Indestructible']}); hand('Ancient Grudge', 'Instant', O['Ancient Grudge'], '{1}{U}', 2);
   m2(); check(ev('S.bf.some(c => c.n === "Panzer")') && ev('BOT.hand.some(c => c.n === "Ancient Grudge")'), 'Ancient Grudge: unzerstörbares Artefakt ist kein Ziel, Zauber bleibt auf der Hand');
+
+  // Wiederbelebung (Kartentext aus oracle_decks.json)
+  const gyC = (n, pw, tg, cmc, x = {}) => { w.__g = ev('newCard')({n, type:'Creature — Dragon', o:'Flying', pw, tg, cmc, img:null, kw:['Flying'], ...x}); ev('BOT.gy.push(window.__g); botChanged()'); return w.__g; };
+  // W1: Dread Return holt den Drachen
+  reset(); lands(3); gyC('Drache', 6, 6, 6); gyC('Wicht', 1, 1, 1); hand('Dread Return', 'Sorcery', O['Dread Return'], '{2}{U}', 3);
+  m2(); check(ev('BOT.bf.some(c => c.n === "Drache")') && !ev('BOT.gy.some(c => c.n === "Drache")') && ev('BOT.gy.some(c => c.n === "Dread Return")'), 'Dread Return: Drache zurück ins Spiel');
+  // W2: nur ein schwacher 1/1 im Friedhof → nichts
+  reset(); lands(3); gyC('Wicht', 1, 1, 1); hand('Dread Return', 'Sorcery', O['Dread Return'], '{2}{U}', 3);
+  m2(); check(ev('BOT.hand.some(c => c.n === "Dread Return")'), 'Dread Return: kein lohnendes Ziel → bleibt auf der Hand');
+  // W3: Reanimate – Leben weg; bei wenig Leben nicht
+  reset(); lands(1); gyC('Drache', 6, 6, 6); hand('Reanimate', 'Sorcery', O['Reanimate'], '{U}', 1);
+  m2(); check(ev('BOT.bf.some(c => c.n === "Drache")') && ev('BOT.life') === 14, `Reanimate: Drache, 6 Leben weg (${ev('BOT.life')})`);
+  reset(); lands(1); ev('BOT.life = 10'); gyC('Drache', 6, 6, 6); hand('Reanimate', 'Sorcery', O['Reanimate'], '{U}', 1);
+  m2(); check(ev('BOT.hand.some(c => c.n === "Reanimate")'), 'Reanimate bei 10 Leben und Manawert 6: nicht');
+  // W4: Persist – nichtlegendär, mit -1/-1-Marke
+  reset(); lands(2); gyC('Legende', 7, 7, 7, {type:'Legendary Creature — Dragon'}); gyC('Drache', 5, 5, 5); hand('Persist', 'Sorcery', O['Persist'], '{1}{U}', 2);
+  m2(); const pe = ev('BOT.bf').find(c => c.n === 'Drache'); check(!!pe && pe.c === -1 && ev('BOT.gy.some(c => c.n === "Legende")'), `Persist: nichtlegendärer Drache mit -1/-1-Marke (${pe && pe.c})`);
+  // W5: Erkennung
+  const re = n => !!ev(`reanOf(newCard({n:"x", type:"Sorcery", o:${JSON.stringify(O[n])}}))`);
+  check(re('Dread Return') && re('Persist') && re('Reanimate') && !re('Late to Dinner') && !re('Too Greedily, Too Deep'), 'reanOf: Dread Return, Persist, Reanimate ja; Late to Dinner, Too Greedily nein');
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

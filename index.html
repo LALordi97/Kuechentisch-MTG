@@ -2483,6 +2483,7 @@ function heurResolve(c, opts = {}){
   { const w = !perm && wipeOf(c); if(w){ botWipeResolve(c, w); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && rampOf(c); if(r){ botRampResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && aeRemOf(c); if(r){ botAeResolve(c, r); return; } } // KI verbessern (04.12.2026)
+  { const r = !perm && reanOf(c); if(r){ botReanResolve(c, r); return; } } // KI verbessern (04.12.2026)
   const rem = perm ? etbRemoval(c) : removalOf(c);
   if(!perm && isDiscard(c)) discardFromMe(c);
   if(opts.face && !perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); } // KI verbessern (02.12.2026): tödlicher Brand geht ins Gesicht
@@ -2907,6 +2908,38 @@ function botAeResolve(c, rem){
   if(rem.dmg){ const v = oppDmgToMe(rem.dmg, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); }
   commit();
 }
+/* KI verbessern (04.12.2026): Wiederbelebung (Reanimate, Dread Return, Persist) – solche Hexereien blieben auf der Hand.
+   Nur aus dem eigenen Friedhof, nur lohnende Kreaturen (Wert ≥ 4.5), Reanimate nur, wenn das Leben reicht. */
+function reanOf(c){
+  if(!c || isPermanentType(c)) return null;
+  const lines = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^Flashback\b/i.test(l)); if(lines.length !== 1) return null;
+  let m = lines[0].match(/^Return target (nonlegendary |legendary )?creature card from your graveyard to the battlefield( with a -1\/-1 counter on it)?\.$/);
+  if(m) return {leg:m[1] ? m[1].trim() : "", minus:!!m[2], loss:false};
+  if(/^Put target creature card from a graveyard onto the battlefield under your control\. You lose life equal to that card's mana value\.$/.test(lines[0])) return {leg:"", minus:false, loss:true};
+  return null;
+}
+function reanTarget(r){
+  const ok = x => isCreature(x) && (!r.leg || (r.leg === "legendary") === /\bLegendary\b/.test(x.type || "")) && (!r.loss || BOT.life - (x.cmc || 0) > 6) && !(r.minus && (Number(x.tg) || 0) <= 1);
+  return bestTarget(BOT.gy.filter(ok), null, threatScore);
+}
+function botReanimate(reserve = 0){
+  let done = false;
+  for(const c of BOT.hand.filter(x => reanOf(x))){
+    if(!BOT.hand.includes(c) || botCastLocked(c)) continue;
+    const t = reanTarget(reanOf(c)); if(!t || threatScore(t) < 4.5) continue;
+    if(manaUnits().length - (c.cmc || 0) < reserve && threatScore(t) < 7) continue;
+    if(botCastHeur(c, `holt ${t.n} zurück`)) done = true;
+  }
+  return done;
+}
+function botReanResolve(c, r){
+  const t = reanTarget(r); if(!t){ botLog(`${c.n}: kein Ziel im Friedhof`); return; }
+  BOT.gy.splice(BOT.gy.indexOf(t), 1); t.sick = true; t.tap = false; BOT.bf.push(t);
+  if(r.minus) t.c = (t.c || 0) - 1;
+  if(r.loss){ BOT.life -= t.cmc || 0; }
+  botEnterState(t); botLog(`${c.n}: ${t.n} kommt aus dem Friedhof ins Spiel${r.minus ? " (mit einer -1/-1-Marke)" : ""}${r.loss ? `, verliert ${t.cmc || 0} Leben` : ""}`);
+  botEtb(t); botChanged(); commit();
+}
 function heurMain2(){
   if(botLethalBurn()) return; // KI verbessern (02.12.2026): auch nach dem Kampf
   const myHand = S.hand.length;
@@ -2914,6 +2947,7 @@ function heurMain2(){
   const reserve = myHand && reserveCards.length ? Math.min(...reserveCards.map(c => c.cmc || 1)) : 0;
   botRamp(reserve); // KI verbessern (04.12.2026)
   botAeRemoval(reserve); // KI verbessern (04.12.2026)
+  botReanimate(reserve); // KI verbessern (04.12.2026)
   let guard = 0;
   while(guard++ < 25){
     const avail = manaUnits().length;
@@ -14835,7 +14869,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.04-5";
+const APP_VERSION = "2026.12.04-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
