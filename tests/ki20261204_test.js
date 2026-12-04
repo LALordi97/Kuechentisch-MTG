@@ -1,4 +1,4 @@
-// KI verbessern (04.12.2026): Brettwischer – Wrath of God, Damnation, Pyroclasm, «All creatures get -N/-N» (wipeOf, botWrath); Rampen-Zauber (rampOf, botRamp); Artefakt-/Verzauberungs-Removal (aeRemOf, botAeRemoval); Wiederbelebung (reanOf, botReanimate)
+// KI verbessern (04.12.2026): Brettwischer – Wrath of God, Damnation, Pyroclasm, «All creatures get -N/-N» (wipeOf, botWrath); Rampen-Zauber (rampOf, botRamp); Artefakt-/Verzauberungs-Removal (aeRemOf, botAeRemoval); Wiederbelebung (reanOf, botReanimate); Tutoren (tutorOf, botTutor)
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -112,6 +112,33 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // W5: Erkennung
   const re = n => !!ev(`reanOf(newCard({n:"x", type:"Sorcery", o:${JSON.stringify(O[n])}}))`);
   check(re('Dread Return') && re('Persist') && re('Reanimate') && !re('Late to Dinner') && !re('Too Greedily, Too Deep'), 'reanOf: Dread Return, Persist, Reanimate ja; Late to Dinner, Too Greedily nein');
+
+  // Tutoren (Kartentext aus oracle_decks.json)
+  const libC = (...cs) => { w.__lib = cs.map(([n, type, o, cmc, x]) => ev('newCard')({n, type, o, cmc, mc:`{${cmc}}`, img:null, ...(x || {})})); ev('BOT.library = window.__lib; botChanged()'); };
+  // T1: Demonic Tutor holt die bezahlbare Bombe auf die Hand
+  reset(); lands(4); libC(['Insel', 'Basic Land — Island', '', 0], ['Drache', 'Creature — Dragon', 'Flying', 5, {pw:5, tg:5, kw:['Flying']}], ['Bär', 'Creature — Bear', '', 2, {pw:2, tg:2}], ['Riesending', 'Creature — Eldrazi', '', 12, {pw:12, tg:12}]);
+  hand('Demonic Tutor', 'Sorcery', O['Demonic Tutor'], '{1}{U}', 2);
+  m2(); check(ev('BOT.hand.some(c => c.n === "Drache")') && ev('BOT.gy.some(c => c.n === "Demonic Tutor")'), `Demonic Tutor: Drache auf die Hand (Hand ${ev('BOT.hand.map(c => c.n).join()')})`);
+  // T2: Vampiric Tutor – oben auf die Bibliothek, 2 Leben; bei wenig Leben nicht
+  reset(); lands(3); libC(['Bär', 'Creature — Bear', '', 2, {pw:2, tg:2}], ['Drache', 'Creature — Dragon', 'Flying', 4, {pw:5, tg:5, kw:['Flying']}]);
+  hand('Vampiric Tutor', 'Instant', O['Vampiric Tutor'], '{U}', 1);
+  m2(); check(ev('BOT.library[0].n') === 'Drache' && ev('BOT.life') === 18, `Vampiric Tutor: Drache oben, 18 Leben (${ev('BOT.library[0].n')}, ${ev('BOT.life')})`);
+  reset(); lands(1); ev('BOT.life = 6'); libC(['Drache', 'Creature — Dragon', 'Flying', 4, {pw:5, tg:5}]); hand('Vampiric Tutor', 'Instant', O['Vampiric Tutor'], '{U}', 1);
+  m2(); check(ev('BOT.hand.some(c => c.n === "Vampiric Tutor")'), 'Vampiric Tutor bei 6 Leben: nicht');
+  // T3: Fabricate – nur Artefakte
+  reset(); lands(3); libC(['Drache', 'Creature — Dragon', 'Flying', 4, {pw:5, tg:5}], ['Stein', 'Artifact', '{T}: Add {C}{C}.', 2]);
+  hand('Fabricate', 'Sorcery', O['Fabricate'], '{2}{U}', 3);
+  m2(); check(ev('BOT.hand.some(c => c.n === "Stein")') || ev('BOT.bf.some(c => c.n === "Stein")'), 'Fabricate: holt das Artefakt, nicht den Drachen');
+  // T4: Removal zählt mehr, wenn ich eine Bedrohung habe
+  reset(); lands(4); mine('Riese', 6, 6); libC(['Bär', 'Creature — Bear', '', 3, {pw:3, tg:3}], ['Mord', 'Instant', 'Destroy target creature.', 2]);
+  hand('Demonic Tutor', 'Sorcery', O['Demonic Tutor'], '{1}{U}', 2);
+  m2(); check(ev('BOT.hand.some(c => c.n === "Mord")') || ev('BOT.gy.some(c => c.n === "Mord")'), 'Demonic Tutor: Removal gegen meinen Riesen');
+  // T4b: mit nur einem Land lieber den bezahlbaren Bären
+  reset(); lands(1); libC(['Bär', 'Creature — Bear', '', 2, {pw:2, tg:2}], ['Drache', 'Creature — Dragon', 'Flying', 4, {pw:5, tg:5, kw:['Flying']}]); hand('Vampiric Tutor', 'Instant', O['Vampiric Tutor'], '{U}', 1);
+  m2(); check(ev('BOT.library[0].n') === 'Bär', `Vampiric Tutor mit einem Land: Bär oben (${ev('BOT.library[0].n')})`);
+  // T5: Erkennung
+  const tu = n => !!ev(`tutorOf(newCard({n:"x", type:"Sorcery", o:${JSON.stringify(O[n])}}))`);
+  check(tu('Demonic Tutor') && tu('Vampiric Tutor') && tu('Imperial Seal') && tu('Worldly Tutor') && tu('Solve the Equation') && !tu('Diabolic Intent') && !tu('Gamble') && !tu('Entomb') && !tu('Mystical Teachings'), 'tutorOf: einfache Tutoren ja; Diabolic Intent, Gamble, Entomb, Mystical Teachings nein');
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
