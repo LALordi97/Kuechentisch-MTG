@@ -1,4 +1,4 @@
-// KI verbessern (04.12.2026): Brettwischer – Wrath of God, Damnation, Pyroclasm, «All creatures get -N/-N» (wipeOf, botWrath); Rampen-Zauber (rampOf, botRamp)
+// KI verbessern (04.12.2026): Brettwischer – Wrath of God, Damnation, Pyroclasm, «All creatures get -N/-N» (wipeOf, botWrath); Rampen-Zauber (rampOf, botRamp); Artefakt-/Verzauberungs-Removal (aeRemOf, botAeRemoval)
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -70,6 +70,28 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   m2(); check(ev('BOT.hand.some(c => c.n === "Rampant Growth")'), 'kein Standardland in der Bibliothek: keine Rampe');
   // R6: rampOf erkennt Zauber mit Zusatzkosten (Harrow) und Mehrsatz-Texte (Many Partings) nicht
   check(!ev(`rampOf(newCard({n:"H", type:"Instant", o:${JSON.stringify(O['Harrow'])}}))`) && !ev(`rampOf(newCard({n:"M", type:"Sorcery", o:${JSON.stringify(O['Many Partings'])}}))`), 'rampOf: Harrow und Many Partings nicht');
+
+  // Artefakt-/Verzauberungs-Removal (Kartentext aus oracle_decks.json)
+  const myP = (n, type, o, x = {}) => { w.__p = ev('newCard')({n, type, o, img:null, cmc:2, ...x}); ev('S.bf.push(window.__p); commit()'); return w.__p; };
+  // A1: Revoke Existence gegen meinen Manastein
+  reset(); lands(3); myP('Stein', 'Artifact', '{T}: Add {C}{C}.', {cmc:1}); hand('Revoke Existence', 'Sorcery', O['Revoke Existence'], '{1}{U}', 2);
+  m2(); check(!ev('S.bf.some(c => c.n === "Stein")') && ev('S.ex.some(c => c.n === "Stein")'), 'Revoke Existence: Manastein verbannt');
+  // A2: nur ein Schatz-Token → kein Zauber
+  reset(); lands(3); myP('Treasure', 'Token Artifact — Treasure', '{T}, Sacrifice this artifact: Add one mana of any color.', {tok:true, cmc:0}); hand('Revoke Existence', 'Sorcery', O['Revoke Existence'], '{1}{U}', 2);
+  m2(); check(ev('BOT.hand.some(c => c.n === "Revoke Existence")') && ev('S.bf.some(c => c.n === "Treasure")'), 'Schatz-Token allein: kein Artefakt-Removal');
+  // A3: Nature's Claim – meine Aura auf einer KI-Kreatur (Pacifism) zuerst; ich erhalte 4 Leben
+  reset(); lands(3); const kk = own('KI-Riese', 5, 5); myP('Fessel', 'Enchantment — Aura', "Enchant creature\nEnchanted creature can't attack or block.", {eq:kk.u}); myP('Hymne', 'Enchantment', 'Creatures you control get +1/+1.', {cmc:3});
+  hand("Nature's Claim", 'Instant', O["Nature's Claim"], '{U}', 1); const l0 = ev('S.life');
+  m2(); check(!ev('S.bf.some(c => c.n === "Fessel")') && ev('S.bf.some(c => c.n === "Hymne")') && ev('S.life') === l0 + 4, `Nature's Claim: Fessel von der KI-Kreatur weg, ich +4 Leben (${ev('S.bf.map(c => c.n).join()')})`);
+  // A4: Smash to Smithereens – 3 Schaden an mich
+  reset(); lands(3); myP('Schwert', 'Artifact — Equipment', 'Equipped creature gets +2/+2.', {cmc:3}); hand('Smash to Smithereens', 'Instant', O['Smash to Smithereens'], '{1}{U}', 2); const l1 = ev('S.life');
+  m2(); check(!ev('S.bf.some(c => c.n === "Schwert")') && ev('S.life') === l1 - 3, `Smash to Smithereens: Schwert zerstört, 3 Schaden (${l1 - ev('S.life')})`);
+  // A5: Erkennung
+  const ae = n => !!ev(`aeRemOf(newCard({n:"x", type:"Instant", o:${JSON.stringify(O[n])}}))`);
+  check(ae('Ancient Grudge') && ae('Vandalblast') && ae('Mogg Salvage') && !ae('Abrade') && !ae('Return to Dust') && !ae('Putrefy') && !ae('Tear Asunder'), 'aeRemOf: Ancient Grudge, Vandalblast, Mogg Salvage ja; Abrade, Return to Dust, Putrefy, Tear Asunder nein');
+  // A6: unzerstörbares Artefakt wird nicht zerstört
+  reset(); lands(3); myP('Panzer', 'Artifact', '{T}: Add {C}{C}.', {kw:['Indestructible']}); hand('Ancient Grudge', 'Instant', O['Ancient Grudge'], '{1}{U}', 2);
+  m2(); check(ev('S.bf.some(c => c.n === "Panzer")') && ev('BOT.hand.some(c => c.n === "Ancient Grudge")'), 'Ancient Grudge: unzerstörbares Artefakt ist kein Ziel, Zauber bleibt auf der Hand');
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
