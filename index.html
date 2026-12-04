@@ -2784,12 +2784,12 @@ function botOverrun(){
   const cands = BOT.bf.filter(c => isCreature(c) && !c.tap && (!c.sick || botHaste(c)) && power(c) > 0 && !kwHas(c, "defender") && !auraNoAttack(c));
   if(!cands.length || botAttackLocked()) return false;
   const blk = myCreatures().filter(c => !c.tap);
-  if(alphaLethal(cands, blk, S.life)) return false;
+  if(alphaLethal(cands, blk, S.life, S.poison || 0)) return false;
   for(const c of BOT.hand.filter(x => !isPermanentType(x) && OVERRUN_RE.test(noReminder(x.o || "")))){
     const plan = castPlan(c); if(!plan) continue;
     const m = noReminder(c.o).match(OVERRUN_RE), pu = {p:+m[1], t:+m[2], kw:(m[3] || "").split(/,\s*(?:and\s+)?|\s+and\s+/).map(x => x.trim()).filter(Boolean)};
     const wrap = (list, fn) => list.length ? withPump(list[0], pu, () => wrap(list.slice(1), fn)) : fn();
-    if(!wrap(cands, () => alphaLethal(cands, blk, S.life))) continue;
+    if(!wrap(cands, () => alphaLethal(cands, blk, S.life, S.poison || 0))) continue;
     if(!botCastLocked(c) && castFromHand(c, plan) !== false){
       BOT.gy.push(c); BOT.eot = BOT.eot || [];
       BOT.bf.filter(x => isCreature(x)).forEach(x => { x.pump = {p:((x.pump && x.pump.p) || 0) + pu.p, t:((x.pump && x.pump.t) || 0) + pu.t}; const kw = pu.kw.map(k => k[0].toUpperCase() + k.slice(1)); if(kw.length) x.tkw = [...(x.tkw || []), ...kw]; BOT.eot.push({u:x.u, p:pu.p, t:pu.t, kw}); });
@@ -2910,23 +2910,26 @@ function botPickTarget(fixed){
 }
 /* KI verbessern (28.11.2026): Alpha-Schlag tödlich? Jeder meiner Blocker hält nur einen Angreifer auf, den er auch blocken darf (Fliegen, Landwalk …);
    Trampelschaden über die Widerstandskraft des Blockers geht trotzdem durch. Bisher wurden einfach die stärksten Angreifer als geblockt gezählt. */
-function alphaLethal(cands, myBlk, life){
+function alphaLethal(cands, myBlk, life, poison = null){
   const atk = cands.slice().sort((a, b) => power(b) - power(a)); const free = myBlk.slice();
-  let dmg = atk.reduce((s, a) => s + Math.max(0, power(a)), 0);
+  const inf = a => kwHas(a, "infect"); // Infect (Nacht 04.12.2026): zählt als Gift, nicht als Leben
+  let dmg = atk.reduce((s, a) => s + (inf(a) ? 0 : Math.max(0, power(a))), 0), pois = atk.reduce((s, a) => s + (inf(a) ? Math.max(0, power(a)) : 0), 0);
   for(const a of atk){
     const i = free.map((b, k) => [b, k]).filter(([b]) => canBlock(b, a)).sort(([x], [y]) => tough(y) - tough(x))[0]; if(!i) continue;
     const b = i[0]; free.splice(i[1], 1);
-    dmg -= kwHas(a, "trample") ? Math.min(Math.max(0, power(a)), Math.max(0, tough(b))) : Math.max(0, power(a));
+    const stop = kwHas(a, "trample") ? Math.min(Math.max(0, power(a)), Math.max(0, tough(b))) : Math.max(0, power(a));
+    if(inf(a)) pois -= stop; else dmg -= stop;
   }
-  return dmg >= life;
+  return dmg >= life || (poison != null && pois > 0 && poison + pois >= 10);
 }
+function poisonOfPid(pid){ if(!pid || pid === me.id) return S.poison || 0; if(isBotId(pid)) return botOf(pid).poison || 0; return Number((others[pid] || {}).poison) || 0; } // Nacht 04.12.2026
 function botChooseAttackers(def){
   def = def || {blk:myCreatures(), life:S.life};
   const myBlk = def.blk.filter(c => !c.tap);
   const cands = BOT.bf.filter(c => isCreature(c) && !c.tap && (!c.sick || botHaste(c)) && power(c) > 0 && !kwHas(c, "defender") && !auraNoAttack(c) && !(c.vow && c.vowBy === me.id && (!def.id || def.id === me.id)));
   if(!cands.length) return [];
   // Alpha-Schlag tödlich, selbst wenn du optimal blockst?
-  if(alphaLethal(cands, myBlk, def.life)) return cands;
+  if(alphaLethal(cands, myBlk, def.life, poisonOfPid(def.id))) return cands;
   // 29.11.2026: klar im Vorteil (mindestens zwei Kreaturen mehr, nicht weniger Leben) → Abtausch annehmen
   const ahead = BOT.bf.filter(c => isCreature(c)).length >= myBlk.length + 2 && BOT.life >= def.life;
   let atk = cands.filter(a => {
@@ -2940,8 +2943,8 @@ function botChooseAttackers(def){
   // Rückschlag-Rechnung: genug Blocker zu Hause lassen
   const oppAtk = botDefenders().flatMap(d => d.blk).filter(c => power(c) > 0 && !kwHas(c, "defender")); // Rückschlag: von allen Gegnern
   const stayHome = () => BOT.bf.filter(c => isCreature(c) && (!atk.includes(c) || kwHas(c, "vigilance")));
-  const danger = () => alphaLethal(oppAtk, stayHome(), BOT.life); // 28.11.2026: mit Fliegen/Trampelschaden wie alphaLethal
-  const hopeless = alphaLethal(oppAtk, BOT.bf.filter(c => isCreature(c)), BOT.life); // zu Hause bleiben rettet ohnehin nicht – dann angreifen
+  const danger = () => alphaLethal(oppAtk, stayHome(), BOT.life, BOT.poison || 0); // 28.11.2026: mit Fliegen/Trampelschaden wie alphaLethal
+  const hopeless = alphaLethal(oppAtk, BOT.bf.filter(c => isCreature(c)), BOT.life, BOT.poison || 0); // zu Hause bleiben rettet ohnehin nicht – dann angreifen
   while(atk.length && !hopeless && danger()) atk.sort((a, b) => tough(b) - tough(a)).shift();
   cands.filter(mustAttack).forEach(c => { if(!atk.includes(c)) atk.push(c); }); // Toski: greift jeden Kampf an, wenn möglich (Nacht 02.12.2026)
   return atk;
@@ -3163,12 +3166,13 @@ async function botTurn(){
 /* --- Kampf (gegen KI und Mitspieler) --- */
 function computeCombat(attackers, blocks){
   const lines = []; let dmg = 0, gain = 0, cmdDmg = 0;
-  const deadA = [], deadB = [], hits = [];
+  const deadA = [], deadB = [], hits = [], infCtr = []; let infP = 0; const inf = x => kwHas(x, "infect"); // Infect (Nacht 04.12.2026): an Spieler Giftmarken, an Kreaturen -1/-1-Marken
   attackers.forEach(a => {
     if(a.mazeKey === turnKey()){ lines.push(`${a.n}: Kampfschaden verhindert (Maze of Ith)`); return; }
     const b = blocks.get(a.u);
     const ap = archDmg(power(a), S.bf.includes(a)) * (kwHas(a, "double strike") ? 2 : 1);
     if(kwHas(a, "lifelink")) gain += ap;
+    if(!b && inf(a)){ infP += ap; if(ap > 0) hits.push({a, amount:ap, infect:true}); lines.push(`${a.n} trifft für ${ap} (Infect: Giftmarken)`); return; }
     if(!b){ dmg += ap; if(a.cmdr) cmdDmg += ap; if(ap > 0) hits.push({a, amount:ap}); lines.push(`${a.n} trifft für ${ap}`); return; }
     const bp = archDmg(power(b), S.bf.includes(b));
     const aFirst = kwHas(a, "first strike") || kwHas(a, "double strike"), bFirst = kwHas(b, "first strike") || kwHas(b, "double strike");
@@ -3177,14 +3181,17 @@ function computeCombat(attackers, blocks){
     if(aFirst && !bFirst){ bDies = lethalTo(a, ap, b); if(!bDies) aDies = lethalTo(b, bp, a); }
     else if(bFirst && !aFirst){ aDies = lethalTo(b, bp, a); if(!aDies) bDies = lethalTo(a, ap, b); }
     else { bDies = lethalTo(a, ap, b); aDies = lethalTo(b, bp, a); }
-    if(kwHas(a, "trample") && ap > tough(b)){ dmg += ap - tough(b); if(a.cmdr) cmdDmg += ap - tough(b); hits.push({a, amount:ap - tough(b)}); }
+    if(kwHas(a, "trample") && ap > tough(b)){ if(inf(a)){ infP += ap - tough(b); hits.push({a, amount:ap - tough(b), infect:true}); } else { dmg += ap - tough(b); if(a.cmdr) cmdDmg += ap - tough(b); hits.push({a, amount:ap - tough(b)}); } }
+    { const aDeals = !(bFirst && !aFirst && aDies), bDeals = !(aFirst && !bFirst && bDies); // Infect: überlebende Kreaturen behalten -1/-1-Marken
+      if(!bDies && aDeals && inf(a) && ap > 0) infCtr.push({c:b, n:Math.min(ap, tough(b))}); if(!aDies && bDeals && inf(b) && bp > 0) infCtr.push({c:a, n:bp}); }
     lines.push(`${a.n} wird von ${b.n} geblockt${bDies ? ", " + b.n + " stirbt" : ""}${aDies ? ", " + a.n + " stirbt" : ""}`);
     if(aDies) deadA.push(a); if(bDies) deadB.push(b);
   });
-  const poison = hits.reduce((t, h) => t + (h.amount > 0 ? toxicN(h.a) : 0), 0); // Toxic (Nacht 03.12.2026)
+  const poison = hits.reduce((t, h) => t + (h.amount > 0 ? toxicN(h.a) : 0), 0) + infP; // Toxic (Nacht 03.12.2026), Infect (Nacht 04.12.2026)
   if(dmg > 0 && attackers.length && S.bf.includes(attackers[0])){ const k = bloodletterK(); if(k){ lines.push(`Bloodletter of Aclazotz: ${dmg} → ${dmg * 2 ** k} Lebensverlust`); dmg *= 2 ** k; } }
-  if(poison) lines.push(`${poison} Giftmarke${poison > 1 ? "n" : ""} (Toxic)`);
-  return {lines, dmg, gain, cmdDmg, deadA, deadB, hits, poison};
+  if(poison) lines.push(`${poison} Giftmarke${poison > 1 ? "n" : ""} (${infP ? (infP < poison ? "Infect, Toxic" : "Infect") : "Toxic"})`);
+  infCtr.forEach(x => lines.push(`${x.c.n} bekommt ${x.n} -1/-1-Marke${x.n > 1 ? "n" : ""} (Infect)`));
+  return {lines, dmg, gain, cmdDmg, deadA, deadB, hits, poison, infP, infCtr};
 }
 /* Kampfschaden-Auslöser: Ragavan, Psychic Frog … (eigene Angreifer) und «deals combat damage to you» */
 function combatHitEvents(hits, pid){
@@ -3195,20 +3202,22 @@ function resolveCombat(attackers, blocks, attackerIsBot){
   const r = computeCombat(attackers, blocks);
   if(attackerIsBot){
     if(archActive().some(x => NCSMN_RE.test(x.o || ""))){ r.dmg = (r.hits || []).reduce((t, h) => t + oppDmgToMe(h.amount, h.a && h.a.n, false), 0); r.cmdDmg = (r.hits || []).filter(h => h.a && h.a.cmdr).reduce((t, h) => t + oppDmgPrevent(h.amount), 0); }
-    if(fogMe() && r.dmg > 0){ act(`${r.dmg} Kampfschaden an dich verhindert`); r.dmg = 0; r.cmdDmg = 0; } // Ultimate Magic: Holy (Nacht 02.12.2026)
+    if(fogMe() && (r.dmg > 0 || r.infP > 0)){ act(`${r.dmg + (r.infP || 0)} Kampfschaden an dich verhindert`); r.dmg = 0; r.cmdDmg = 0; r.infP = 0; r.poison = 0; } // Ultimate Magic: Holy (Nacht 02.12.2026)
     else noteDmgToMe(r.dmg);
     S.life -= r.dmg; BOT.life += r.gain;
-    if(r.poison && r.dmg > 0) S.poison = (S.poison || 0) + meCtrPlus(r.poison, "Giftmarken"); // Toxic (Nacht 03.12.2026)
-    if(r.dmg > 0) abilEvent({kind:"combatDamageToYou", much:r.dmg, pid:BOT_ID});
+    if(r.poison && (r.dmg > 0 || r.infP > 0)) S.poison = (S.poison || 0) + meCtrPlus(r.poison, "Giftmarken"); // Toxic (Nacht 03.12.2026), Infect (Nacht 04.12.2026)
+    if(r.dmg + (r.infP || 0) > 0) abilEvent({kind:"combatDamageToYou", much:r.dmg + (r.infP || 0), pid:BOT_ID});
     if(r.cmdDmg){ S.cmd[BOT_ID] = (S.cmd[BOT_ID] || 0) + r.cmdDmg; }
     r.deadA.forEach(c => botToZone(c, "gy"));
     r.deadB.forEach(c => moveCard(c.u, "gy"));
+    (r.infCtr || []).forEach(x => { x.c.c = (x.c.c || 0) - x.n; }); // Infect (Nacht 04.12.2026)
   } else {
     BOT.life -= r.dmg; S.life += r.gain;
     if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } // Toxic (Nacht 03.12.2026)
     combatHitEvents(r.hits, BOT_ID);
     r.deadB.forEach(c => botToZone(c, "gy"));
     r.deadA.forEach(c => moveCard(c.u, "gy"));
+    (r.infCtr || []).forEach(x => { x.c.c = (x.c.c || 0) - x.n; }); // Infect (Nacht 04.12.2026)
   }
   botLog(`Kampf: ${r.lines.join("; ")}. ${attackerIsBot ? (me.name || "Du") : botName()} verliert ${r.dmg} Leben.`);
   if(S.life <= 0) botLog(`gewinnt das Spiel, ${me.name ? me.name + " ist" : "du bist"} auf ${S.life} Leben`);
@@ -3232,6 +3241,7 @@ function botVsBot(attackers, blocks, defId){
   BOT.life += r.gain;
   r.deadA.forEach(c => botToZone(c, "gy"));
   withBot(defId, () => { BOT.life -= r.dmg; if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } r.deadB.forEach(c => botToZone(c, "gy")); }); // Toxic (Nacht 03.12.2026)
+  (r.infCtr || []).forEach(x => { x.c.c = (x.c.c || 0) - x.n; }); // Infect (Nacht 04.12.2026)
   botLog(`Kampf gegen ${displayName(defId)}: ${r.lines.join("; ") || "keine Angreifer"}. ${botName(defId)} verliert ${r.dmg} Leben (Leben ${botOf(defId).life}).`);
   if(botOf(defId).life <= 0) withBot(defId, () => botLog(`verliert das Spiel (Leben ${BOT.life})`));
   if(!botAlive().filter(id => id !== BOT_ID).length && S.life <= 0) botLog("gewinnt das Spiel");
@@ -3482,8 +3492,9 @@ const atkDmg = a => Math.max(0, power(a)) * (kwHas(a, "double strike") ? 2 : 1);
 function botChooseBlocks(attackers){
   const blocks = new Map();
   const free = BOT.bf.filter(c => isCreature(c) && !c.tap);
-  let remaining = attackers.reduce((s, a) => s + atkDmg(a), 0);
-  let remPoison = attackers.reduce((s, a) => s + (atkDmg(a) > 0 ? toxicN(a) : 0), 0); // Toxic (Nacht 03.12.2026)
+  const infA = a => kwHas(a, "infect"); // Infect (Nacht 04.12.2026): Schaden zählt als Gift, nicht als Leben
+  let remaining = attackers.reduce((s, a) => s + (infA(a) ? 0 : atkDmg(a)), 0);
+  let remPoison = attackers.reduce((s, a) => s + (atkDmg(a) > 0 ? toxicN(a) + (infA(a) ? atkDmg(a) : 0) : 0), 0); // Toxic (Nacht 03.12.2026)
   [...attackers].sort((a, b) => atkDmg(b) - atkDmg(a)).forEach(a => {
     if(kwHas(a, "menace")) return; // KI verbessern (27.11.2026): Menace braucht zwei Blocker, die App kennt nur einen pro Angreifer – ein Einzelblock wäre regelwidrig
     const others = attackers.filter(x => x !== a && !blocks.has(x.u));
@@ -3496,8 +3507,8 @@ function botChooseBlocks(attackers){
       || opts.find(b => kills(b) && threatScore(b) <= threatScore(a));
     // Notblock nur, wenn sonst tödlich; gegen Trampelschaden hilft er nur um die Widerstandskraft des Blockers
     const saved = b => kwHas(a, "trample") ? Math.min(atkDmg(a), Math.max(0, tough(b))) : atkDmg(a);
-    if(!pick && (remaining >= BOT.life || ((BOT.poison || 0) + remPoison >= 10 && toxicN(a) > 0))) pick = [...opts].sort((x, y) => (saved(y) - saved(x)) || (threatScore(x) - threatScore(y)))[0];
-    if(pick){ blocks.set(a.u, pick); free.splice(free.indexOf(pick), 1); remaining -= saved(pick); if(!kwHas(a, "trample")) remPoison -= toxicN(a); }
+    if(!pick && ((remaining >= BOT.life && !infA(a)) || ((BOT.poison || 0) + remPoison >= 10 && (toxicN(a) > 0 || infA(a))))) pick = [...opts].sort((x, y) => (saved(y) - saved(x)) || (threatScore(x) - threatScore(y)))[0];
+    if(pick){ blocks.set(a.u, pick); free.splice(free.indexOf(pick), 1); if(infA(a)) remPoison -= saved(pick); else remaining -= saved(pick); if(!kwHas(a, "trample")) remPoison -= toxicN(a); }
   });
   return blocks;
 }
@@ -14748,7 +14759,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.04-2";
+const APP_VERSION = "2026.12.04-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
