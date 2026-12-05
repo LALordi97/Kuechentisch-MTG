@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -140,6 +140,30 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     ev('resolveCombat([window.__a, window.__b], new Map(), false)'); await wait(50); check(ev('BOT.life') === -1, `Master of Cruelties: KI auf 1, dann 2 vom Bären (${ev('BOT.life')})`);
     const o = opp('KI-Master', {pw:1, tg:4}); o.o = T['Master of Cruelties'].o; ev('OPP_ATK = null'); w.__o = o; ev('resolveCombat([window.__o], new Map(), true)'); await wait(50); check(S().life === 1, `Master of Cruelties der KI: mein Leben 1 (${S().life})`);
     ev('S.life = 20; BOT.life = 20'); const bl = opp('KI-Wand', {pw:0, tg:5}); ev('resolveCombat([window.__a], new Map([[window.__a.u, BOT.bf.find(c => c.n === "KI-Wand")]]), false)'); await wait(50); check(ev('BOT.life') === 20, 'Master of Cruelties: geblockt → Leben bleibt'); }
+
+  // Baloth Prime: Land geopfert → getapptes 4/4-Biest und Baloth enttappt
+  await reset(); { const bp = C('Baloth Prime', {pw:10, tg:10}); bp.tap = true; put(bp); await run(bp, /create a tapped 4\/4 green Beast/); await drain();
+    const tok = S().bf.find(c => /Beast/.test(c.type || '') && c !== bp); check(!!tok && tok.tap && !bp.tap, `Baloth Prime: Biest getappt, Baloth enttappt (${!!tok}, ${tok && tok.tap}, ${bp.tap})`); }
+  // Norn's Decree: Kampfschaden an mich → Giftmarke für den Gegner; Angriff auf vergifteten Spieler → Angreifer zieht
+  await reset(); { const nd = C("Norn's Decree"); put(nd); ev('BOT.poison = 0'); await run(nd, /that opponent gets a poison counter/, {pid:BID}); await drain(); check(ev('BOT.poison') === 1, `Norn's Decree: KI erhält eine Giftmarke (${ev('BOT.poison')})`);
+    const ab = abil(nd, /the attacking player draws a card/); w.__nd = nd; w.__ab = ab; check(ev('trigMatches(window.__ab, window.__nd, {kind:"attackedYou", pid:BOT_ID})') && ev('trigMatches(window.__ab, window.__nd, {kind:"attack", first:true})'), "Norn's Decree: «a player attacks» passt auf beide Seiten");
+    S().poison = 0; check(ev('interveningIf(window.__ab.text, window.__nd, {ev:{kind:"attackedYou", pid:BOT_ID}}).ok') === false, "Norn's Decree: ich nicht vergiftet → keine Karte");
+    S().poison = 1; check(ev('interveningIf(window.__ab.text, window.__nd, {ev:{kind:"attackedYou", pid:BOT_ID}}).ok') === true, "Norn's Decree: ich vergiftet → Bedingung erfüllt");
+    const h0 = ev('BOT.hand.length'); await ss(nd, 'the attacking player draws a card.', {ev:{kind:"attackedYou", pid:BID}}); check(ev('BOT.hand.length') === h0 + 1, `Norn's Decree: KI zieht (${ev('BOT.hand.length') - h0})`);
+    ev('S.atkTo = {}'); S().atkTo['x'] = BID; check(ev('interveningIf(window.__ab.text, window.__nd, {ev:{kind:"attack", first:true}}).ok') === true, "Norn's Decree: KI vergiftet und angegriffen → Bedingung erfüllt"); }
+  // Temple Altisaur: andere Dinosaurier erhalten höchstens 1 Schaden
+  await reset(); { const ta = C('Temple Altisaur', {pw:3, tg:4}); const di = N('Dino', 'Creature — Dinosaur', '', {pw:2, tg:2}); put(ta, di); const o = opp('KI-Riese', {pw:5, tg:5});
+    w.__o = o; w.__d = di; ev('resolveCombat([window.__o], new Map([[window.__o.u, window.__d]]), true)'); await wait(50); check(S().bf.includes(di), 'Temple Altisaur: Dino blockt 5/5 und überlebt');
+    ev('applyHitToCard(window.__d, {kind:"damage", amount:4, src:"Test"}, false)'); check(S().bf.includes(di), 'Temple Altisaur: 4 Schaden an Dino → überlebt');
+    w.__t = ta; ev('applyHitToCard(window.__t, {kind:"damage", amount:4, src:"Test"}, false)'); check(!S().bf.includes(ta), 'Temple Altisaur: schützt sich selbst nicht'); }
+  // Metropolis Reformer: Schaden → so viel Leben
+  await reset(); { const mr = C('Metropolis Reformer', {pw:1, tg:4}); put(mr); const l0 = S().life; w.__m = mr; ev('applyHitToCard(window.__m, {kind:"damage", amount:2, src:"Test"}, false)'); await wait(300); await click('Ja'); await wait(200); await drain();
+    check(S().life === l0 + 2, `Metropolis Reformer: 2 Schaden → +2 Leben (${S().life - l0})`); }
+
+  // Goldspan Dragon: Angriff und eigener Zauber als Ziel lösen aus; Schätze geben zwei Mana einer Farbe
+  await reset(); { const gd = C('Goldspan Dragon', {pw:4, tg:4}); const tr = N('Treasure', 'Token Artifact — Treasure', '{T}, Sacrifice this token: Add one mana of any color.', {tok:true}); put(gd, tr);
+    const ab = abil(gd, /create a Treasure token/); w.__g = gd; w.__ab = ab; check(ev('trigMatches(window.__ab, window.__g, {kind:"attack", c:window.__g})') && ev('trigMatches(window.__ab, window.__g, {kind:"spellTargetsMine", c:window.__g})') && !ev('trigMatches(window.__ab, window.__g, {kind:"attack", c:{u:"x"}})'), 'Goldspan Dragon: Auslöser bei Angriff und als Ziel eines eigenen Zaubers');
+    w.__t = tr; const opts = ev('JSON.stringify(manaChoices(window.__t))'); check(ev('manaChoices(window.__t).some(o => (o.add || []).length === 2 && o.add[0] === o.add[1])'), `Goldspan Dragon: Schatz hat eine Option mit zwei Mana (${opts.slice(0, 300)})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

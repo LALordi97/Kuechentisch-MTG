@@ -3305,6 +3305,7 @@ async function botTurn(){
         const blocks = await openBlockDialog(attackers);
         const trk = botAttackTrick(attackers.filter(a => BOT.bf.includes(a)), blocks, S.life);
         resolveCombat(attackers, blocks, true);
+        abilEvent({kind:"attackedYou", n:attackers.length, pid:BOT_ID, opp:true}); // Nacht 05.12.2026: auch KI-Angriffe (Mangara, Norn's Decree); erst nach dem Block-Fenster
         if(trk && trk.a.pump){ trk.a.pump = {p:trk.a.pump.p - trk.pu.p, t:trk.a.pump.t - trk.pu.t}; if(!trk.a.pump.p && !trk.a.pump.t) delete trk.a.pump; if(trk.pu.kw.length && Array.isArray(trk.a.tkw)){ const rm = trk.pu.kw.map(k => k[0].toUpperCase() + k.slice(1)); trk.a.tkw = trk.a.tkw.filter(k => { const i = rm.indexOf(k); if(i >= 0){ rm.splice(i, 1); return false; } return true; }); } } // bis Zugende: nach dem Kampf weg
       }
     }
@@ -3335,7 +3336,7 @@ function computeCombat(attackers, blocks){
     if(!b){ if(ap > 0) links.push({c:a, n:ap}); dmg += ap; if(a.cmdr) cmdDmg += ap; if(ap > 0) hits.push({a, amount:ap}); lines.push(fogged(a) ? `${a.n}: Kampfschaden verhindert` : `${a.n} trifft für ${ap}`); return; }
     const bp = fogged(b) ? 0 : archDmg(power(b), S.bf.includes(b)); // Nacht 05.12.2026
     const aFirst = kwHas(a, "first strike") || kwHas(a, "double strike"), bFirst = kwHas(b, "first strike") || kwHas(b, "double strike");
-    const lethalTo = (src, d, tgt) => d > 0 && !kwHas(tgt, "indestructible") && !(isCreature(tgt) && S.bf.includes(tgt) && myCreaturesShielded()) && (d >= tough(tgt) || kwHas(src, "deathtouch"));
+    const lethalTo = (src, d, tgt) => (d = templeCap(tgt, d)) > 0 && !kwHas(tgt, "indestructible") && !(isCreature(tgt) && S.bf.includes(tgt) && myCreaturesShielded()) && (d >= tough(tgt) || kwHas(src, "deathtouch"));
     let bDies = false, aDies = false;
     if(aFirst && !bFirst){ bDies = lethalTo(a, ap, b); if(!bDies) aDies = lethalTo(b, bp, a); }
     else if(bFirst && !aFirst){ aDies = lethalTo(b, bp, a); if(!aDies) bDies = lethalTo(a, ap, b); }
@@ -3343,7 +3344,7 @@ function computeCombat(attackers, blocks){
     if(kwHas(a, "trample") && ap > tough(b)){ dmg += ap - tough(b); if(a.cmdr) cmdDmg += ap - tough(b); hits.push({a, amount:ap - tough(b)}); }
     lines.push(`${a.n} wird von ${b.n} geblockt${bDies ? ", " + b.n + " stirbt" : ""}${aDies ? ", " + a.n + " stirbt" : ""}`);
     if(aDies) deadA.push(a); if(bDies) deadB.push(b);
-    if(ap > 0 && !(bFirst && !aFirst && aDies)){ links.push({c:a, n:ap}); dealt.push({c:b, n:ap}); } if(bp > 0 && !(aFirst && !bFirst && bDies)){ links.push({c:b, n:bp}); dealt.push({c:a, n:bp}); }
+    if(ap > 0 && !(bFirst && !aFirst && aDies)){ links.push({c:a, n:templeCap(b, ap)}); dealt.push({c:b, n:templeCap(b, ap)}); } if(bp > 0 && !(aFirst && !bFirst && bDies)){ links.push({c:b, n:templeCap(a, bp)}); dealt.push({c:a, n:templeCap(a, bp)}); }
   });
   const poison = hits.reduce((t, h) => t + (h.amount > 0 ? toxicN(h.a) : 0), 0); // Toxic (Nacht 03.12.2026)
   if(dmg > 0 && attackers.length && S.bf.includes(attackers[0])){ const k = bloodletterK(); if(k){ lines.push(`Bloodletter of Aclazotz: ${dmg} → ${dmg * 2 ** k} Lebensverlust`); dmg *= 2 ** k; } }
@@ -3366,6 +3367,9 @@ function applyLinks(r){
 function noteDealt(c, n){ if(!c || !(n > 0) || !isCreature(c)) return; setTimeout(() => { if(S.bf.includes(c)) abilEvent({kind:"dealtDmg", c, much:n}); else if(S.gy.includes(c)) abilEvent({kind:"dealtDmg", c, much:n}, [c]); }, 0); }
 const MASTER_RE = /^Whenever this creature attacks a player and isn't blocked, that player's life total becomes 1\. This creature assigns no combat damage this combat\.?$/m; // Master of Cruelties (computeCombat → to1)
 const ALONE_RE = /^This creature can only attack alone\.?$/m;
+const TEMPLE_RE = /^If a source would deal damage to another Dinosaur you control, prevent all but 1 of that damage\.?$/m; // Temple Altisaur
+function templeCap(c, n){ if(!(n > 1) || !c || !isCreature(c) || !typeMatch(c, "Dinosaur") || noPrevent()) return n; const side = sidesBf().find(([, bf]) => (bf || []).includes(c)); return side && side[1].some(x => x && x !== c && !x.fd && TEMPLE_RE.test(noReminder(x.o || ""))) ? 1 : n; }
+const GOLDSPAN_RE = /^Treasures you control have "(\{T\}, Sacrifice this artifact: Add two mana of any one colou?r\.?)"\.?$/m; // Goldspan Dragon (manaChoicesD)
 const RADROACH_RE = /^Whenever an opponent mills a nonland card, if this creature is in your graveyard, you may return it to your hand\.?$/m; // Infesting Radroach (in requestOpp)
 function radroachReturn(cards){ if(!(cards || []).some(c => c && !/\bLand\b/.test(c.type || ""))) return; S.gy.filter(x => RADROACH_RE.test(noReminder(x.o || ""))).forEach(x => queuedNow(async () => { if(!S.gy.includes(x)) return; if(await confirmMay(x, "auf die Hand zurücknehmen")){ moveCard(x.u, "hand"); act(`${x.n}: kommt aus dem Friedhof auf die Hand`); commit(); } })); }
 /* Kampfschaden-Auslöser: Ragavan, Psychic Frog … (eigene Angreifer) und «deals combat damage to you» */
@@ -3907,7 +3911,7 @@ function hitText(m, what){
   return `${by}${src}: ${what}`;
 }
 function applyHitToCard(c, m, isBot){
-  const amt = Math.max(0, Math.min(99, parseInt(m.amount, 10) || 0));
+  const amt = m.kind === "damage" ? templeCap(c, Math.max(0, Math.min(99, parseInt(m.amount, 10) || 0))) : Math.max(0, Math.min(99, parseInt(m.amount, 10) || 0)); // templeCap: Temple Altisaur (Nacht 05.12.2026)
   const name = c.fd ? "eine verdeckte Karte" : c.n;
   const move = z => isBot ? botToZone(c, z) : moveCard(c.u, z);
   if(m.kind === "damage" && /Planeswalker/.test(c.type || "") && !/Creature/.test(c.type || "")){
@@ -5516,6 +5520,7 @@ function manaChoicesD(c){
       const w = String(x.o || "").match(/As long as you control (\w+) or more lands, lands you control have "(\{T\}: Add [^"]+)"/i); if(w && isLand(c) && S.bf.filter(y => !y.fd && isLand(y)).length >= (nWord(w[1]) || +w[1] || 99)) grants.push(w[2]);
       if(isLand(c) && /^Lands you control are every basic land type in addition to their other types/im.test(x.o || "")) grants.push("{T}: Add one mana of any color.");
       { const e = String(x.o || "").match(/^Enchanted land has "(\{T\}: Add [^"]+)"/m); if(e && x.eq === c.u && isLand(c)) grants.push(e[1]); }
+      { const g = String(x.o || "").match(GOLDSPAN_RE); if(g && typeMatch(c, "Treasure")) grants.push(g[1]); } // Goldspan Dragon (Nacht 05.12.2026)
     });
   }
   if(c && isCreature(c) && !c.tok && typeof S !== "undefined" && S.bf && S.bf.includes(c) && S.bf.some(x => !x.fd && /^Nontoken creatures you control are Forest lands in addition to their other types/im.test(x.o || ""))) grants.push("{T}: Add {G}.");
@@ -6159,6 +6164,9 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^prevent all combat damage that would be dealt this turn(?: by non-([A-Z][a-z]+) creatures)?$/i))) return [{t:"fogAll", notTy:m[1] || ""}]; // Nacht 05.12.2026: Fog, Moment's Peace, Spore Frog, Galadhrim Ambush
   if(/^prevent all damage that sources of the colou?r of your choice would deal this turn$/i.test(p)) return [{t:"fogAll", col:true}]; // Nacht 05.12.2026: Prismatic Strands
   if(/^it deals damage to each player equal to the number of nonbasic lands that player controls$/i.test(p)) return [{t:"pricePro", mult:1}]; // Nacht 05.12.2026: Sunspine Lynx
+  if((m = p.match(new RegExp(`^(create (?:a|an|one|two|three) .+? tokens?) and untap (?:this creature|${SELF})$`, "i")))){ const a = matchStep(m[1], src, full); if(a && a.length && !a.some(x => x.t === "manual")) return [...a, {t:"untapSelf"}]; } // Baloth Prime (Nacht 05.12.2026)
+  if(/^that opponent gets a poison counter$/i.test(p)) return [{t:"poisonThem", n:1}]; // Norn's Decree (Spieler aus dem Ereignis)
+  if(/^the attacking player draws a card$/i.test(p)) return [{t:"atkPlayerDraws"}]; // Norn's Decree
   if(/^they get that many rad counters$/i.test(p)) return [{t:"radThem"}]; // Infesting Radroach (Spieler aus dem Kampfschaden-Ereignis)
   if(/^you and that player each gain that much life$/i.test(p)) return [{t:"bothGain"}]; // Angel of Destiny
   if(/^tap up to two target nonland permanents$/i.test(p) && /They don't untap during their controller's next untap step/i.test((src && src.o) || full || "")) return [{t:"tapFreeze2"}]; // Tamiyo, Field Researcher −2
@@ -9337,6 +9345,8 @@ async function runSteps(steps, src, ctx = {}){
         const l = S.ex.filter(c => c.exWith === src.u); l.forEach(c => { delete c.exWith; moveCard(c.u, "gy"); }); ctx.much = l.length;
         act(`${src.n}: ${l.length} verbannte Karte(n) in den Friedhof${l.length ? ": " + l.map(c => c.n).join(", ") : ""}`); commit(); break;
       }
+      case "poisonThem": { const pid = ctx.pid || (ctx.ev && ctx.ev.pid); if(!pid || pid === me.id){ manual.push(st.src || "Giftmarke an diesen Gegner"); break; } hitOpponent(pid, {kind:"poison", amount:st.n || 1, src:src.n}); act(`${src.n}: ${oppByPid(pid)} erhält ${st.n || 1} Giftmarke`); commit(); break; } // Nacht 05.12.2026
+      case "atkPlayerDraws": { const e = ctx.ev || {}; if(e.kind === "attackedYou" && e.pid){ if(isBotId(e.pid)) withBot(e.pid, () => { botDraw(1); botLog(`zieht eine Karte (${src.n})`); botChanged(); }); else await requestOpp(e.pid, {kind:"draw", n:1, src:src.n}); act(`${src.n}: ${oppByPid(e.pid)} zieht eine Karte`); } else { draw(1); act(`${src.n}: du ziehst eine Karte`); } commit(); break; } // Nacht 05.12.2026
       case "radThem": { const pid = ctx.pid || (ctx.ev && ctx.ev.pid), n = +(ctx.much != null ? ctx.much : ctx.ev && ctx.ev.much) || 0; if(!n || !pid){ manual.push(st.src || "Strahlungsmarken an diesen Spieler"); break; } // Nacht 05.12.2026
         if(pid === me.id){ marksOf().RAD += n; act(`${src.n}: du erhältst ${n} Strahlungsmarke(n)`); } else { hitOpponent(pid, {kind:"rad", amount:n, src:src.n}); act(`${src.n}: ${oppByPid(pid)} erhält ${n} Strahlungsmarke(n)`); } commit(); break; }
       case "bothGain": { const pid = ctx.pid || (ctx.ev && ctx.ev.pid), n = +(ctx.much != null ? ctx.much : ctx.ev && ctx.ev.much) || 0; if(!n) break; // Nacht 05.12.2026
@@ -12923,6 +12933,8 @@ function trigMatches(ab, src, ev){
   const cond = ab.cond; let m0;
   if(ev.kind === "crime") return /^an opponent commits a crime$/i.test(cond);
   if(/^this creature attacks a player and isn't blocked$/i.test(cond) && MASTER_RE.test(noReminder(src.o || ""))) return false; // Master of Cruelties: läuft in computeCombat
+  if(new RegExp(`^(?:this creature|${SELF}) attacks or becomes the target of a spell$`, "i").test(cond)) return (ev.kind === "attack" || ev.kind === "spellTargetsMine") && ev.c === src; // Goldspan Dragon (Nacht 05.12.2026; nur eigene Zauber als Ziel-Quelle)
+  if(/^a player attacks$/i.test(cond)) return (ev.kind === "attack" && !!ev.first) || ev.kind === "attackedYou"; // Norn's Decree (Nacht 05.12.2026)
   if(ev.kind === "dealtDmg"){ const dm = cond.match(new RegExp(`^(?:this creature|${SELF}) is dealt damage$|^an? ([A-Z][a-z]+) you control is dealt damage$`, "i")); return !!dm && !!ev.c && (dm[1] ? (S.bf.includes(ev.c) || S.gy.includes(ev.c)) && typeMatch(ev.c, dm[1]) : ev.c === src); } // Enrage (Nacht 05.12.2026)
   if(ev.kind === "ringTempts") return /^the Ring tempts you$/i.test(cond); // Nazgûl (Nacht 27.11.2026)
   if(/^the chosen player is attacked or becomes the target of a spell or ability$/i.test(cond)) return (ev.kind === "playerAttacked" || ev.kind === "playerTargeted") && !!ev.pid && ev.pid === src.chosenPid;
@@ -13024,6 +13036,7 @@ function interveningIf(text, src, opts){
   let k;
   if((k = c.match(/^you have exactly (\w+) cards in your hand$/))) ok = S.hand.length === (nWord(k[1]) || NUMW2[k[1]] || +k[1]); // Triskaidekaphile (Nacht 02.12.2026)
   else if(/^an opponent lost life this turn$/.test(c)) ok = liveOpps().some(o => lifeLostThisTurn(o.id) > 0); // Vampire Socialite (Nacht 02.12.2026)
+  else if(/^one or more players being attacked are poisoned$/.test(c)){ const e = opts && opts.ev; ok = !!e && (e.kind === "attackedYou" ? (S.poison || 0) > 0 : Object.values(S.atkTo || {}).some(pid => pid && pid !== me.id && oppPoison(pid) > 0)); } // Norn's Decree (Nacht 05.12.2026)
   else if((k = c.match(/^you have at least (\d+) life more than your starting life total$/))) ok = S.life >= (S.startLife || ((S.cz || []).length || String(S.cmdText || "").trim() || S.bf.some(x => x.cmdr) ? 40 : 20)) + +k[1]; // Angel of Destiny (Nacht 05.12.2026)
   else if(/^you have the city's blessing$/.test(c)) ok = !!S.blessing; // Twilight Prophet (Nacht 02.12.2026)
   else if(/^there are cards exiled with (?:this enchantment|this artifact|this creature)$/.test(c)) ok = !!src && S.ex.some(x => x.exWith === src.u); // Valakut Exploration (Nacht 02.12.2026)
@@ -13866,7 +13879,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, // Nacht 05.12.2026
+  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, TEMPLE_RE, GOLDSPAN_RE, // Nacht 05.12.2026
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
   /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
   /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
@@ -13992,7 +14005,7 @@ function cardCheck(t){
       out.static.push(line); return;
     }
     if(["cycling", "evoke", "flashback", "equip", "transmute"].includes(ab.kind)){ out.auto.push("Kartenmenü: " + line); return; }
-    if(ab.kind === "trig" && !/^you cycle or discard (?:another|a) card$|^(?:this creature|[^,]+?) blocks$|^a creature you control blocks$|^a player or permanent becomes the target of an ability you control$|^this creature becomes the target of a spell an opponent controls$|^the chosen player is attacked or becomes the target of a spell or ability$/i.test(ab.cond) && /deals (combat )?damage|blocks|becomes (blocked|the target|untapped)|turned face up|isn't blocked|you cycle|you activate|you scry|you surveil|explores|transforms|you expend|loses life|you search|attacks and|is dealt damage/i.test(ab.cond) && !/deals combat damage to (a player|you|an opponent)|^an opponent loses life$|^a player loses life$|^a creature you control(?: or a creature spell you control)? becomes the target of a spell or ability an opponent controls$|^a creature you control becomes the target of a spell$|^you cycle (?:this|a|another) card$|^this creature deals damage to (?:a player|an opponent)$|^enchanted creature deals (?:combat )?damage to (?:an opponent|a player)$|^(?:this creature|[^,]+?|an? [A-Z][a-z]+ you control) is dealt damage$/i.test(ab.cond)){
+    if(ab.kind === "trig" && !/^you cycle or discard (?:another|a) card$|^(?:this creature|[^,]+?) blocks$|^a creature you control blocks$|^a player or permanent becomes the target of an ability you control$|^this creature becomes the target of a spell an opponent controls$|^the chosen player is attacked or becomes the target of a spell or ability$/i.test(ab.cond) && /deals (combat )?damage|blocks|becomes (blocked|the target|untapped)|turned face up|isn't blocked|you cycle|you activate|you scry|you surveil|explores|transforms|you expend|loses life|you search|attacks and|is dealt damage/i.test(ab.cond) && !/deals combat damage to (a player|you|an opponent)|^an opponent loses life$|^a player loses life$|^a creature you control(?: or a creature spell you control)? becomes the target of a spell or ability an opponent controls$|^a creature you control becomes the target of a spell$|^you cycle (?:this|a|another) card$|^this creature deals damage to (?:a player|an opponent)$|^enchanted creature deals (?:combat )?damage to (?:an opponent|a player)$|^(?:this creature|[^,]+?|an? [A-Z][a-z]+ you control) is dealt damage$|^this creature attacks or becomes the target of a spell$/i.test(ab.cond)){
       out.hand.push(line);
     }
     let mainText = ab.text;
@@ -15013,7 +15026,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-3";
+const APP_VERSION = "2026.12.05-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
