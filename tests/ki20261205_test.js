@@ -1,4 +1,4 @@
-// KI verbessern (05.12.2026): Fahrzeuge bemannen (botCrew, crewN, crewedNow, zum Blocken botCrewBlock); Nebel gegen tödliche Angriffe (fogOf, botFog, Mana dafür aufheben in heldInteraction)
+// KI verbessern (05.12.2026): Undying/Persist und Cascade der KI (botToZone, botCascade); Fahrzeuge bemannen (botCrew, crewN, crewedNow, zum Blocken botCrewBlock); Nebel gegen tödliche Angriffe (fogOf, botFog, Mana dafür aufheben in heldInteraction)
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -63,6 +63,16 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     check(atk === 'Bär', `nur allein: Bär greift an, Meister bleibt (${atk})`); }
   reset(); { const m = own('Meister', 1, 4); m.o = 'First strike, deathtouch\nThis creature can only attack alone.'; const atk = ev('withBot("bot", () => botChooseAttackers().map(c => c.n).join())');
     check(atk === 'Meister', `allein: Meister greift an (${atk})`); }
+
+  // 15: Undying und Persist der KI
+  reset(); { const yw = own('Wolf', 1, 1); yw.o = 'Undying'; ev('withBot("bot", () => botToZone(BOT.bf.find(c => c.n === "Wolf"), "gy"))'); check(ev('BOT.bf.some(c => c.n === "Wolf" && c.c === 1)'), 'KI Undying: Wolf kommt mit +1/+1 zurück');
+    ev('withBot("bot", () => botToZone(BOT.bf.find(c => c.n === "Wolf"), "gy"))'); check(ev('BOT.gy.some(c => c.n === "Wolf")'), 'KI Undying: zweites Mal bleibt tot');
+    const pk = own('Kelpie', 3, 3); pk.o = 'Persist'; ev('withBot("bot", () => botToZone(BOT.bf.find(c => c.n === "Kelpie"), "gy"))'); check(ev('BOT.bf.some(c => c.n === "Kelpie" && c.c === -1)') && ev('power(BOT.bf.find(c => c.n === "Kelpie"))') === 2, 'KI Persist: Kelpie kommt mit -1/-1 zurück'); }
+  // 16: Cascade der KI
+  reset(); { ev('BOT.library = [newCard({n:"Insel", type:"Basic Land — Island", o:""}), newCard({n:"Bär", type:"Creature — Bear", o:"", pw:2, tg:2, cmc:2, mc:"{1}{G}"}), newCard({n:"Rest", type:"Instant", o:"", cmc:1})]');
+    for(let i = 0; i < 3; i++){ w.__l = ev('newCard')({n:'Wald' + i, type:'Basic Land — Forest', o:'({T}: Add {G}.)', img:null}); ev('BOT.bf.push(window.__l)'); }
+    w.__h = ev('newCard')({n:'Kaskade', type:'Sorcery', o:'Cascade\nKaskade deals 1 damage to each opponent.', mc:'{2}{G}', cmc:3, img:null}); ev('BOT.hand.push(window.__h); botChanged()');
+    ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Kaskade")))'); check(ev('BOT.bf.some(c => c.n === "Bär")') && ev('BOT.library.some(c => c.n === "Insel")'), `KI Cascade: Bär gratis, Insel unten (${ev('BOT.bf.map(c => c.n).join()')})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
