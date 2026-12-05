@@ -1,4 +1,4 @@
-// KI verbessern (05.12.2026): Fahrzeuge bemannen (botCrew, crewN, crewedNow)
+// KI verbessern (05.12.2026): Fahrzeuge bemannen (botCrew, crewN, crewedNow); Nebel gegen tödliche Angriffe (fogOf, botFog)
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -27,6 +27,19 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   reset(); { const v = veh('Kopter', 3, 3, 1), k = own('Neu', 1, 1); v.sick = true; k.sick = true; crew(); check(!isC(v) && !k.tap, 'neues Fahrzeug: nicht bemannt'); }
   // 6: bemanntes Fahrzeug gilt beim Angriff als Kreatur
   reset(); { const v = veh('Kopter', 3, 3, 1), k = own('Neu', 1, 1); k.sick = true; crew(); const atk = ev('withBot("bot", () => botChooseAttackers().map(c => c.n))'); check(atk.includes('Kopter'), `bemannter Kopter greift an (${atk})`); }
+
+  // 7: Nebel – tödlicher Angriff → KI wirkt Fog, kein Schaden
+  const lands = k => { for(let i = 0; i < k; i++){ w.__l = ev('newCard')({n:'Wald' + i, type:'Basic Land — Forest', o:'({T}: Add {G}.)', img:null}); ev('BOT.bf.push(window.__l)'); } };
+  const mine = (n, pw, tg) => { w.__b = ev('newCard')({n, type:'Creature — Beast', o:'', pw, tg, cmc:3, img:null}); ev('S.bf.push(window.__b); commit()'); return w.__b; };
+  const fogCard = () => { w.__h = ev('newCard')({n:'Nebel', type:'Instant', o:'Prevent all combat damage that would be dealt this turn.', mc:'{G}', cmc:1, img:null}); ev('BOT.hand.push(window.__h); botChanged()'); };
+  reset(); ev('S.fogs = []; BOT.life = 6'); lands(1); fogCard(); { const a = mine('Riese', 7, 7); w.__a = a;
+    const bl = await ev('withBot("bot", () => botDefend([window.__a], false))'); ev('resolveCombat([window.__a], window.__bl0 = new Map(), false)');
+    check(ev('BOT.life') === 6 && ev('BOT.gy.some(c => c.n === "Nebel")'), `Nebel gegen tödlichen Angriff (Leben ${ev('BOT.life')})`); }
+  // 8: kleiner Angriff → Nebel bleibt auf der Hand
+  reset(); ev('S.fogs = []; BOT.life = 20'); lands(1); fogCard(); { const a = mine('Bär', 2, 2); w.__a = a; await ev('withBot("bot", () => botDefend([window.__a], false))');
+    check(ev('BOT.hand.some(c => c.n === "Nebel")'), 'kleiner Angriff: Nebel bleibt auf der Hand'); }
+  // 9: Galadhrim-Variante (nur Nicht-Elfen) zählt nicht als Nebel
+  check(!ev('fogOf(newCard({n:"G", type:"Instant", o:"Prevent all combat damage that would be dealt this turn by non-Elf creatures."}))'), 'nur Nicht-Elfen: kein Nebel für die KI');
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

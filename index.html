@@ -3104,6 +3104,17 @@ function botBlockTax(blocks, attackers){
   while(order.length){ const p = planPayment("", per * order.length); if(p && !p.srcs.some(c => order.some(([, b]) => b === c))){ payPlan(p); botLog(`zahlt {${per * order.length}} für ${order.length} Blocker (${tl.map(a => a.n).join(", ")})`); return new Map(order); } order.pop(); }
   botLog(`kann ${tl.map(a => a.n).join(", ")} nicht bezahlen und blockt nicht`); return new Map();
 }
+/* KI verbessern (05.12.2026): Nebel (Fog, Moment's Peace, Holy Day …) gegen einen tödlichen oder sehr teuren Angriff am eigenen Tisch */
+function fogOf(c){ if(!c || !isInstant(c)) return false; try{ return parseSteps(noReminder(c.o || ""), c).some(st => st.t === "fogAll" && !st.notTy && !st.col); }catch(e){ return false; } }
+function botFog(attackers, blocks){
+  if(fogAllCombat() || !(attackers || []).length) return false;
+  const f = BOT.hand.find(c => fogOf(c) && !botCastLocked(c) && castPlan(c)); if(!f) return false;
+  let dmg = 0;
+  attackers.forEach(a => { const b = blocks.get(a.u); const ap = Math.max(0, power(a)) * (kwHas(a, "double strike") ? 2 : 1); if(!b) dmg += ap; else if(kwHas(a, "trample")) dmg += Math.max(0, ap - tough(b)); });
+  if(!(dmg >= BOT.life || (dmg >= 6 && dmg * 2 >= BOT.life))) return false;
+  castFromHand(f, castPlan(f)); BOT.gy.push(f); S.fogs = fogsNow().concat([{key:turnKey(), notTy:"", col:""}]);
+  botLog(`wirkt ${f.n}: aller Kampfschaden wird diesen Zug verhindert`); botChanged(); commit(); return true;
+}
 function botPickTarget(fixed){
   const opts = botDefenders().map(d => { const atk = fixed ? fixed.slice() : botChooseAttackers(d); const dmg = atk.reduce((s, a) => s + power(a), 0);
     return {d, atk, score: !atk.length ? -1 : (dmg >= d.life ? 100 : 0) + dmg / Math.max(1, d.life) + Math.random() * .15}; });
@@ -3675,6 +3686,7 @@ async function botDefend(attackers, remote, attackerId){
     }
     const blocks = botBlockTax(botChooseBlocks(attackers.filter(live)), attackers.filter(live)); // botBlockTax: Nacht 05.12.2026
     if(!remote) botCombatTrick(attackers.filter(live), blocks); // Fern-Kampf überträgt Pumps nicht (combatInfo)
+    if(!remote) botFog(attackers.filter(live), blocks); // KI verbessern (05.12.2026)
     return blocks;
   } finally { botBusy = false; botChanged(); }
 }
@@ -15069,7 +15081,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-5";
+const APP_VERSION = "2026.12.05-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
