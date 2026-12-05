@@ -2764,6 +2764,7 @@ function botLordBoost(c){
     if((m = o.match(/^(Other )?(?!Creature)([A-Z][a-z]+?)(?:ves|es|s) you control get \+(\d+)\/\+(\d+)\.?$/m)) && (!m[1] || x !== c)){ const ty = m[2] === "Dwar" ? "Dwarf" : m[2] === "El" ? "Elf" : m[2]; if(typeMatch(c, ty) || typeMatch(c, m[2] + "f") || typeMatch(c, m[2] + "e")) add(m[3], m[4]); }
     if((m = o.match(OTHER_TYPE_LORD_KW_RE)) && x !== c && typeMatch(c, m[1])) add(m[2], m[3]);
     if((m = o.match(NONTOKEN_LORD_RE)) && x !== c && !c.tok) add(m[1], m[2]); // Thraben Watcher (Nacht 02.12.2026)
+    if((m = o.match(NONCOLOR_LORD_RE)) && (!m[1] || x !== c) && !colorsOfMc(c.mc).includes(COLW[m[2].toLowerCase()])) add(m[3], m[4]); // Angel of Jubilation (Nacht 05.12.2026)
   }
   { const nb = night03Boost(c, BOTS[id].bf); r.p += nb.p; r.t += nb.t; } // Nacht 03.12.2026
   return r;
@@ -3349,11 +3350,17 @@ function computeCombat(attackers, blocks){
   return {lines, dmg, gain, cmdDmg, deadA, deadB, hits, poison, links};
 }
 /* Nacht 05.12.2026: «Whenever enchanted creature deals damage, you gain that much life.» (Spirit Link, Armadillo Cloak) – der Beherrscher der Aura erhält das Leben */
+const NONCOLOR_LORD_RE = /^(Other )?non(white|blue|black|red|green) creatures you control get \+(\d+)\/\+(\d+)\.?$/m; // Angel of Jubilation
+const JUBI_RE = /^Players can't pay life or sacrifice creatures to cast spells or activate abilities\.?$/m; // Angel of Jubilation (in payAbilityCost)
 const LINK_RE = /^Whenever enchanted creature deals damage, you gain that much life\.?$/m;
 function applyLinks(r){
   (r && r.links || []).forEach(({c, n}) => { for(const [id, bf] of sidesBf()) for(const x of bf || []){ if(!x || x.fd || x.eq !== c.u || !LINK_RE.test(noReminder(x.o || ""))) continue;
     if(id === me.id){ S.life += n; act(`${x.n}: +${n} Leben (${c.n})`); } else if(isBotId(id)){ botOf(id).life += n; withBot(id, () => botLog(`${x.n}: +${n} Leben (${c.n})`)); } } });
+  const tu = S.tamiyoU && Array.isArray(S.tamiyoU.us) ? S.tamiyoU.us : []; // Tamiyo, Field Researcher +1 (Nacht 05.12.2026): je Kreatur und Kampfschaden eine Karte
+  if(tu.length) (r && r.links || []).forEach(({c}) => { if(tu.includes(c.u)){ draw(1); act(`${S.tamiyoU.src || "Tamiyo"}: ${c.n} macht Kampfschaden – du ziehst eine Karte`); } });
 }
+const RADROACH_RE = /^Whenever an opponent mills a nonland card, if this creature is in your graveyard, you may return it to your hand\.?$/m; // Infesting Radroach (in requestOpp)
+function radroachReturn(cards){ if(!(cards || []).some(c => c && !/\bLand\b/.test(c.type || ""))) return; S.gy.filter(x => RADROACH_RE.test(noReminder(x.o || ""))).forEach(x => queuedNow(async () => { if(!S.gy.includes(x)) return; if(await confirmMay(x, "auf die Hand zurücknehmen")){ moveCard(x.u, "hand"); act(`${x.n}: kommt aus dem Friedhof auf die Hand`); commit(); } })); }
 /* Kampfschaden-Auslöser: Ragavan, Psychic Frog … (eigene Angreifer) und «deals combat damage to you» */
 function combatHitEvents(hits, pid){
   (hits || []).forEach((x, i) => { if(x.a && S.bf.includes(x.a) || x.a && S.gy.includes(x.a)) abilEvent({kind:"combatDamage", c:x.a, pid, much:x.amount, first:i === 0}, [x.a]); });
@@ -4115,6 +4122,7 @@ function passTurn(){
   advanceTurn();
 }
 function onMyTurnStart(){
+  if(S.tamiyoU){ delete S.tamiyoU; act("Tamiyo: Kartenziehen bei Kampfschaden endet"); } // Nacht 05.12.2026
   if(S.molten){ S.molten = false; act("Approach My Molten Realm endet: kein doppelter Schaden mehr"); }
   if(S.extraAfterNext){ S.extraAfterNext = false; S.extraTurns = (S.extraTurns || 0) + 1; act("Nach diesem Zug folgt dein Zusatzzug (Emrakul)"); }
   S.turn = (S.turn || 0) + 1;
@@ -5923,6 +5931,7 @@ function xExpr(e, src){
   if(/^(?:creatures?|permanents?) destroyed this way$/.test(e)) return Math.max(0, (src && src._destroyedN) || 0); // Nacht 27.11.2026
   if(/^opponents? who lost life this turn$/.test(e)) return Object.values(S.oppLost || {}).filter(k => k === turnKey()).length;
   if(/^the number of attacking creatures(?: you control)?$/.test(e)) return S.bf.filter(c => !c.fd && isCreature(c) && (S.attacking || []).includes(c.u)).length + (/you control$/.test(e) ? 0 : oppAttackers().length);
+  if((m = e.match(/^(?:the number of )?([a-z]+?)s? your opponents control$/))){ const f = m[1]; return liveOpps().reduce((a, o) => a + (isBotId(o.id) ? botOf(o.id).bf : Array.isArray((others[o.id] || {}).bf) ? others[o.id].bf : []).filter(x => x && !x.fd && descMatch(f, x)).length, 0); } // Riot Control (Nacht 05.12.2026)
   if(/^the number of eldrazi you control$/.test(e)) return S.bf.filter(c => !c.fd && typeMatch(c, "Eldrazi")).length;
   if(/^(?:other )?spells? you've cast this turn$/.test(e)) return spellsThisTurn();
   if((m = e.match(/^the number of (.+?) (?:target|an|each) opponent controls?$/))){ const f = m[1].replace(/s$/, ""); return Math.max(0, ...liveOpps().map(o => (Array.isArray(others[o.id].bf) ? others[o.id].bf : []).filter(x => x && descMatch(f, x)).length)); }
@@ -6138,6 +6147,14 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^prevent all combat damage that would be dealt this turn(?: by non-([A-Z][a-z]+) creatures)?$/i))) return [{t:"fogAll", notTy:m[1] || ""}]; // Nacht 05.12.2026: Fog, Moment's Peace, Spore Frog, Galadhrim Ambush
   if(/^prevent all damage that sources of the colou?r of your choice would deal this turn$/i.test(p)) return [{t:"fogAll", col:true}]; // Nacht 05.12.2026: Prismatic Strands
   if(/^it deals damage to each player equal to the number of nonbasic lands that player controls$/i.test(p)) return [{t:"pricePro", mult:1}]; // Nacht 05.12.2026: Sunspine Lynx
+  if(/^they get that many rad counters$/i.test(p)) return [{t:"radThem"}]; // Infesting Radroach (Spieler aus dem Kampfschaden-Ereignis)
+  if(/^you and that player each gain that much life$/i.test(p)) return [{t:"bothGain"}]; // Angel of Destiny
+  if(/^tap up to two target nonland permanents$/i.test(p) && /They don't untap during their controller's next untap step/i.test((src && src.o) || full || "")) return [{t:"tapFreeze2"}]; // Tamiyo, Field Researcher −2
+  if(/^they don't untap during their controller's next untap step$/i.test(p) && /tap up to two target nonland permanents\. They don't untap/i.test((src && src.o) || full || "")) return [{t:"skip"}];
+  if(/^double the number of each kind of counter on any number of target permanents$/i.test(p)) return [{t:"doubleCtrTargets"}]; // Deepglow Skate
+  if(/^choose up to two target creatures$/i.test(p) && /Until your next turn, whenever either of those creatures deals combat damage, you draw a card/i.test((src && src.o) || full || "")) return [{t:"tamiyoMark"}]; // Tamiyo, Field Researcher +1
+  if(/^until your next turn, whenever either of those creatures deals combat damage, you draw a card$/i.test(p)) return [{t:"skip"}];
+  if(/^each player this creature attacked this turn loses the game$/i.test(p)) return [{t:"atkLoses"}]; // Angel of Destiny
   if(/^put a \+1\/\+1 counter on each of up to x target creatures$/i.test(p) && /where X is the number of nonland cards milled this way/i.test((src && src.o) || full || "")) return [{t:"multiCounter", n:"milled"}]; // The Wise Mothman
   if(/^if it's the first combat phase of your turn, there is an additional combat phase after this phase$/i.test(p)) return [{t:"extraCombat", ifCond:"it's the first combat phase of the turn", ifMyTurn:true}]; // Tifa, Martial Artist
   if(/^put them into their owner's graveyard$/i.test(p) && /if there are cards exiled with this enchantment, put them into their owner's graveyard/i.test((src && src.o) || full || "")) return [{t:"exWithGy"}]; // Valakut Exploration
@@ -7875,6 +7892,7 @@ function lordBoost0(c){
     if(m && /^Creature$/i.test(m[2]) && (!m[1] || x !== c)){ p += +m[3]; t += +m[4]; }
     else if(m && (!m[1] || x !== c)){ const ty = m[2] === "Dwar" ? "Dwarf" : m[2] === "El" ? "Elf" : m[2]; if(typeMatch(c, ty) || typeMatch(c, m[2] + "f") || typeMatch(c, m[2] + "e")){ p += +m[3]; t += +m[4]; } }
     const oc = x.o.match(/^Other creatures you control get \+(\d+)\/\+(\d+)\.?$/im); if(oc && x !== c){ p += +oc[1]; t += +oc[2]; }
+    const ncl = x.o.match(NONCOLOR_LORD_RE); if(ncl && (!ncl[1] || x !== c) && !colorsOfMc(c.mc).includes(COLW[ncl[2].toLowerCase()])){ p += +ncl[3]; t += +ncl[4]; } // Angel of Jubilation (Nacht 05.12.2026)
     const tc = x.o.match(TYPE_LORD_RE); if(tc && (!tc[1] || x !== c) && typeMatch(c, tc[2])){ p += +tc[3]; t += +tc[4]; } // Captivating Vampire (Nacht 21.11.2026)
     const gm = x.o.match(/^As long as you control (\w+) or more (\w+?)s, \2s you control get \+(\d+)\/\+(\d+)\.?$/im);
     if(gm && typeMatch(c, gm[2]) && S.bf.filter(y => !y.fd && isCreature(y) && typeMatch(y, gm[2])).length >= (nWord(gm[1]) || +gm[1] || 99)){ p += +gm[3]; t += +gm[4]; }
@@ -9305,6 +9323,30 @@ async function runSteps(steps, src, ctx = {}){
         const l = S.ex.filter(c => c.exWith === src.u); l.forEach(c => { delete c.exWith; moveCard(c.u, "gy"); }); ctx.much = l.length;
         act(`${src.n}: ${l.length} verbannte Karte(n) in den Friedhof${l.length ? ": " + l.map(c => c.n).join(", ") : ""}`); commit(); break;
       }
+      case "radThem": { const pid = ctx.pid || (ctx.ev && ctx.ev.pid), n = +(ctx.much != null ? ctx.much : ctx.ev && ctx.ev.much) || 0; if(!n || !pid){ manual.push(st.src || "Strahlungsmarken an diesen Spieler"); break; } // Nacht 05.12.2026
+        if(pid === me.id){ marksOf().RAD += n; act(`${src.n}: du erhältst ${n} Strahlungsmarke(n)`); } else { hitOpponent(pid, {kind:"rad", amount:n, src:src.n}); act(`${src.n}: ${oppByPid(pid)} erhält ${n} Strahlungsmarke(n)`); } commit(); break; }
+      case "bothGain": { const pid = ctx.pid || (ctx.ev && ctx.ev.pid), n = +(ctx.much != null ? ctx.much : ctx.ev && ctx.ev.much) || 0; if(!n) break; // Nacht 05.12.2026
+        S.life += n; if(pid && pid !== me.id) hitOpponent(pid, {kind:"heal", amount:n, src:src.n}); act(`${src.n}: du${pid && pid !== me.id ? ` und ${oppByPid(pid)}` : ""} erhaltet je ${n} Leben`); commit(); break; }
+      case "tamiyoMark": { const us = []; // Nacht 05.12.2026
+        for(let i = 0; i < 2; i++){ const t = await pickTarget(`${src.n}: Kreatur wählen (${i + 1} von 2) – macht sie bis zu deinem nächsten Zug Kampfschaden, ziehst du eine Karte`, "target creature", true); if(!t || t.kind !== "card") break; if(!us.includes(t.card.u)) us.push(t.card.u); }
+        S.tamiyoU = {us:[...new Set([...((S.tamiyoU && S.tamiyoU.us) || []), ...us])], src:src.n}; act(`${src.n}: ${us.length} Kreatur(en) gewählt`); commit(); break; }
+      case "atkLoses": { // Nacht 05.12.2026: Angel of Destiny
+        if(!S.bf.includes(src) || src.atkKey !== turnKey()){ act(`${src.n}: hat diesen Zug nicht angegriffen`); break; }
+        const pid = (S.atkTo || {})[src.u] || (liveOpps().length === 1 ? liveOpps()[0].id : null); if(!pid || pid === me.id){ manual.push("Der Spieler, den diese Kreatur angegriffen hat, verliert das Spiel"); break; }
+        const life = isBotId(pid) ? botOf(pid).life : Number((others[pid] || {}).life) || 0; hitOpponent(pid, {kind:"loss", amount:Math.max(1, life), src:src.n}); act(`${src.n}: ${oppByPid(pid)} verliert das Spiel`); commit(); break; }
+      case "tapFreeze2": { // Nacht 05.12.2026: Tamiyo, Field Researcher −2
+        for(let i = 0; i < 2; i++){
+          const t = await pickTarget(`${src.n}: bleibende Karte (kein Land) tappen, enttappt im nächsten Enttappschritt nicht (${i + 1} von 2)`, "target nonland permanent", true); if(!t || t.kind !== "card") break;
+          actOnTarget(t, "tap", src); if(t.mine){ t.card.frz = true; commit(); } else hitOpponent(t.pid, {kind:"frz", card:t.card.u, src:src.n});
+          act(`${src.n}: ${t.card.n} getappt, enttappt im nächsten Enttappschritt nicht`);
+        }
+        break; }
+      case "doubleCtrTargets": { // Nacht 05.12.2026: Deepglow Skate (meine bleibenden Karten; Marken der Gegner von Hand)
+        const l = S.bf.filter(c => !c.fd && ((c.c || 0) !== 0 || (c.kwc || []).length));
+        const p = await pickCards(`${src.n}: auf welchen Karten die Marken verdoppeln?`, l, l.length, {none:"Keine"}); const done = [];
+        for(const c of p || []){ if(!S.bf.includes(c)) continue; if((c.c || 0) > 0 && (!c.cn || c.cn === "+1/+1")){ c.c += plusCtrN(c, c.c); abilEvent({kind:"countersOn", c}); } else if((c.c || 0) > 0) c.c *= 2; else if((c.c || 0) < 0) putMinusCounters(c, -c.c); if((c.kwc || []).length) c.kwc = [...c.kwc, ...c.kwc]; done.push(`${c.n} (${c.c || 0})`); }
+        if(oppBfCards().some(c => (c.c || 0) !== 0)) manual.push("Marken auf Karten der Gegner verdoppeln (falls gewünscht)");
+        act(`${src.n}: Marken verdoppelt auf ${done.join(", ") || "keiner Karte"}`); commit(); break; }
       case "fogAll": { // Nacht 05.12.2026
         let col = "";
         if(st.col){ col = await pickColor(`${src.n}: Schaden von Quellen welcher Farbe verhindern?`, COLORS); if(!col) break; }
@@ -12962,6 +13004,7 @@ function interveningIf(text, src, opts){
   let k;
   if((k = c.match(/^you have exactly (\w+) cards in your hand$/))) ok = S.hand.length === (nWord(k[1]) || NUMW2[k[1]] || +k[1]); // Triskaidekaphile (Nacht 02.12.2026)
   else if(/^an opponent lost life this turn$/.test(c)) ok = liveOpps().some(o => lifeLostThisTurn(o.id) > 0); // Vampire Socialite (Nacht 02.12.2026)
+  else if((k = c.match(/^you have at least (\d+) life more than your starting life total$/))) ok = S.life >= (S.startLife || ((S.cz || []).length || String(S.cmdText || "").trim() || S.bf.some(x => x.cmdr) ? 40 : 20)) + +k[1]; // Angel of Destiny (Nacht 05.12.2026)
   else if(/^you have the city's blessing$/.test(c)) ok = !!S.blessing; // Twilight Prophet (Nacht 02.12.2026)
   else if(/^there are cards exiled with (?:this enchantment|this artifact|this creature)$/.test(c)) ok = !!src && S.ex.some(x => x.exWith === src.u); // Valakut Exploration (Nacht 02.12.2026)
   else if((k = c.match(/^you gained (\d+|one|two|three) or more life this turn$/))) ok = lifeGainedThisTurn() >= nWord(k[1]);
@@ -13437,6 +13480,9 @@ async function payAbilityCost(c, cost0, opts = {}){
     const sacNonland = sm && !(/\b(land|forest|plains|island|swamp|mountain)\b/i.test(sm[1]) || (selfSac && isLand(c)));
     if(life || sacNonland){ toast(`<b>Yasharn:</b> Leben zahlen und bleibende Karten (ausser Länder) opfern ist als Kosten nicht erlaubt.`); return false; }
   }
+  { const jb = sidesBf().flatMap(([, bf]) => bf || []).find(x => x && !x.fd && JUBI_RE.test(noReminder(x.o || ""))); if(jb){ // Angel of Jubilation (Nacht 05.12.2026)
+    const sm = cost.match(/\bsacrifice ([^,:]+)/i); const selfSac = sm && new RegExp(`^(?:this \\w+|${selfPat(c)})$`, "i").test(sm[1].trim());
+    if(/\bpay (?:\d+|x) life\b/i.test(cost) || (sm && (/\bcreatures?\b/i.test(sm[1]) || (selfSac && isCreature(c))))){ toast(`<b>${esc(jb.n)}:</b> Leben zahlen und Kreaturen opfern ist als Kosten nicht erlaubt.`); return false; } } }
   // gibt true zurück, wenn bezahlt
   const mana = (cost.match(/\{(?!T\}|Q\}|E\})[^}]+\}/g) || []).join("");
   if(/\{T\}/.test(cost) && c.tap){ toast(`${esc(c.n)} ist schon getappt.`); return false; }
@@ -13800,7 +13846,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, // Nacht 05.12.2026
+  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, // Nacht 05.12.2026
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
   /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
   /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
@@ -13990,7 +14036,7 @@ function requestOpp(pid, req, ms = 180000){
   if(req && req.kind === "mill" && typeof S !== "undefined" && S && Array.isArray(S.bf)){ const k = S.bf.filter(x => !x.fd && BRUVAC_RE.test(x.o || "")).length; if(k){ const n0 = parseInt(req.n, 10) || 0; req = {...req, n:n0 * 2 ** k}; act(`Bruvac: ${oppByPid(pid)} mahlt ${req.n} statt ${n0}`); } }
   return new Promise(res0 => {
     const id = uid();
-    const res = r => { if(req && req.kind === "mill" && r && Array.isArray(r.cards)) noteMilled(r.cards); if(req && (req.kind === "discard" || req.kind === "discardThis") && r && Array.isArray(r.kinds)) wasteNot(r.kinds); res0(r); }; // wasteNot: Nacht 04.12.2026 // Nacht 01.12.2026: «milled this turn»
+    const res = r => { if(req && req.kind === "mill" && r && Array.isArray(r.cards)){ noteMilled(r.cards); radroachReturn(r.cards); } if(req && (req.kind === "discard" || req.kind === "discardThis") && r && Array.isArray(r.kinds)) wasteNot(r.kinds); res0(r); }; // wasteNot: Nacht 04.12.2026 // Nacht 01.12.2026: «milled this turn»
     REQS[id] = res;
     setTimeout(() => { if(REQS[id]){ delete REQS[id]; res(null); } }, ms);
     sendTo(pid, {t:"req", id, req});
@@ -14947,7 +14993,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-1";
+const APP_VERSION = "2026.12.05-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

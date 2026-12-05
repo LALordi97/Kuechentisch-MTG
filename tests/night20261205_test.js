@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -77,6 +77,39 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   await reset(); { const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); const ac = C('Armadillo Cloak'); ac.eq = be.u; put(be, ac); const o = opp('KI-Wicht', {pw:1, tg:1}); const l0 = S().life;
     check(ev('power')(be) === 4 && ev('kwHas')(be, 'trample'), `Armadillo Cloak: 4/4 mit Trampelschaden (${pt(be)})`);
     w.__a = be; w.__o = o; ev('resolveCombat([window.__a], new Map([[window.__a.u, window.__o]]), false)'); await wait(50); check(S().life === l0 + 4, `Armadillo Cloak: 4 Schaden (1 an Blocker, 3 trampeln) → +4 Leben (${S().life - l0})`); }
+
+  // Riot Control: +1 Leben je Kreatur der Gegner, Schaden an mich verhindert
+  await reset(); { opp('A'); opp('B'); opp('C'); const l0 = S().life; await spell('Riot Control'); await drain();
+    check(S().life === l0 + 3 && ev('fogMe()'), `Riot Control: +3 Leben, Schaden an mich verhindert (${S().life - l0}, ${ev('fogMe()')})`); }
+  // Infesting Radroach: Kampfschaden → so viele Strahlungsmarken; aus dem Friedhof zurück, wenn ein Gegner eine Nichtland-Karte mahlt
+  await reset(); { const rr = C('Infesting Radroach', {pw:2, tg:2}); put(rr); const r0 = ev('BOT.rad || 0'); await run(rr, /that many rad counters/, {pid:BID, much:2}); await drain();
+    check(ev('BOT.rad || 0') === r0 + 2, `Infesting Radroach: KI erhält 2 Strahlungsmarken (${ev('BOT.rad || 0') - r0})`);
+    S().bf.splice(S().bf.indexOf(rr), 1); S().gy.push(rr); ev('commit()'); ev('radroachReturn([newCard({n:"Island", type:"Basic Land — Island"})])'); await wait(100); check(!open(), 'Infesting Radroach: Land gemahlen → nichts');
+    ev('radroachReturn([newCard({n:"Opt", type:"Instant"})])'); await wait(150); await click('Ja'); await wait(100); check(S().hand.includes(rr), 'Infesting Radroach: Nichtland gemahlen → zurück auf die Hand'); }
+  // Angel of Destiny: Kampfschaden an Spieler → beide erhalten Leben; Endschritt mit 15 Leben mehr → angegriffener Spieler verliert
+  await reset(); { const ad = C('Angel of Destiny', {pw:2, tg:6}); put(ad); const l0 = S().life, b0 = ev('BOT.life'); await run(ad, /each gain that much life/, {pid:BID, much:4}); await drain();
+    check(S().life === l0 + 4 && ev('BOT.life') === b0 + 4, `Angel of Destiny: beide +4 (${S().life - l0}, ${ev('BOT.life') - b0})`);
+    w.__ad = ad; check(ev('interveningIf')('if you have at least 15 life more than your starting life total, each player this creature attacked this turn loses the game.', ad).ok === false, 'Angel of Destiny: 24 Leben → nicht genug');
+    ev('S.life = 35'); check(ev('interveningIf')('if you have at least 15 life more than your starting life total, each player this creature attacked this turn loses the game.', ad).ok === true, 'Angel of Destiny: 35 Leben → genug');
+    await ss(ad, 'each player this creature attacked this turn loses the game.'); check(ev('BOT.life') > 0, 'Angel of Destiny: nicht angegriffen → niemand verliert');
+    ad.atkKey = ev('turnKey()'); ev('S.atkTo = {}'); S().atkTo[ad.u] = BID; await ss(ad, 'each player this creature attacked this turn loses the game.'); await wait(100); check(ev('BOT.life') <= 0, `Angel of Destiny: angegriffene KI verliert (Leben ${ev('BOT.life')})`); }
+  // Tamiyo: +1 gewählte Kreaturen ziehen bei Kampfschaden, −2 tappen und einfrieren
+  await reset(); { const ta = C('Tamiyo, Field Researcher', {loy:4}); const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(ta, be); const o = opp('KI-Bär', {pw:2, tg:2});
+    const pr = run(ta, /Choose up to two target creatures/); await wait(200); await clickCard('Bär'); await wait(150); await click('Kein') || await click('Abbrechen'); await wait(100); await drain(); await pr;
+    const h0 = S().hand.length; w.__a = be; ev('resolveCombat([window.__a], new Map(), false)'); await wait(50); check(S().hand.length === h0 + 1, `Tamiyo +1: Bär macht Kampfschaden → eine Karte (${S().hand.length - h0})`);
+    ev('onMyTurnStart()'); check(!ev('S.tamiyoU'), 'Tamiyo +1: endet zu Beginn meines Zuges');
+    const pr2 = run(ta, /Tap up to two target nonland permanents/); await wait(200); await clickCard('KI-Bär'); await wait(150); await clickCard('Bär'); await wait(150); await drain(); await pr2; await wait(100);
+    check(be.tap && be.frz && o.tap, `Tamiyo −2: Bär und KI-Bär getappt, Bär eingefroren (${be.tap}, ${be.frz}, ${o.tap})`); }
+  // Deepglow Skate: Marken auf gewählten Karten verdoppeln
+  await reset(); { const ds = C('Deepglow Skate', {pw:3, tg:3}); const a = N('Hydra', 'Creature — Hydra', '', {pw:0, tg:0, c:3}), b = N('Uhr', 'Artifact', '', {c:2, cn:'charge'}); a.c = 3; b.c = 2; b.cn = 'charge'; put(ds, a, b);
+    const pr = run(ds, /double the number of each kind of counter/); await wait(200); await clickCard('Hydra'); await clickCard('Uhr'); await wait(50); await click('Fertig') || await click('OK') || await click('Übernehmen'); await wait(150); await drain(); await pr;
+    check(a.c === 6 && b.c === 4, `Deepglow Skate: Hydra 6, Uhr 4 (${a.c}, ${b.c})`); }
+  // Angel of Jubilation: andere nichtschwarze Kreaturen +1/+1; Leben zahlen / Kreaturen opfern als Kosten verboten
+  await reset(); { const aj = C('Angel of Jubilation', {pw:3, tg:3}); const wb = N('Weiss', 'Creature — Human', '', {pw:2, tg:2, mc:'{1}{W}'}), bb = N('Schwarz', 'Creature — Zombie', '', {pw:2, tg:2, mc:'{1}{B}'}); put(aj, wb, bb);
+    check(pt(wb) === '3/3' && pt(bb) === '2/2' && pt(aj) === '3/3', `Angel of Jubilation: weiss 3/3, schwarz 2/2, Engel selbst 3/3 (${pt(wb)}, ${pt(bb)}, ${pt(aj)})`);
+    const fo = N('Altar', 'Artifact', 'Sacrifice a creature: Add {C}{C}.'); put(fo); w.__fo = fo; const ok1 = await ev('payAbilityCost(window.__fo, "Sacrifice a creature")'); await drain();
+    const fo2 = N('Pfeil', 'Artifact', '{1}, Pay 2 life: Draw a card.'); put(fo2); w.__fo2 = fo2; const ok2 = await ev('payAbilityCost(window.__fo2, "Pay 2 life")'); await drain();
+    check(ok1 === false && ok2 === false, `Angel of Jubilation: Kreatur opfern und Leben zahlen verboten (${ok1}, ${ok2})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
