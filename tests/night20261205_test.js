@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast", "Mystic Remora", "Deep Forest Hermit", "Timeless Witness", "Sacred Cat", "Ephemerate", "Metallic Rebuke", "Burnout Bashtronaut", "Howlsquad Heavy", "Perilous Snare", "Everflowing Chalice", "Shattering Spree", "Young Wolf", "River Kelpie", "Myr Enforcer", "Violent Outburst"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast", "Mystic Remora", "Deep Forest Hermit", "Timeless Witness", "Sacred Cat", "Ephemerate", "Metallic Rebuke", "Burnout Bashtronaut", "Howlsquad Heavy", "Perilous Snare", "Everflowing Chalice", "Shattering Spree", "Young Wolf", "River Kelpie", "Myr Enforcer", "Violent Outburst", "Ragavan, Nimble Pilferer", "Jaxis, the Troublemaker", "Reiterate", "Pawpatch Recruit", "Living End"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -290,6 +290,26 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const bear = S().bf.find(c => c.n === 'Bär'); const lib = ev('S.library.map(c => c.n).join()');
     check(!!bear && S().gy.includes(vo) && lib.startsWith('Rest') && /Wald/.test(lib) && /Teuer/.test(lib), `Cascade: Bär gratis im Spiel, Wald und Teuer unten (${!!bear}, ${lib})`);
     check(pt(bear) === '3/2', `Violent Outburst danach: Bär +1/+0 (${pt(bear)})`); }
+
+  // Dash: Ragavan für {1}{R} → Eile, am Endschritt zurück auf die Hand
+  await reset(); { const rg = C('Ragavan, Nimble Pilferer', {pw:2, tg:1}); S().hand.push(rg); ev('S.pool.R = 1; S.pool.C = 1; commit()'); const pr = ev('play')(rg.u); await wait(200); await click('Mit Dash'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(200); await drain(); await pr; await wait(100);
+    check(S().bf.includes(rg) && ev('kwHas')(rg, 'haste') && ev('(S.delayed || []).some(d => d.action === "bounce" && d.u === "' + rg.u + '")'), 'Dash: Ragavan mit Eile im Spiel, Rückkehr vorgemerkt');
+    ev('runDelayed("end", true)'); check(S().hand.includes(rg), 'Dash: am Endschritt zurück auf der Hand'); }
+  // Blitz: Jaxis für {1}{R} → Eile, stirbt → Karte; am Endschritt geopfert
+  await reset(); { const jx = C('Jaxis, the Troublemaker', {pw:3, tg:3}); S().hand.push(jx); ev('S.pool.R = 1; S.pool.C = 1; commit()'); const pr = ev('play')(jx.u); await wait(200); await click('Mit Blitz'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(200); await drain(); await pr; await wait(100);
+    check(S().bf.includes(jx) && ev('kwHas')(jx, 'haste'), 'Blitz: Jaxis mit Eile'); const h0 = S().hand.length; ev('runDelayed("end", true)'); await wait(100); check(S().gy.includes(jx) && S().hand.length === h0 + 1, `Blitz: am Endschritt geopfert, eine Karte (${S().hand.length - h0})`); }
+  // Buyback: Reiterate mit Buyback → nach dem Verrechnen wieder auf der Hand
+  await reset(); { const ri = C('Reiterate'); S().hand.push(ri); ev('S.pool.R = 2; S.pool.C = 4; commit()'); const pr = ev('castSpell')(ri.u); await wait(200); await click('Mit Buyback'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(300); await drain(); await pr; await wait(100);
+    check(S().hand.includes(ri), 'Buyback: Reiterate wieder auf der Hand'); }
+  // Offspring: Pawpatch Recruit mit {2} → 1/1-Token-Kopie
+  await reset(); { const pw = C('Pawpatch Recruit', {pw:2, tg:1}); S().hand.push(pw); ev('S.pool.G = 1; S.pool.C = 2; commit()'); const pr = ev('play')(pw.u); await wait(200); await click('Mit Offspring'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(300); await drain(); await pr; await wait(200);
+    const tok = S().bf.find(c => c.tok && c.n === 'Pawpatch Recruit'); check(S().bf.includes(pw) && !!tok && pt(tok) === '1/1', `Offspring: 1/1-Kopie (${tok && pt(tok)})`); }
+  // Suspend: Living End mit 3 Zeitmarken ins Exil; nach drei Versorgungen gratis gewirkt
+  await reset(); { const le = C('Living End'); S().hand.push(le); ev('S.pool.B = 2; S.pool.C = 2; commit()'); w.__le = le; const pr = ev('suspendCard(window.__le, 3, "{2}{B}{B}")'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(150); await pr;
+    check(S().ex.includes(le) && le.time === 3, `Suspend: im Exil mit 3 Zeitmarken (${le.time})`);
+    const dead = N('Toter', 'Creature — Zombie', '', {pw:2, tg:2}); S().gy.push(dead); const live = N('Lebender', 'Creature — Bear', '', {pw:2, tg:2}); put(live);
+    await ev('suspendUpkeep()'); await ev('suspendUpkeep()'); check(S().ex.includes(le) && le.time === 1, 'Suspend: nach zwei Versorgungen noch 1'); const pr2 = ev('suspendUpkeep()'); await wait(400); await drain(); await pr2; await wait(100);
+    check(S().gy.includes(le) && S().bf.includes(dead) && S().gy.includes(live), `Suspend: Living End gewirkt – Toter im Spiel, Lebender im Friedhof (${S().bf.map(c => c.n)})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

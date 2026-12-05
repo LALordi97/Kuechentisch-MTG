@@ -552,6 +552,7 @@ function moveCard(u, to, where){
   if(from === "bf" && to !== "bf" && isCreature(c) && typeof LEAVE_ANY_RE !== "undefined" && S.bf.some(x => x !== c && !x.fd && LEAVE_ANY_RE.test(x.o || "")) && typeof abilEvent === "function"){ const ctrSnap = {c:c.c || 0, kwc:[...(c.kwc || [])]}; setTimeout(() => abilEvent({kind:"leaveBf", c, ctrSnap, mineLeft:true}), 0); } // The Ozolith (Nacht 01.12.2026)
   if(from === "bf" && to !== "bf"){ S.leftKey = turnKey(); if(!c.tok && !(isCreature(c) && typeof LEAVE_ANY_RE !== "undefined" && S.bf.some(x => x !== c && !x.fd && LEAVE_ANY_RE.test(x.o || ""))) && (/leaves the battlefield/i.test(c.o || "") || (c.cmdr && typeof archActive === "function" && archActive().some(x => /^When your commander leaves the battlefield/im.test(x.o || "")))) && typeof abilEvent === "function") setTimeout(() => abilEvent({kind:"leaveBf", c}, [c]), 0); }
   if(from === "gy" && to !== "gy" && typeof abilEvent === "function") setTimeout(() => abilEvent({kind:"leaveGy", c}), 0);
+  if(from === "bf" && c.blitzed){ delete c.blitzed; if(to === "gy"){ setTimeout(() => { draw(1); act(`${c.n} (Blitz): stirbt – du ziehst eine Karte`); }, 0); } } // Blitz (Nacht 05.12.2026)
   if(from === "bf" && to === "gy" && isCreature(c) && !c.tok && !c.noAb && typeof kwInst === "function"){ // Undying, Persist (Nacht 05.12.2026)
     const und = kwInst(c, "undying") && !((c.c || 0) > 0 && (!c.cn || c.cn === "+1/+1")), per = !und && kwInst(c, "persist") && !((c.c || 0) < 0);
     if(und || per) setTimeout(() => { const g = findCard(c.u); if(!g || g.z !== "gy") return; moveCard(c.u, "bf"); if(und){ c.c = plusCtrN(c, 1); c.cn = "+1/+1"; } else putMinusCounters(c, 1); act(`${c.n} kehrt zurück (${und ? "Undying, +1/+1-Marke" : "Persist, -1/-1-Marke"})`); commit(); }, 0);
@@ -653,9 +654,16 @@ async function play(u, faceDown){
     markOnCast(f.c);
     if(cascadeN(f.c)) await cascade(f.c); // Cascade (Nacht 05.12.2026)
     if(usesStack()) return putOnStack(f.c, "bf");
-    if(typeof botsRespond === "function" && await botsRespond(f.c)){ const g = findCard(u); if(g){ act(`${g.c.n} wurde gekontert`); moveCard(u, g.c.cmdr ? "cz" : "gy"); if(g.c.cmdr) act(`${g.c.n} kehrt in die Kommandozone zurück`); } return; }
+    if(typeof botsRespond === "function" && await botsRespond(f.c)){ delete f.c.dashed; delete f.c.blitzed; delete f.c.offspring; const g = findCard(u); if(g){ act(`${g.c.n} wurde gekontert`); moveCard(u, g.c.cmdr ? "cz" : "gy"); if(g.c.cmdr) act(`${g.c.n} kehrt in die Kommandozone zurück`); } return; }
   }
   moveCard(u, "bf");
+  altCastEnter(f.c); // Dash, Blitz, Offspring (Nacht 05.12.2026)
+}
+/* Nacht 05.12.2026: Dash (Eile, am nächsten Endschritt zurück auf die Hand), Blitz (Eile, beim Sterben eine Karte, am Endschritt opfern), Offspring (1/1-Token-Kopie) */
+function altCastEnter(c){
+  if(!c || !S.bf.includes(c)) return;
+  if(c.dashed || c.blitzed){ c.tkw = [...(c.tkw || []), "Haste"]; S.delayed = [...(S.delayed || []), {when:"end", action:c.dashed ? "bounce" : "sacrifice", u:c.u, n:c.n, src:`${c.n} (${c.dashed ? "Dash" : "Blitz"})`}]; act(`${c.n}: Eile${c.dashed ? ", kehrt am Endschritt auf die Hand zurück" : ", wird am Endschritt geopfert"}`); delete c.dashed; commit(); }
+  if(c.offspring){ delete c.offspring; queued(() => runSteps([{t:"tokenCopy", n:"a", who:"it", except:"it's a 1/1"}], c, {last:c})); }
 }
 /* Ausspielen ohne Unterscheidung: Spontanzauber und Hexereien gehen nach dem Auflösen auf den Friedhof, alles andere ins Spiel */
 /* Cascade (Nacht 05.12.2026): Karten von oben ins Exil bis zu einer Nichtland-Karte mit kleinerem Manawert, diese gratis wirken, Rest zufällig unter die Bibliothek */
@@ -693,6 +701,7 @@ async function castSpell(u){
   if(countered) act(`${f.c.n} wurde gekontert`);
   CASTING_U = u; moveCard(u, "gy"); CASTING_U = null;
   if(!countered) await queuedNow(async () => { await markOnResolve(card); await ritualResolve(card); await abilSpellResolve(card); for(let i = 0; i < (card.replN || 0); i++){ act(`${card.n}: Kopie ${i + 1} von ${card.replN} (Replicate)`); await abilSpellResolve(card); } }); // replN: Nacht 05.12.2026
+  if(card.buyback){ delete card.buyback; if(!countered){ const g = findCard(card.u); if(g && g.z === "gy"){ moveCard(card.u, "hand"); act(`${card.n}: Buyback – zurück auf die Hand`); commit(); } } } // Nacht 05.12.2026
   if(!countered && fromHand && !card._rebounded && /^Rebound\b/m.test(noReminder(card.o || ""))){ const g = findCard(card.u); if(g && g.z === "gy"){ moveCard(card.u, "ex"); S.rebound = [...(Array.isArray(S.rebound) ? S.rebound : []), {u:card.u, n:card.n}]; act(`${card.n}: Rebound – ins Exil, im nächsten Versorgungsschritt gratis wirken`); commit(); } } // Nacht 05.12.2026
 }
 function draw(n=1){
@@ -3226,6 +3235,7 @@ async function extortOnCast(spell){
 }
 /* Nacht 05.12.2026: Vanishing (Zeitmarke entfernen, bei der letzten opfern), Cumulative upkeep (Altersmarke, zahlen oder opfern), Rebound (aus dem Exil gratis wirken) */
 async function upkeepKeywords(){
+  await suspendUpkeep(); // Nacht 05.12.2026
   for(const c of S.bf.filter(x => !x.fd && !x.noAb && /^Vanishing \d+/m.test(noReminder(x.o || "")))){
     if(!S.bf.includes(c)) continue; if(c.time == null) c.time = +noReminder(c.o).match(/^Vanishing (\d+)/m)[1];
     if(c.time > 0){ c.time--; act(`${c.n}: Zeitmarke entfernt (noch ${c.time})`); }
@@ -3245,6 +3255,22 @@ async function upkeepKeywords(){
     if(!(await confirmMay(c, `${c.n} gratis aus dem Exil wirken (Rebound)`))) continue;
     S.ex.splice(f.i, 1); S.hand.push(c); c.payMc = ""; c._rebounded = true; commit();
     try{ await castSpell(c.u); } finally { delete c._rebounded; delete c.payMc; }
+    const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.ex.push(c); commit(); }
+  }
+}
+/* Suspend (Nacht 05.12.2026): aus der Hand mit N Zeitmarken ins Exil; jede Versorgung eine weg, bei der letzten gratis wirken (Kreaturen mit Eile) */
+async function suspendCard(c, n, cost){
+  if(!(await payFor({n:`Suspend ${c.n}`, mc:cost, cmc:0, type:"Ability", o:""}))) return;
+  const f = findCard(c.u); if(!f || f.z !== "hand") return;
+  moveCard(c.u, "ex"); c.time = n; c.suspended = true; act(`${c.n}: Suspend mit ${n} Zeitmarken`); commit();
+}
+async function suspendUpkeep(){
+  for(const c of S.ex.filter(x => x && x.suspended)){
+    if(!S.ex.includes(c)) continue; c.time = Math.max(0, (c.time || 0) - 1); act(`${c.n} (Suspend): Zeitmarke entfernt (noch ${c.time})`); commit();
+    if(c.time > 0) continue;
+    delete c.suspended; const f = findCard(c.u); if(!f || f.z !== "ex") continue;
+    S.ex.splice(f.i, 1); S.hand.push(c); c.payMc = ""; c._fromZone = "ex"; commit();
+    try{ if(isSpellCard(c)) await castSpell(c.u); else { await play(c.u); if(S.bf.includes(c) && isCreature(c)) c.tkw = [...(c.tkw || []), "Haste"]; } } finally { delete c.payMc; delete c._fromZone; }
     const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.ex.push(c); commit(); }
   }
 }
@@ -13394,6 +13420,13 @@ async function castCosts(c){
     if(k){ c.kicked = true; c.payMc = (c.payMc != null ? c.payMc : (c.mc || "")) + kick[1]; act(`${c.n}: mit Kicker`); }
   }
   c.kickN = 0; c.replN = 0; // Multikicker, Replicate (Nacht 05.12.2026)
+  delete c.dashed; delete c.blitzed; delete c.buyback; delete c.offspring; // Dash, Blitz, Buyback, Offspring (Nacht 05.12.2026)
+  { const am = (c.payMc == null || c.payMc === (c.mc || "")) && !c.overloaded && o.match(/^(Dash|Blitz)\s*((?:\{[^}]+\})+)/im);
+    if(am){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Normal (${c.mc || "keine Kosten"})`, () => done(false), "primary"), btn(`Mit ${am[1]} (${am[2]})`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); });
+      if(k === null) return false; if(k){ c.payMc = am[2]; if(/^Dash$/i.test(am[1])) c.dashed = true; else c.blitzed = true; act(`${c.n}: mit ${am[1]}`); } } }
+  { const om = o.match(/^(Buyback|Offspring)\s*((?:\{[^}]+\})+)/im);
+    if(om){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Ohne ${om[1]}`, () => done(false), "primary"), btn(`Mit ${om[1]} (zusätzlich ${om[2]})`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); });
+      if(k === null) return false; if(k){ c.payMc = (c.payMc != null ? c.payMc : (c.mc || "")) + om[2]; if(/^Buyback$/i.test(om[1])) c.buyback = true; else c.offspring = true; act(`${c.n}: mit ${om[1]}`); } } }
   { const mk = o.match(/^(Multikicker|Replicate) ((?:\{[^}]+\})+)/im);
     if(mk){ const n = await askNumber(`${c.n}: wie oft ${mk[1]} ${mk[2]} zusätzlich bezahlen?`, `0 = gar nicht. ${mk[1] === "Replicate" ? "Für jedes Mal wird der Zauber einmal kopiert." : "Zählt als «kicked» so oft."}`); if(n === null) return false;
       const k = Math.max(0, Math.min(10, parseInt(n, 10) || 0));
@@ -13913,6 +13946,7 @@ function abilMenuItems(c, zone){
     abs.filter(a => a.kind === "equip").forEach(a => items.push({l:`Ausrüsten ${puresteelOn() ? "{0}" : a.cost}`, f:() => queued(async () => { const t = await pickTarget(`${c.n} ausrüsten an …`, "target creature you control", false); if(!t) return; const fa = forgeFree(); if(puresteelOn()) act(`Metalcraft: Ausrüsten für {0}`); else if(fa){ S.forgeKey = turnKey(); act(`${fa.n}: erstes Ausrüsten in diesem Zug für {0}`); } else if(!(await payFor({n:`Ausrüsten ${c.n}`, mc:a.cost, type:"Ability"}))) return; c.eq = t.card.u; act(`rüstet ${t.card.n} mit ${c.n} aus`); commit(); })}));
   }
   if(zone === "hand"){
+    { const sm = noReminder(c.o || "").match(/^Suspend (\d+)\s*[—-]\s*((?:\{[^}]+\})+)/m); if(sm) items.push({l:`Suspend ${sm[1]} (${sm[2]})`, f:() => queued(() => suspendCard(c, +sm[1], sm[2]))}); } // Nacht 05.12.2026
     [...abs.filter(a => a.kind === "cycling"), ...(isCreature(c) && !abs.some(a => a.kind === "cycling" && !a.land) ? S.bf.filter(x => !x.fd && RHET_RE.test(x.o || "")).slice(0, 1).map(x => ({kind:"cycling", cost:x.o.match(RHET_RE)[1]})) : [])].forEach(a => items.push({l:a.land ? `${a.land}cycling ${a.cost}: suchen` : `Umwandeln (Cycling ${a.cost})`, f:() => queued(async () => {
       const life = a.cost.match(/pay (\d+) life/i);
       if(life){ S.life -= +life[1]; } else if(!(await payFor({n:`Cycling ${c.n}`, mc:a.cost, type:"Ability"}))) return;
@@ -15227,7 +15261,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-15";
+const APP_VERSION = "2026.12.05-16";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
