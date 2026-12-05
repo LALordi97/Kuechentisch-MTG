@@ -3065,6 +3065,7 @@ function delneyFor(c){
 }
 function canBlock(blocker, attacker){
   if(auraNoBlock(blocker)) return false; // Pacifism u. ä. (Nacht 29.11.2026)
+  if(kwHas(attacker, "skulk") && power(blocker) > power(attacker)) return false; // Skulk (Nacht 05.12.2026)
   if(attacker.ubBy && attacker.ubBy.key === turnKey() && (isBotId(attacker.ubBy.pid) ? botOf(attacker.ubBy.pid).bf.includes(blocker) : ((others[attacker.ubBy.pid] || {}).bf || []).some(y => y && y.u === blocker.u))) return false; // The Black Gate (Nacht 01.12.2026)
   if((power(attacker) <= 1 || tough(attacker) <= 1) && bfOfCard(attacker).some(x => x && !x.fd && TETSUKO_RE.test(noReminder(x.o || "")))) return false; // Tetsuko Umezawa (Nacht 01.12.2026)
   if(ONLY_FLYERS_RE.test(noReminder(attacker.o || "")) && !kwHas(blocker, "flying")) return false; // Silhana Ledgewalker (Nacht 30.11.2026)
@@ -3176,6 +3177,23 @@ function botChooseAttackers(def){
   while(atk.length && !hopeless && danger()) atk.sort((a, b) => tough(b) - tough(a)).shift();
   cands.filter(mustAttack).forEach(c => { if(!atk.includes(c)) atk.push(c); }); // Toski: greift jeden Kampf an, wenn möglich (Nacht 02.12.2026)
   return botAloneFix(atk);
+}
+/* Nacht 05.12.2026: Schlüsselwörter, die bisher nur als «automatisch» galten – Exalted, Dethrone, Mentor beim Angriff (meine Angriffe und KI-Angriffe), Extort beim Wirken */
+const kwInst = (c, k) => !!c && !c.fd && !c.noAb && (kwHas(c, k) || new RegExp(`^${k}\\b`, "im").test(noReminder(c.o || "")));
+function atkKeywords(attackers, mine, defPid){
+  const bf = mine ? S.bf : BOT.bf, bump = (c, p, why) => { if(mine){ c.pump = {p:((c.pump && c.pump.p) || 0) + p, t:((c.pump && c.pump.t) || 0) + p}; act(`${c.n}: +${p}/+${p} bis Ende des Zuges (${why})`); } else { c.pump = {p:((c.pump && c.pump.p) || 0) + p, t:((c.pump && c.pump.t) || 0) + p}; BOT.eot = [...(BOT.eot || []), {u:c.u, p, t:p, kw:[]}]; botLog(`${c.n}: +${p}/+${p} (${why})`); } };
+  const ctr = (c, why) => { c.c = (c.c || 0) + (mine ? plusCtrN(c, 1) : 1); if(mine){ act(`${c.n}: +1/+1-Marke (${why})`); abilEvent({kind:"countersOn", c}); } else botLog(`${c.n}: +1/+1-Marke (${why})`); };
+  if(attackers.length === 1){ const k = bf.filter(x => kwInst(x, "exalted")).length; if(k) bump(attackers[0], k, `Exalted ×${k}`); }
+  attackers.filter(c => kwInst(c, "dethrone")).forEach(c => { const pid = mine ? ((S.atkTo || {})[c.u] || defPid) : defPid; if(!pid) return; const lifeOf = id => id === me.id ? S.life : oppLifeOf(id); const mx = Math.max(S.life, ...liveOpps().map(o => oppLifeOf(o.id))); if(lifeOf(pid) >= mx) ctr(c, "Dethrone"); });
+  attackers.filter(c => kwInst(c, "mentor")).forEach(c => { const t = attackers.filter(x => x !== c && power(x) < power(c)).sort((a, b) => power(b) - power(a))[0]; if(t) ctr(t, `Mentor von ${c.n}`); });
+}
+/* Extort: nach jedem eigenen Zauber für {W/B} je Extort-Karte: jeder Gegner verliert 1 Leben, ich erhalte so viel */
+async function extortOnCast(spell){
+  for(const x of S.bf.filter(y => kwInst(y, "extort"))){
+    if(!liveOpps().length || !(await confirmMay(x, `Extort: {W/B} bezahlen – jeder Gegner verliert 1 Leben, du erhältst so viel`))) continue;
+    if(!(await payFor({n:`Extort (${x.n})`, mc:"{W/B}", cmc:1, type:"Ability", o:""}))) continue;
+    let n = 0; for(const o of liveOpps()){ hitOpponent(o.id, {kind:"loss", amount:1, src:x.n}); n++; } S.life += n; act(`${x.n} (Extort): jeder Gegner verliert 1 Leben, du erhältst ${n}`); commit();
+  }
 }
 /* KI verbessern (05.12.2026): «can only attack alone» (Master of Cruelties) – greifen andere mit an, bleibt sie zu Hause */
 function botAloneFix(list){ const al = list.filter(c => !c.noAb && ALONE_RE.test(noReminder(c.o || ""))); if(!al.length || list.length <= 1) return list; const rest = list.filter(c => !al.includes(c)); return rest.length ? rest : [al[0]]; }
@@ -3366,6 +3384,7 @@ async function botTurn(){
     if(attackers.length && atkTarget === me.id && attackers.some(c => c.vow && c.vowBy === me.id)){ const v = attackers.filter(c => c.vow && c.vowBy === me.id); attackers = attackers.filter(c => !v.includes(c)); botLog(`${v.map(c => c.n).join(", ")} greift nicht an (Gelöbnismarke)`); } // Promise of Loyalty (Nacht 28.11.2026)
     if(attackers.length && atkTarget === me.id) attackers = botPrisonTax(attackers); // Ghostly Prison (Nacht 24.11.2026)
     if(attackers.length){
+      atkKeywords(attackers, false, atkTarget); // Exalted, Dethrone, Mentor (Nacht 05.12.2026)
       attackers.forEach(c => { if(!kwHas(c, "vigilance")) c.tap = true; });
       botChanged();
       attackers.forEach(c => fxSend({kind:"arrow", style:"attack", from:{u:c.u}, to:{pid:atkTarget}}));
@@ -3596,6 +3615,7 @@ function openAttackDialog(preTarget){
     closeModal();
     S.atkTo = Object.fromEntries(chosen); // Silumgar (Nacht 30.11.2026): verteidigender Spieler pro Angreifer
     markOnAttack(attackers);
+    atkKeywords(attackers, true, def); // Exalted, Dethrone, Mentor (Nacht 05.12.2026)
     { const k = new Set([...chosen.values()].filter(pid => pid && pid !== me.id)).size; attackers.filter(c => /^Melee\b/im.test(c.o || "")).forEach(c => { c.pump = {p:((c.pump && c.pump.p) || 0) + k, t:((c.pump && c.pump.t) || 0) + k}; act(`${c.n}: Melee +${k}/+${k}`); }); } // Tifa (Nacht 02.12.2026)
     mobilize(attackers, chosen);
     if(abilAuto() && [...S.bf, ...archActive()].some(x => !x.fd && ATK_JOIN_RE.some(r => r.test(x.o || "")))){ S.atkJoin = []; await queued(() => {}); joinAttack(attackers, chosen, def); }
@@ -13412,6 +13432,7 @@ function abilEvent(ev, extraSrc){
   if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c) && ev.c.fireb && ev.c.fireb.key === turnKey()){ S.pool.R = (S.pool.R || 0) + ev.c.fireb.n; act(`${ev.c.n}: Firebending ${ev.c.fireb.n} – +${"{R}".repeat(ev.c.fireb.n)} bis Ende des Kampfes`); } // Fire Nation Palace
   if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c) && !ev.c.noAb){ const fb = String(ev.c.o || "").match(FIREBEND_RE); if(fb){ S.pool.R = (S.pool.R || 0) + +fb[1]; act(`${ev.c.n}: Firebending ${fb[1]} – +${"{R}".repeat(+fb[1])} bis Ende des Kampfes`); } } // Nacht 23.11.2026
   if(ev && ev.kind === "cast" && ev.c) LAST_CAST = ev.c;
+  if(ev && ev.kind === "cast" && ev.c && typeof S !== "undefined" && S.bf && S.bf.some(y => kwInst(y, "extort"))){ const sp = ev.c; queued(() => extortOnCast(sp)); } // Extort (Nacht 05.12.2026)
   if(ev && ev.kind === "oppCast" && ev.c && /\{[^}]*U[^}]*\}/.test(ev.c.mc || "")) S.oppBlueKey = turnKey();
   if(ev && ev.kind === "oppCast" && S) S.oppCastSince = true; // «no opponent cast a spell since your last turn ended»
   if(ev && (ev.kind === "oppCast" || ev.kind === "oppDraw") && ev.pid && ev.nth == null){ const k = `${ev.kind}|${ev.pid}|${turnKey()}`; OPP_COUNT[k] = (OPP_COUNT[k] || 0) + 1; ev.nth = OPP_COUNT[k]; }
@@ -15112,7 +15133,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-10";
+const APP_VERSION = "2026.12.05-11";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -189,6 +189,26 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const su3 = C('Snake Umbra'); su3.eq = be.u; put(su3); const o = opp('KI-Riese', {pw:6, tg:6}); w.__o = o; ev('resolveCombat([window.__o], new Map([[window.__o.u, window.__be]]), true)'); await wait(50);
     check(S().bf.includes(be) && !S().bf.includes(su3), 'Umbra armor: im Kampf geblockt und gerettet');
     ev('applyHitToCard(window.__be, {kind:"destroy", src:"Test"}, false)'); check(!S().bf.includes(be), 'ohne Aura: Bär wird zerstört'); }
+
+  // Skulk: nicht blockbar durch Kreaturen mit grösserer Stärke
+  await reset(); { const g = C('Gollum, Obsessed Stalker', {pw:2, tg:2}); put(g); const big = opp('KI-Gross', {pw:3, tg:3}), eq = opp('KI-Gleich', {pw:2, tg:2});
+    check(!ev('canBlock')(big, g) && ev('canBlock')(eq, g), 'Skulk: 3er-Blocker nein, 2er-Blocker ja'); }
+  // Exalted: allein angreifen → +1/+1 je Exalted; mit zwei Angreifern nichts; auch bei der KI
+  await reset(); { const nh = C('Noble Hierarch', {pw:0, tg:1}); const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}), b2 = N('Bär2', 'Creature — Bear', '', {pw:2, tg:2}); put(nh, be, b2);
+    w.__l = [be]; ev('atkKeywords(window.__l, true, BOT_ID)'); check(pt(be) === '3/3', `Exalted: Bär allein 3/3 (${pt(be)})`);
+    ev('clearPumps()'); w.__l = [be, b2]; ev('atkKeywords(window.__l, true, BOT_ID)'); check(pt(be) === '2/2' && pt(b2) === '2/2', 'Exalted: zwei Angreifer → nichts');
+    w.__nh = C('Noble Hierarch', {pw:0, tg:1}); ev('BOT.bf.push(window.__nh)'); const o = opp('KI-Bär', {pw:2, tg:2}); w.__l = [o]; ev('withBot(BOT_ID, () => atkKeywords(window.__l, false, me.id))');
+    check(ev('power')(o) === 3 && ev('BOT.eot.length') >= 1, `Exalted bei der KI: 3 Stärke, endet am Zugende (${ev('power')(o)})`); ev('botClearEot()'); check(ev('power')(o) === 2, 'Exalted bei der KI: am Zugende wieder 2'); }
+  // Dethrone: Angriff auf den Spieler mit den meisten Leben → +1/+1-Marke
+  await reset(); { const og = C('Treasonous Ogre', {pw:2, tg:3}); put(og); ev('BOT.life = 25'); w.__l = [og]; ev('S.atkTo = {}'); S().atkTo[og.u] = BID; ev('atkKeywords(window.__l, true, BOT_ID)'); check((og.c || 0) === 1, 'Dethrone: KI hat am meisten Leben → Marke');
+    ev('BOT.life = 10'); ev('atkKeywords(window.__l, true, BOT_ID)'); check((og.c || 0) === 1, 'Dethrone: KI hat weniger Leben → keine weitere Marke'); }
+  // Mentor: +1/+1-Marke auf einen schwächeren Angreifer
+  await reset(); { const lw = C('Legion Warboss', {pw:2, tg:2}); const gob = N('Goblin', 'Token Creature — Goblin', '', {pw:1, tg:1}); put(lw, gob); w.__l = [lw, gob]; ev('atkKeywords(window.__l, true, BOT_ID)');
+    check((gob.c || 0) === 1 && !(lw.c || 0), 'Mentor: Goblin erhält die Marke'); }
+  // Extort: nach einem Zauber {W/B} zahlen → KI verliert 1, ich erhalte 1
+  await reset(); { const cg = C('Crypt Ghast', {pw:2, tg:2}); put(cg); ev('S.pool.B = 1'); const l0 = S().life, b0 = ev('BOT.life');
+    ev('abilEvent')({kind:'cast', c:ev('newCard')({n:'Zauber', type:'Sorcery', o:'', img:null})}); await wait(300); await click('Ja'); await wait(300); await click('Bezahlen') || await click('OK'); await wait(200); await drain();
+    check(S().life === l0 + 1 && ev('BOT.life') === b0 - 1, `Extort: KI −1, ich +1 (${S().life - l0}, ${ev('BOT.life') - b0})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
