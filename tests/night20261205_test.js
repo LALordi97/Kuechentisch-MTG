@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast", "Mystic Remora", "Deep Forest Hermit", "Timeless Witness", "Sacred Cat", "Ephemerate", "Metallic Rebuke", "Burnout Bashtronaut", "Howlsquad Heavy", "Perilous Snare"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast", "Mystic Remora", "Deep Forest Hermit", "Timeless Witness", "Sacred Cat", "Ephemerate", "Metallic Rebuke", "Burnout Bashtronaut", "Howlsquad Heavy", "Perilous Snare", "Everflowing Chalice", "Shattering Spree"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -246,6 +246,34 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(ev('S.speed') === 4 && ev('kwHas')(bb, 'double strike'), `Max speed: 4, Bashtronaut mit Doppelschlag (${ev('S.speed')})`);
     check(ev('(manaChoices(window.__h) || []).length') > 0, 'Howlsquad Heavy: Mana-Fähigkeit bei Max speed frei');
     ev('TURN.active = BOT_ID; S.speed = 2; S.speedKey = null'); ev('lifeChanged(BOT_ID, -1)'); check(ev('S.speed') === 2, 'im Zug der KI steigt die Geschwindigkeit nicht'); ev('TURN.active = me.id'); }
+
+  // Multikicker: Everflowing Chalice zweimal gekickt → zwei Ladungsmarken, {C}{C}
+  await reset(); { const ch = C('Everflowing Chalice'); w.__ch = ch; const pr = ev('castCosts(window.__ch)'); await wait(150); d.querySelector('#askN').value = '2'; await click('Weiter'); const ok = await pr;
+    check(ok && ch.kickN === 2 && /\{2\}\{2\}/.test(ch.payMc || ''), `Multikicker: 2×, Kosten ${ch.payMc}`);
+    put(ch); ev('manaEnter')(ch); check(ch.c === 2 && ch.cn === 'charge', `Multikicker: 2 Ladungsmarken (${ch.c}, ${ch.cn})`);
+    const mo = ev('JSON.stringify(manaChoices(window.__ch))'); check(/"add":\["C","C"\]/.test(mo), `Everflowing Chalice: {C}{C} (${mo.slice(0, 120)})`); }
+  // Replicate: Shattering Spree einmal repliziert → zwei Artefakte zerstört
+  await reset(); { w.__a1 = N('KI-Stein', 'Artifact', ''); w.__a2 = N('KI-Ring', 'Artifact', ''); ev('BOT.bf.push(window.__a1, window.__a2); botChanged(); commit()'); const ss2 = C('Shattering Spree'); S().hand.push(ss2); ev('S.pool.R = 2; commit()');
+    const pr = ev('castSpell')(ss2.u); await wait(200); if(d.querySelector('#askN')){ d.querySelector('#askN').value = '1'; await click('Weiter'); } await wait(200); await click('Bezahlen') || await click('OK'); await wait(250);
+    await clickCard('KI-Stein'); await wait(250); await clickCard('KI-Ring'); await wait(250); await drain(); await pr; await wait(100);
+    check(!ev('BOT.bf').some(c => /KI-Stein|KI-Ring/.test(c.n)), `Replicate: beide Artefakte zerstört (${ev('BOT.bf').map(c => c.n)})`); }
+
+  // Schlüsselwörter ohne Karte aus den Top-Decks (Testkarten nur mit dem Schlüsselwort): Intimidate, Horsemanship, Battle cry, Afflict, Annihilator, Living weapon
+  await reset(); { const it = N('Schreck', 'Creature — Horror', 'Intimidate', {pw:2, tg:2, mc:'{1}{B}'}); const hm = N('Reiter', 'Creature — Human', 'Horsemanship', {pw:2, tg:2, mc:'{1}{G}'}); put(it, hm);
+    const bl1 = opp('KI-Schwarz', {pw:1, tg:1, mc:'{B}'}), bl2 = opp('KI-Grün', {pw:1, tg:1, mc:'{G}'}), bl3 = opp('KI-Golem', {pw:1, tg:1, type:'Artifact Creature — Golem'});
+    check(ev('canBlock')(bl1, it) && !ev('canBlock')(bl2, it) && ev('canBlock')(bl3, it), 'Intimidate: nur gleiche Farbe oder Artefakt-Kreatur blockt');
+    check(!ev('canBlock')(bl2, hm), 'Horsemanship: ohne Horsemanship kein Block'); }
+  await reset(); { const bc = N('Rufer', 'Creature — Goblin', 'Battle cry', {pw:1, tg:1}), be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(bc, be); w.__l = [bc, be]; ev('atkKeywords(window.__l, true, BOT_ID)');
+    check(pt(be) === '3/2' && pt(bc) === '1/1', `Battle cry: Bär 3/2, Rufer selbst 1/1 (${pt(be)}, ${pt(bc)})`); }
+  await reset(); { const af = N('Quäler', 'Creature — Horror', 'Afflict 2', {pw:3, tg:3}); put(af); const o = opp('KI-Wand', {pw:0, tg:5}); const b0 = ev('BOT.life'); w.__a = af; w.__o = o;
+    ev('resolveCombat([window.__a], new Map([[window.__a.u, window.__o]]), false)'); await wait(50); check(ev('BOT.life') === b0 - 2, `Afflict: geblockt → KI verliert 2 (${ev('BOT.life') - b0})`); }
+  await reset(); { const an = N('Eldrazi', 'Creature — Eldrazi', 'Annihilator 1', {pw:5, tg:5}); put(an); opp('KI-Wicht', {pw:1, tg:1}); w.__l = [an]; ev('atkKeywords(window.__l, true, BOT_ID)'); await wait(200);
+    check(!ev('BOT.bf').some(c => c.n === 'KI-Wicht'), 'Annihilator 1: KI opfert eine bleibende Karte');
+    const mine2 = N('Mein Land', 'Basic Land — Forest', ''); put(mine2); w.__o2 = ev('newCard')({n:'KI-Eldrazi', type:'Creature — Eldrazi', o:'Annihilator 1', pw:5, tg:5, img:null}); ev('BOT.bf.push(window.__o2)');
+    ev('withBot(BOT_ID, () => atkKeywords([window.__o2], false, me.id))'); await wait(200); await clickCard('Mein Land'); await wait(50); await click('Fertig') || await click('OK') || await click('Übernehmen'); await wait(150); await drain();
+    check(!S().bf.includes(mine2) && S().gy.includes(mine2), 'Annihilator der KI: ich opfere mein Land'); }
+  await reset(); { const lw = N('Speer', 'Artifact — Equipment', 'Living weapon\nEquipped creature gets +2/+2.\nEquip {2}'); put(lw); ev('manaEnter')(lw); const g = S().bf.find(c => c.n === 'Phyrexian Germ');
+    check(!!g && lw.eq === g.u && pt(g) === '2/2', `Living weapon: Keim 2/2 mit Speer (${g && pt(g)})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
