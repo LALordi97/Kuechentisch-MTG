@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -178,6 +178,17 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     w.__sc = sc; const pr = ev('crewVehicle(window.__sc, 1)'); await wait(150); await clickCard('Bär'); await wait(50); await click('Fertig') || await click('OK') || await click('Übernehmen'); await wait(150); await pr;
     check(ev('isCreature')(sc) && be.tap && ev('power')(sc) === 3, `Crew: Copter ist eine 3/3-Kreatur, Bär getappt (${ev('isCreature')(sc)}, ${be.tap})`);
     ev('TURN.n = 21'); check(!ev('isCreature')(sc), 'Crew: im nächsten Zug wieder keine Kreatur'); }
+
+  // Snake Umbra: +1/+1, Kampfschaden an den Gegner → Karte (freiwillig); Umbra armor rettet die Kreatur bei Zerstören, tödlichem Schaden und im Kampf
+  await reset(); { const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); const su = C('Snake Umbra'); su.eq = be.u; put(be, su);
+    check(pt(be) === '3/3', `Snake Umbra: Bär 3/3 (${pt(be)})`);
+    const h0 = S().hand.length; ev('abilEvent')({kind:'combatDamage', c:be, pid:BID, much:3, first:true}); await wait(300); await click('Ja'); await wait(200); await click('Ja'); await wait(200); await drain();
+    check(S().hand.length === h0 + 1, `Snake Umbra: Kampfschaden → eine Karte (${S().hand.length - h0})`);
+    w.__be = be; ev('applyHitToCard(window.__be, {kind:"destroy", src:"Test"}, false)'); check(S().bf.includes(be) && !S().bf.includes(su) && S().gy.includes(su), 'Umbra armor: Zerstören → Aura weg, Bär bleibt');
+    const su2 = C('Snake Umbra'); su2.eq = be.u; put(su2); ev('applyHitToCard(window.__be, {kind:"damage", amount:5, src:"Test"}, false)'); check(S().bf.includes(be) && !S().bf.includes(su2), 'Umbra armor: tödlicher Schaden → Aura weg, Bär bleibt');
+    const su3 = C('Snake Umbra'); su3.eq = be.u; put(su3); const o = opp('KI-Riese', {pw:6, tg:6}); w.__o = o; ev('resolveCombat([window.__o], new Map([[window.__o.u, window.__be]]), true)'); await wait(50);
+    check(S().bf.includes(be) && !S().bf.includes(su3), 'Umbra armor: im Kampf geblockt und gerettet');
+    ev('applyHitToCard(window.__be, {kind:"destroy", src:"Test"}, false)'); check(!S().bf.includes(be), 'ohne Aura: Bär wird zerstört'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

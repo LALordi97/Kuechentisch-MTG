@@ -2357,6 +2357,7 @@ function applyRemovalToMe(card, rem){
   const zone = rem.kind === "exile" ? "ex" : rem.kind === "bounce" ? "hand" : "gy";
   botLog(`${card.n} trifft ${t.fd ? "eine verdeckte Karte" : t.n}`);
   fxSend({kind:"arrow", style:"hit", from:{pid:BOT_ID}, to:{u:t.u}});
+  if(zone === "gy" && /^(destroy|damage)$/.test(rem.kind || "") && umbraSave(t)) return true; // Umbra armor (Nacht 05.12.2026)
   moveCard(t.u, zone);
   return true;
 }
@@ -3460,14 +3461,14 @@ function resolveCombat(attackers, blocks, attackerIsBot){
     if(r.dmg > 0) abilEvent({kind:"combatDamageToYou", much:r.dmg, pid:BOT_ID});
     if(r.cmdDmg){ S.cmd[BOT_ID] = (S.cmd[BOT_ID] || 0) + r.cmdDmg; }
     r.deadA.forEach(c => botToZone(c, "gy"));
-    r.deadB.forEach(c => moveCard(c.u, "gy"));
+    r.deadB.forEach(c => { if(!umbraSave(c)) moveCard(c.u, "gy"); }); // umbraSave: Nacht 05.12.2026
   } else {
     if(r.to1.length && BOT.life !== 1){ botLog(`${r.to1[0].n}: Leben wird 1 (war ${BOT.life})`); BOT.life = 1; } // Master of Cruelties (Nacht 05.12.2026)
     BOT.life -= r.dmg; S.life += r.gain;
     if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } // Toxic (Nacht 03.12.2026)
     combatHitEvents(r.hits, BOT_ID);
     r.deadB.forEach(c => botToZone(c, "gy"));
-    r.deadA.forEach(c => moveCard(c.u, "gy"));
+    r.deadA.forEach(c => { if(!umbraSave(c)) moveCard(c.u, "gy"); });
   }
   botLog(`Kampf: ${r.lines.join("; ")}. ${attackerIsBot ? (me.name || "Du") : botName()} verliert ${r.dmg} Leben.`);
   if(S.life <= 0) botLog(`gewinnt das Spiel, ${me.name ? me.name + " ist" : "du bist"} auf ${S.life} Leben`);
@@ -3645,7 +3646,7 @@ function receiveBlocks(m){
   S.life += r.gain;
   if(r.to1.length){ const l = Number((others[P.target] || {}).life) || 0; if(l > 1) hitOpponent(P.target, {kind:"loss", amount:l - 1, src:r.to1[0].n}); else if(l < 1) hitOpponent(P.target, {kind:"heal", amount:1 - l, src:r.to1[0].n}); } // Master of Cruelties (Nacht 05.12.2026)
   combatHitEvents(r.hits, P.target);
-  r.deadA.forEach(c => moveCard(c.u, "gy"));
+  r.deadA.forEach(c => { if(!umbraSave(c)) moveCard(c.u, "gy"); });
   const who = displayName(P.target);
   act(`Kampf gegen ${who}: ${r.lines.join("; ") || "keine Angreifer mehr"}${r.gain ? `. Lebensverknüpfung +${r.gain}` : ""}`);
   sendTo(P.target, {t:"cres", cid:m.cid, dmg:r.dmg, cmdDmg:r.cmdDmg, hn:(r.hits || []).filter(h => h.amount > 0).length, dead:r.deadB.map(b => b.u)});
@@ -3654,7 +3655,7 @@ function receiveBlocks(m){
 function receiveCombatResult(m){
   const fogAll = fogAllCombat(); if(fogAll && ((parseInt(m.dmg, 10) || 0) > 0 || (Array.isArray(m.dead) && m.dead.length))) act("Aller Kampfschaden wird diesen Zug verhindert"); // Nacht 05.12.2026 (Fog u. ä.)
   const dmg = fogAll ? 0 : Math.max(0, Math.min(999, parseInt(m.dmg, 10) || 0));
-  (Array.isArray(m.dead) && !fogAll ? m.dead : []).forEach(u => { if(S.bf.some(c => c.u === u)) moveCard(u, "gy"); });
+  (Array.isArray(m.dead) && !fogAll ? m.dead : []).forEach(u => { const c = S.bf.find(x => x.u === u); if(c && !umbraSave(c)) moveCard(u, "gy"); });
   if(emissaryType() === "Creature" && dmg > 0){ act(`${dmg} Kampfschaden verhindert (Serra's Emissary: Schutz vor Kreaturen)`); m.dmg = 0; }
   let dmg2 = emissaryType() === "Creature" ? 0 : dmg;
   if(dmg2 > 0 && S.molten){ act(`Approach My Molten Realm: Kampfschaden verdoppelt (${dmg2} → ${dmg2 * 2})`); dmg2 *= 2; }
@@ -3995,10 +3996,10 @@ function applyHitToCard(c, m, isBot){
   if(m.kind === "damage"){
     if(!isBot && amt > 0 && S.bf.includes(c)) noteDealt(c, amt); // Enrage (Nacht 05.12.2026)
     if(c.tg == null){ return `${amt} Schaden an ${name} (Widerstand unbekannt, bitte selbst prüfen)`; }
-    if(amt >= tough(c) && !kwHas(c, "indestructible")){ if(c.regen === turnKey()){ delete c.regen; c.tap = true; return `${amt} Schaden an ${name} – regeneriert (getappt)`; } move("gy"); return `${amt} Schaden an ${name}, sie stirbt`; }
+    if(amt >= tough(c) && !kwHas(c, "indestructible")){ if(!isBot && umbraSave(c)) return `${amt} Schaden an ${name} – Umbra armor rettet sie`; if(c.regen === turnKey()){ delete c.regen; c.tap = true; return `${amt} Schaden an ${name} – regeneriert (getappt)`; } move("gy"); return `${amt} Schaden an ${name}, sie stirbt`; }
     return `${amt} Schaden an ${name}, sie überlebt`;
   }
-  if(m.kind === "destroy"){ if(kwHas(c, "indestructible")) return `${name} ist unzerstörbar`; if(c.regen === turnKey() && !m.noRegen){ delete c.regen; c.tap = true; return `${name} regeneriert (getappt)`; } move("gy"); return `zerstört ${name}`; }
+  if(m.kind === "destroy"){ if(kwHas(c, "indestructible")) return `${name} ist unzerstörbar`; if(!isBot && umbraSave(c)) return `${name}: Umbra armor – stattdessen wird die Aura zerstört`; if(c.regen === turnKey() && !m.noRegen){ delete c.regen; c.tap = true; return `${name} regeneriert (getappt)`; } move("gy"); return `zerstört ${name}`; }
   if(m.kind === "exile"){ move("ex"); return `verbannt ${name}`; }
   if(m.kind === "bounce"){ move("hand"); return `schickt ${name} auf die Hand zurück`; }
   if(m.kind === "tap"){ c.tap = true; return `tappt ${name}`; }
@@ -8956,11 +8957,18 @@ function damageTarget(t, n, src){
   } else if(t.mine){ const r = applyHitToCard(t.card, {kind:"damage", amount:n}, false); act(`${src.n}: ${r}`); }
   else { hitOpponent(t.pid, {kind:"damage", amount:n, card:t.card.u, src:src.n}); }
 }
+/* Nacht 05.12.2026: Umbra armor (Totem armor) – würde meine verzauberte Kreatur zerstört (auch durch tödlichen Schaden), wird stattdessen die Aura zerstört */
+const UMBRA_RE = /^(?:Umbra|Totem) armor\b/im;
+function umbraSave(c){
+  if(!c || typeof S === "undefined" || !S || !S.bf.includes(c)) return false;
+  const u = S.bf.find(x => !x.fd && x.eq === c.u && UMBRA_RE.test(noReminder(x.o || ""))); if(!u) return false;
+  moveCard(u.u, "gy"); delete c.dmg; act(`${u.n} (Umbra armor): ${c.n} wird nicht zerstört, stattdessen wird ${u.n} zerstört`); return true;
+}
 function actOnTarget(t, a, src){
   if(!t || t.kind !== "card") return;
   if(t.mine){
     const c = t.card;
-    if(a === "destroy"){ if(kwHas(c, "indestructible")) act(`${c.n} ist unzerstörbar`); else { moveCard(c.u, "gy"); act(`${src.n} zerstört ${c.n}`); } }
+    if(a === "destroy"){ if(kwHas(c, "indestructible")) act(`${c.n} ist unzerstörbar`); else if(!umbraSave(c)){ moveCard(c.u, "gy"); act(`${src.n} zerstört ${c.n}`); } }
     else if(a === "exile"){ moveCard(c.u, "ex"); act(`${src.n} verbannt ${c.n}`); }
     else if(a === "bounce"){ moveCard(c.u, "hand"); act(`${src.n} schickt ${c.n} auf die Hand`); }
     else if(a === "tap"){ c.tap = true; act(`${src.n} tappt ${c.n}`); }
@@ -13957,7 +13965,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, TEMPLE_RE, GOLDSPAN_RE, TITHES_ATK_RE, TITHES_BLK_RE, // Nacht 05.12.2026
+  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, TEMPLE_RE, GOLDSPAN_RE, TITHES_ATK_RE, TITHES_BLK_RE, UMBRA_RE, /^Enchanted creature gets \+1\/\+1 and has "Whenever this creature deals damage to an opponent, you may draw a card\."\.?$/, // Nacht 05.12.2026 (Snake Umbra: Bonus über attachBoost, Auslöser über die verliehenen Auslöser in abilEvent)
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
   /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
   /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
@@ -15104,7 +15112,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-9";
+const APP_VERSION = "2026.12.05-10";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
