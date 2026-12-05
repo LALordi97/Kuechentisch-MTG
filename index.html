@@ -2078,7 +2078,21 @@ function saveBot(){ BOTS[BOT_ID] = BOT; LS.set("kt-bots", BOTS); }
 function saveAI(){ LS.set("kt-ai", AI); }
 const claudeOn = () => AI.useClaude && !!AI.key;
 
-const isCreature = c => (/\bCreature\b/.test(c.type || "") || !!offBfType(c)) && !c.bestowed && !godOff(c) && !swiftOff(c);
+const isCreature = c => (/\bCreature\b/.test(c.type || "") || !!offBfType(c) || (!!c.crewKey && crewedNow(c))) && !c.bestowed && !godOff(c) && !swiftOff(c); // crewKey: Fahrzeuge (Nacht 05.12.2026)
+/* Nacht 05.12.2026: Crew – ein bemanntes Fahrzeug ist bis Ende des Zuges eine Artefakt-Kreatur */
+function crewedNow(c){ try{ return !!c && !!c.crewKey && /\bVehicle\b/.test(c.type || "") && c.crewKey === turnKey(); }catch(e){ return false; } }
+function crewN(c){ if(!c || !/\bVehicle\b/.test(c.type || "")) return 0; const m = noReminder(c.o || "").match(/^Crew (\d+)/m) || (c.kw || []).map(k => String(k).match(/^Crew (\d+)$/i)).find(Boolean); return m ? +m[1] : 0; }
+async function crewVehicle(v, n){
+  if(!S.bf.includes(v)) return;
+  if(crewedNow(v)){ toast(`${esc(v.n)} ist schon bemannt.`); return; }
+  const pool = S.bf.filter(x => x !== v && !x.fd && !x.tap && isCreature(x));
+  if(pool.reduce((a, x) => a + Math.max(0, power(x)), 0) < n){ toast(`Zu wenig Stärke zum Bemannen (Crew ${n}).`); return; }
+  const p = await pickCards(`${v.n} bemannen: Kreaturen mit zusammen Stärke ${n} oder mehr tappen`, pool, pool.length, {none:"Abbrechen"});
+  if(!p || !p.length) return;
+  const sum = p.reduce((a, x) => a + Math.max(0, power(x)), 0); if(sum < n){ toast(`Zusammen nur Stärke ${sum}, nötig sind ${n}.`); return; }
+  p.forEach(x => { x.tap = true; tapEvent(x); }); v.crewKey = turnKey();
+  act(`bemannt ${v.n} mit ${p.map(x => x.n).join(", ")} – bis Ende des Zuges eine ${power(v)}/${tough(v)}-Kreatur`); abilEvent({kind:"crewed", c:v}); commit();
+}
 /* Grist: «As long as Grist isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types» */
 function offBfType(c){
   if(!c || !c.o || String(c.o).indexOf("isn't on the battlefield, it's a") < 0) return "";
@@ -2725,6 +2739,22 @@ function heurPrecombat(){
   if(!held) botHasteCast(res); // KI verbessern (30.11.2026)
   botOverrun(); // KI verbessern (30.11.2026)
   if(!held) botEquip(); // Nacht 29.11.2026
+  botCrew(); // KI verbessern (05.12.2026)
+}
+/* KI verbessern (05.12.2026): Fahrzeuge bemannen – zuerst mit Kreaturen, die ohnehin nicht angreifen können (Einsatzverzögerung),
+   sonst mit schwächeren, wenn das Fahrzeug stärker ist als die getappten Angreifer zusammen. */
+function botCrew(){
+  let done = false;
+  for(const v of BOT.bf.filter(x => !x.fd && crewN(x) && !crewedNow(x) && !x.tap && !x.sick && power(x) > 0)){
+    const n = crewN(v), pool = BOT.bf.filter(x => x !== v && !x.fd && !x.tap && isCreature(x) && !crewN(x));
+    const sick = pool.filter(x => x.sick && !botHaste(x)).sort((a, b) => power(a) - power(b)), able = pool.filter(x => !(x.sick && !botHaste(x))).sort((a, b) => power(a) - power(b));
+    const use = []; let sum = 0, lost = 0;
+    for(const x of [...sick, ...able]){ if(sum >= n) break; if(power(x) <= 0) continue; use.push(x); sum += power(x); if(!sick.includes(x)) lost += power(x); }
+    if(sum < n || lost >= power(v)) continue;
+    use.forEach(x => { x.tap = true; }); v.crewKey = turnKey(); botLog(`bemannt ${v.n} mit ${use.map(x => x.n).join(", ")}`); done = true;
+  }
+  if(done){ botChanged(); commit(); }
+  return done;
 }
 /* KI verbessern (03.12.2026): Was die KI für meinen Zug zurückgehalten hat (Spontanzauber-Removal, Kartenziehen, Kreaturen mit Flash),
    wirkt sie am Ende meines Zuges – vor ihrem Enttappschritt, mit den Ländern, die noch ungetappt sind. Sonst verfällt das Mana. */
@@ -3057,11 +3087,22 @@ function botDefenders(){
 }
 /* Ghostly Prison, Propaganda: die KI zahlt {N} pro Angreifer oder greift mit weniger an */
 function botPrisonTax(attackers){
-  const per = S.bf.filter(x => !x.fd && PRISON_RE.test(x.o || "")).reduce((a, x) => a + +noReminder(x.o).match(PRISON_RE)[1], 0); if(!per) return attackers;
-  const src = S.bf.filter(x => !x.fd && PRISON_RE.test(x.o || "")).map(x => x.n).join(", ");
+  const tith = S.bf.filter(x => !x.fd && !x.tap && !x.noAb && TITHES_ATK_RE.test(noReminder(x.o || ""))); // Archangel of Tithes (Nacht 05.12.2026): nur ungetappt
+  const per = S.bf.filter(x => !x.fd && PRISON_RE.test(x.o || "")).reduce((a, x) => a + +noReminder(x.o).match(PRISON_RE)[1], 0) + tith.reduce((a, x) => a + +noReminder(x.o).match(TITHES_ATK_RE)[1], 0); if(!per) return attackers;
+  const src = [...S.bf.filter(x => !x.fd && PRISON_RE.test(x.o || "")), ...tith].map(x => x.n).join(", ");
   let atk = attackers.slice().sort((a, b) => power(b) - power(a));
   while(atk.length){ const p = planPayment("", per * atk.length); if(p && !p.srcs.some(c => atk.includes(c))){ payPlan(p); botLog(`zahlt {${per * atk.length}} für ${atk.length} Angreifer (${src})`); return atk; } atk.pop(); }
   botLog(`kann ${src} nicht bezahlen und greift nicht an`); return [];
+}
+/* Archangel of Tithes (Nacht 05.12.2026): greift sie an, zahlt die blockende KI {1} je Blocker, sonst blockt sie weniger */
+const TITHES_ATK_RE = /^As long as this creature is untapped, creatures can't attack you or planeswalkers you control unless their controller pays \{(\d+)\} for each of those creatures\.?$/m;
+const TITHES_BLK_RE = /^As long as this creature is attacking, creatures can't block unless their controller pays \{(\d+)\} for each of those creatures\.?$/m;
+function botBlockTax(blocks, attackers){
+  const tl = (attackers || []).filter(a => S.bf.includes(a) && !a.noAb && TITHES_BLK_RE.test(noReminder(a.o || ""))); if(!tl.length || !blocks || !blocks.size) return blocks;
+  const per = tl.reduce((s, a) => s + +noReminder(a.o).match(TITHES_BLK_RE)[1], 0);
+  const order = [...blocks.entries()].sort((x, y) => threatScore(attackers.find(a => a.u === y[0]) || {}) - threatScore(attackers.find(a => a.u === x[0]) || {}));
+  while(order.length){ const p = planPayment("", per * order.length); if(p && !p.srcs.some(c => order.some(([, b]) => b === c))){ payPlan(p); botLog(`zahlt {${per * order.length}} für ${order.length} Blocker (${tl.map(a => a.n).join(", ")})`); return new Map(order); } order.pop(); }
+  botLog(`kann ${tl.map(a => a.n).join(", ")} nicht bezahlen und blockt nicht`); return new Map();
 }
 function botPickTarget(fixed){
   const opts = botDefenders().map(d => { const atk = fixed ? fixed.slice() : botChooseAttackers(d); const dmg = atk.reduce((s, a) => s + power(a), 0);
@@ -3632,7 +3673,7 @@ async function botDefend(attackers, remote, attackerId){
         break;
       }
     }
-    const blocks = botChooseBlocks(attackers.filter(live));
+    const blocks = botBlockTax(botChooseBlocks(attackers.filter(live)), attackers.filter(live)); // botBlockTax: Nacht 05.12.2026
     if(!remote) botCombatTrick(attackers.filter(live), blocks); // Fern-Kampf überträgt Pumps nicht (combatInfo)
     return blocks;
   } finally { botBusy = false; botChanged(); }
@@ -12934,6 +12975,7 @@ function trigMatches(ab, src, ev){
   if(ev.kind === "crime") return /^an opponent commits a crime$/i.test(cond);
   if(/^this creature attacks a player and isn't blocked$/i.test(cond) && MASTER_RE.test(noReminder(src.o || ""))) return false; // Master of Cruelties: läuft in computeCombat
   if(new RegExp(`^(?:this creature|${SELF}) attacks or becomes the target of a spell$`, "i").test(cond)) return (ev.kind === "attack" || ev.kind === "spellTargetsMine") && ev.c === src; // Goldspan Dragon (Nacht 05.12.2026; nur eigene Zauber als Ziel-Quelle)
+  if(new RegExp(`^(?:this Vehicle|${SELF}) becomes crewed(?: for the first time each turn)?$`, "i").test(cond)) return ev.kind === "crewed" && ev.c === src; // Nacht 05.12.2026
   if(/^a player attacks$/i.test(cond)) return (ev.kind === "attack" && !!ev.first) || ev.kind === "attackedYou"; // Norn's Decree (Nacht 05.12.2026)
   if(ev.kind === "dealtDmg"){ const dm = cond.match(new RegExp(`^(?:this creature|${SELF}) is dealt damage$|^an? ([A-Z][a-z]+) you control is dealt damage$`, "i")); return !!dm && !!ev.c && (dm[1] ? (S.bf.includes(ev.c) || S.gy.includes(ev.c)) && typeMatch(ev.c, dm[1]) : ev.c === src); } // Enrage (Nacht 05.12.2026)
   if(ev.kind === "ringTempts") return /^the Ring tempts you$/i.test(cond); // Nazgûl (Nacht 27.11.2026)
@@ -13711,6 +13753,7 @@ function abilMenuItems(c, zone){
         delete t.payMc;
       })});
     }
+    { const n = crewN(c); if(n && !crewedNow(c)) items.push({l:`Bemannen (Crew ${n})`, f:() => queued(() => crewVehicle(c, n))}); } // Nacht 05.12.2026
     abs.filter(a => a.kind === "equip").forEach(a => items.push({l:`Ausrüsten ${puresteelOn() ? "{0}" : a.cost}`, f:() => queued(async () => { const t = await pickTarget(`${c.n} ausrüsten an …`, "target creature you control", false); if(!t) return; const fa = forgeFree(); if(puresteelOn()) act(`Metalcraft: Ausrüsten für {0}`); else if(fa){ S.forgeKey = turnKey(); act(`${fa.n}: erstes Ausrüsten in diesem Zug für {0}`); } else if(!(await payFor({n:`Ausrüsten ${c.n}`, mc:a.cost, type:"Ability"}))) return; c.eq = t.card.u; act(`rüstet ${t.card.n} mit ${c.n} aus`); commit(); })}));
   }
   if(zone === "hand"){
@@ -13879,7 +13922,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, TEMPLE_RE, GOLDSPAN_RE, // Nacht 05.12.2026
+  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, TEMPLE_RE, GOLDSPAN_RE, TITHES_ATK_RE, TITHES_BLK_RE, // Nacht 05.12.2026
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
   /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
   /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
@@ -15026,7 +15069,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-4";
+const APP_VERSION = "2026.12.05-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

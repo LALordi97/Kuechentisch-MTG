@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -164,6 +164,20 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   await reset(); { const gd = C('Goldspan Dragon', {pw:4, tg:4}); const tr = N('Treasure', 'Token Artifact — Treasure', '{T}, Sacrifice this token: Add one mana of any color.', {tok:true}); put(gd, tr);
     const ab = abil(gd, /create a Treasure token/); w.__g = gd; w.__ab = ab; check(ev('trigMatches(window.__ab, window.__g, {kind:"attack", c:window.__g})') && ev('trigMatches(window.__ab, window.__g, {kind:"spellTargetsMine", c:window.__g})') && !ev('trigMatches(window.__ab, window.__g, {kind:"attack", c:{u:"x"}})'), 'Goldspan Dragon: Auslöser bei Angriff und als Ziel eines eigenen Zaubers');
     w.__t = tr; const opts = ev('JSON.stringify(manaChoices(window.__t))'); check(ev('manaChoices(window.__t).some(o => (o.add || []).length === 2 && o.add[0] === o.add[1])'), `Goldspan Dragon: Schatz hat eine Option mit zwei Mana (${opts.slice(0, 300)})`); }
+
+  // Archangel of Tithes: ungetappt → KI zahlt {1} je Angreifer; greift sie an → KI zahlt {1} je Blocker
+  await reset(); { const at = C('Archangel of Tithes', {pw:3, tg:5}); put(at); ev('BOT.bf.push(newCard({n:"Island", type:"Basic Land — Island", o:"({T}: Add {U}.)"})); botChanged()');
+    const a1 = opp('KI-A', {pw:2, tg:2}), a2 = opp('KI-B', {pw:3, tg:3}); w.__l = [a1, a2]; const r = ev('botPrisonTax(window.__l).map(c => c.n)'); check(r.length === 1 && r[0] === 'KI-B', `Archangel of Tithes: KI zahlt nur für einen Angreifer (${r})`);
+    at.tap = true; ev('BOT.bf.forEach(c => c.tap = false)'); const r2 = ev('botPrisonTax(window.__l).length'); check(r2 === 2, `Archangel of Tithes: getappt → keine Steuer (${r2})`);
+    at.tap = false; ev('BOT.bf.forEach(c => c.tap = false)'); const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(be); w.__at = at; w.__be = be;
+    const bl = ev('(() => { const m = new Map([[window.__at.u, BOT.bf.find(c => c.n === "KI-A")], [window.__be.u, BOT.bf.find(c => c.n === "KI-B")]]); return botBlockTax(m, [window.__at, window.__be]).size; })()');
+    check(bl === 1, `Archangel of Tithes: KI zahlt nur für einen Blocker (${bl})`); }
+  // Crew: Smuggler's Copter mit einem Bären bemannen → bis Ende des Zuges eine Kreatur
+  await reset(); { const sc = C("Smuggler's Copter", {pw:3, tg:3}); const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(sc, be);
+    check(!ev('isCreature')(sc) && ev('crewN')(sc) === 1, 'Crew: Fahrzeug ist zuerst keine Kreatur, Crew 1');
+    w.__sc = sc; const pr = ev('crewVehicle(window.__sc, 1)'); await wait(150); await clickCard('Bär'); await wait(50); await click('Fertig') || await click('OK') || await click('Übernehmen'); await wait(150); await pr;
+    check(ev('isCreature')(sc) && be.tap && ev('power')(sc) === 3, `Crew: Copter ist eine 3/3-Kreatur, Bär getappt (${ev('isCreature')(sc)}, ${be.tap})`);
+    ev('TURN.n = 21'); check(!ev('isCreature')(sc), 'Crew: im nächsten Zug wieder keine Kreatur'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
