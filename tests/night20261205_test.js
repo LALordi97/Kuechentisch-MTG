@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast", "Mystic Remora", "Deep Forest Hermit", "Timeless Witness", "Sacred Cat", "Ephemerate", "Metallic Rebuke", "Burnout Bashtronaut", "Howlsquad Heavy", "Perilous Snare", "Everflowing Chalice", "Shattering Spree", "Young Wolf", "River Kelpie", "Myr Enforcer", "Violent Outburst", "Ragavan, Nimble Pilferer", "Jaxis, the Troublemaker", "Reiterate", "Pawpatch Recruit", "Living End", "Fiery Temper", "Overlord of the Balemurk", "Impulsive Pilferer"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -178,6 +178,163 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     w.__sc = sc; const pr = ev('crewVehicle(window.__sc, 1)'); await wait(150); await clickCard('Bär'); await wait(50); await click('Fertig') || await click('OK') || await click('Übernehmen'); await wait(150); await pr;
     check(ev('isCreature')(sc) && be.tap && ev('power')(sc) === 3, `Crew: Copter ist eine 3/3-Kreatur, Bär getappt (${ev('isCreature')(sc)}, ${be.tap})`);
     ev('TURN.n = 21'); check(!ev('isCreature')(sc), 'Crew: im nächsten Zug wieder keine Kreatur'); }
+
+  // Snake Umbra: +1/+1, Kampfschaden an den Gegner → Karte (freiwillig); Umbra armor rettet die Kreatur bei Zerstören, tödlichem Schaden und im Kampf
+  await reset(); { const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); const su = C('Snake Umbra'); su.eq = be.u; put(be, su);
+    check(pt(be) === '3/3', `Snake Umbra: Bär 3/3 (${pt(be)})`);
+    const h0 = S().hand.length; ev('abilEvent')({kind:'combatDamage', c:be, pid:BID, much:3, first:true}); await wait(300); await click('Ja'); await wait(200); await click('Ja'); await wait(200); await drain();
+    check(S().hand.length === h0 + 1, `Snake Umbra: Kampfschaden → eine Karte (${S().hand.length - h0})`);
+    w.__be = be; ev('applyHitToCard(window.__be, {kind:"destroy", src:"Test"}, false)'); check(S().bf.includes(be) && !S().bf.includes(su) && S().gy.includes(su), 'Umbra armor: Zerstören → Aura weg, Bär bleibt');
+    const su2 = C('Snake Umbra'); su2.eq = be.u; put(su2); ev('applyHitToCard(window.__be, {kind:"damage", amount:5, src:"Test"}, false)'); check(S().bf.includes(be) && !S().bf.includes(su2), 'Umbra armor: tödlicher Schaden → Aura weg, Bär bleibt');
+    const su3 = C('Snake Umbra'); su3.eq = be.u; put(su3); const o = opp('KI-Riese', {pw:6, tg:6}); w.__o = o; ev('resolveCombat([window.__o], new Map([[window.__o.u, window.__be]]), true)'); await wait(50);
+    check(S().bf.includes(be) && !S().bf.includes(su3), 'Umbra armor: im Kampf geblockt und gerettet');
+    ev('applyHitToCard(window.__be, {kind:"destroy", src:"Test"}, false)'); check(!S().bf.includes(be), 'ohne Aura: Bär wird zerstört'); }
+
+  // Skulk: nicht blockbar durch Kreaturen mit grösserer Stärke
+  await reset(); { const g = C('Gollum, Obsessed Stalker', {pw:2, tg:2}); put(g); const big = opp('KI-Gross', {pw:3, tg:3}), eq = opp('KI-Gleich', {pw:2, tg:2});
+    check(!ev('canBlock')(big, g) && ev('canBlock')(eq, g), 'Skulk: 3er-Blocker nein, 2er-Blocker ja'); }
+  // Exalted: allein angreifen → +1/+1 je Exalted; mit zwei Angreifern nichts; auch bei der KI
+  await reset(); { const nh = C('Noble Hierarch', {pw:0, tg:1}); const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}), b2 = N('Bär2', 'Creature — Bear', '', {pw:2, tg:2}); put(nh, be, b2);
+    w.__l = [be]; ev('atkKeywords(window.__l, true, BOT_ID)'); check(pt(be) === '3/3', `Exalted: Bär allein 3/3 (${pt(be)})`);
+    ev('clearPumps()'); w.__l = [be, b2]; ev('atkKeywords(window.__l, true, BOT_ID)'); check(pt(be) === '2/2' && pt(b2) === '2/2', 'Exalted: zwei Angreifer → nichts');
+    w.__nh = C('Noble Hierarch', {pw:0, tg:1}); ev('BOT.bf.push(window.__nh)'); const o = opp('KI-Bär', {pw:2, tg:2}); w.__l = [o]; ev('withBot(BOT_ID, () => atkKeywords(window.__l, false, me.id))');
+    check(ev('power')(o) === 3 && ev('BOT.eot.length') >= 1, `Exalted bei der KI: 3 Stärke, endet am Zugende (${ev('power')(o)})`); ev('botClearEot()'); check(ev('power')(o) === 2, 'Exalted bei der KI: am Zugende wieder 2'); }
+  // Dethrone: Angriff auf den Spieler mit den meisten Leben → +1/+1-Marke
+  await reset(); { const og = C('Treasonous Ogre', {pw:2, tg:3}); put(og); ev('BOT.life = 25'); w.__l = [og]; ev('S.atkTo = {}'); S().atkTo[og.u] = BID; ev('atkKeywords(window.__l, true, BOT_ID)'); check((og.c || 0) === 1, 'Dethrone: KI hat am meisten Leben → Marke');
+    ev('BOT.life = 10'); ev('atkKeywords(window.__l, true, BOT_ID)'); check((og.c || 0) === 1, 'Dethrone: KI hat weniger Leben → keine weitere Marke'); }
+  // Mentor: +1/+1-Marke auf einen schwächeren Angreifer
+  await reset(); { const lw = C('Legion Warboss', {pw:2, tg:2}); const gob = N('Goblin', 'Token Creature — Goblin', '', {pw:1, tg:1}); put(lw, gob); w.__l = [lw, gob]; ev('atkKeywords(window.__l, true, BOT_ID)');
+    check((gob.c || 0) === 1 && !(lw.c || 0), 'Mentor: Goblin erhält die Marke'); }
+  // Extort: nach einem Zauber {W/B} zahlen → KI verliert 1, ich erhalte 1
+  await reset(); { const cg = C('Crypt Ghast', {pw:2, tg:2}); put(cg); ev('S.pool.B = 1'); const l0 = S().life, b0 = ev('BOT.life');
+    ev('abilEvent')({kind:'cast', c:ev('newCard')({n:'Zauber', type:'Sorcery', o:'', img:null})}); await wait(300); await click('Ja'); await wait(300); await click('Bezahlen') || await click('OK'); await wait(200); await drain();
+    check(S().life === l0 + 1 && ev('BOT.life') === b0 - 1, `Extort: KI −1, ich +1 (${S().life - l0}, ${ev('BOT.life') - b0})`); }
+
+  // Vanishing: drei Zeitmarken, je Versorgung eine weg, bei der letzten geopfert
+  await reset(); { const dh = C('Deep Forest Hermit', {pw:1, tg:1}); put(dh); ev('manaEnter')(dh); check(dh.time === 3, `Vanishing: 3 Zeitmarken (${dh.time})`);
+    await ev('upkeepKeywords()'); await ev('upkeepKeywords()'); check(S().bf.includes(dh) && dh.time === 1, `Vanishing: nach zwei Versorgungen noch 1 (${dh.time})`);
+    await ev('upkeepKeywords()'); check(!S().bf.includes(dh) && S().gy.includes(dh), 'Vanishing: letzte Marke → geopfert'); }
+  // Cumulative upkeep: zahlen hält Mystic Remora, nicht zahlen opfert
+  await reset(); { const mr = C('Mystic Remora'); put(mr); ev('S.pool.C = 1'); const pr = ev('upkeepKeywords()'); await wait(150); await click('Ja'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(150); await pr;
+    check(S().bf.includes(mr) && mr.age === 1, `Cumulative upkeep: {1} bezahlt, Altersmarke 1 (${mr.age})`);
+    const pr2 = ev('upkeepKeywords()'); await wait(150); await click('Nein'); await wait(150); await pr2; check(!S().bf.includes(mr) && S().gy.includes(mr), 'Cumulative upkeep: nicht bezahlt → geopfert'); }
+  // Rebound: Ephemerate aus der Hand → ins Exil; in der nächsten Versorgung gratis nochmals, danach in den Friedhof
+  await reset(); { const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(be); const ep = C('Ephemerate'); S().hand.push(ep); ev('S.pool.W = 1; commit()');
+    const pr = ev('castSpell')(ep.u); await wait(250); await click('Bezahlen') || await click('OK'); await wait(200); await clickCard('Bär'); await wait(250); await drain(); await pr; await wait(100);
+    check(S().ex.includes(ep) && ev('(S.rebound || []).length') === 1 && S().bf.some(c => c.n === 'Bär'), `Rebound: Ephemerate im Exil, Bär zurück (${S().ex.includes(ep)}, ${ev('(S.rebound || []).length')})`);
+    const pr2 = ev('upkeepKeywords()'); await wait(200); await click('Ja'); await wait(250); await clickCard('Bär'); await wait(250); await drain(); await pr2; await wait(100);
+    check(S().gy.includes(ep) && !S().ex.includes(ep) && ev('(S.rebound || []).length') === 0, `Rebound: zweites Mal gratis, danach im Friedhof (${S().gy.includes(ep)})`); }
+  // Embalm: Sacred Cat aus dem Friedhof → weisser Zombie-Katzen-Token mit Lifelink
+  await reset(); { const sc = C('Sacred Cat', {pw:1, tg:1}); S().gy.push(sc); ev('S.pool.W = 1; commit()'); w.__sc = sc; const pr = ev('embalmCast(window.__sc, "Embalm", "{W}")'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(150); await pr;
+    const t = S().bf.find(c => c.tok && c.n === 'Sacred Cat'); check(!!t && /Zombie Cat/.test(t.type) && pt(t) === '1/1' && S().ex.includes(sc), `Embalm: Token ${t && t.type} ${t && pt(t)}`); }
+  // Eternalize: Timeless Witness → schwarzer 4/4-Zombie, Eintritts-Auslöser holt eine Karte zurück
+  await reset(); { const tw = C('Timeless Witness', {pw:2, tg:1}); const op = N('Opt', 'Instant', ''); S().gy.push(op, tw); ev('S.pool.G = 7; commit()'); w.__tw = tw; const pr = ev('embalmCast(window.__tw, "Eternalize", "{5}{G}{G}")'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(300); await clickCard('Opt'); await wait(200); await drain(); await pr; await wait(100);
+    const t = S().bf.find(c => c.tok && c.n === 'Timeless Witness'); check(!!t && pt(t) === '4/4' && /Zombie Human Shaman/.test(t.type) && S().hand.includes(op), `Eternalize: 4/4-Token ${t && t.type}, Opt auf der Hand (${S().hand.includes(op)})`); }
+
+  // Improvise: Artefakte zahlen generisches Mana
+  await reset(); { const a1 = N('Stein 1', 'Artifact', ''), a2 = N('Stein 2', 'Artifact', ''); put(a1, a2); const mr = C('Metallic Rebuke'); w.__mr = mr; const pr = ev('convokeDelve(window.__mr)'); await wait(150); await click('Improvise'); await wait(150);
+    await clickCard('Stein 1'); await clickCard('Stein 2'); await wait(50); await click('Fertig') || await click('OK') || await click('Übernehmen'); await wait(150); const ok = await pr;
+    check(ok && mr.payMc === '{U}' && a1.tap && a2.tap, `Improvise: zwei Artefakte getappt, Rest {U} (${mr.payMc})`); }
+
+  // Start your engines!: Geschwindigkeit 1, steigt einmal pro eigenem Zug bei Lebensverlust eines Gegners; Max speed erst bei 4
+  await reset(); { ev('S.speed = 0; S.speedKey = null'); const bb = C('Burnout Bashtronaut', {pw:2, tg:1}); const hh = C('Howlsquad Heavy', {pw:3, tg:3}); const ps = C('Perilous Snare'); put(bb, hh, ps); ev('manaEnter')(bb);
+    check(ev('S.speed') === 1 && !ev('kwHas')(bb, 'double strike'), `Speed 1, keine Doppelschlag (${ev('S.speed')})`);
+    w.__h = hh; check(!ev('(manaChoices(window.__h) || []).length'), 'Howlsquad Heavy: Mana-Fähigkeit vor Max speed gesperrt');
+    const pab = abil(ps, /Put a \+1\/\+1 counter on target creature or Vehicle/); w.__ps = ps; w.__pab = pab; check(!!pab && ev('maxSpeedLine(window.__ps, window.__pab.line || window.__pab.text)'), 'Perilous Snare: Fähigkeit als Max speed erkannt');
+    ev('lifeChanged(BOT_ID, -2)'); ev('lifeChanged(BOT_ID, -1)'); check(ev('S.speed') === 2, `einmal pro Zug: Speed 2 (${ev('S.speed')})`);
+    ev('TURN.n = 22'); ev('lifeChanged(BOT_ID, -1)'); ev('TURN.n = 24'); ev('lifeChanged(BOT_ID, -1)'); ev('TURN.n = 26'); ev('lifeChanged(BOT_ID, -1)');
+    check(ev('S.speed') === 4 && ev('kwHas')(bb, 'double strike'), `Max speed: 4, Bashtronaut mit Doppelschlag (${ev('S.speed')})`);
+    check(ev('(manaChoices(window.__h) || []).length') > 0, 'Howlsquad Heavy: Mana-Fähigkeit bei Max speed frei');
+    ev('TURN.active = BOT_ID; S.speed = 2; S.speedKey = null'); ev('lifeChanged(BOT_ID, -1)'); check(ev('S.speed') === 2, 'im Zug der KI steigt die Geschwindigkeit nicht'); ev('TURN.active = me.id'); }
+
+  // Multikicker: Everflowing Chalice zweimal gekickt → zwei Ladungsmarken, {C}{C}
+  await reset(); { const ch = C('Everflowing Chalice'); w.__ch = ch; const pr = ev('castCosts(window.__ch)'); await wait(150); d.querySelector('#askN').value = '2'; await click('Weiter'); const ok = await pr;
+    check(ok && ch.kickN === 2 && /\{2\}\{2\}/.test(ch.payMc || ''), `Multikicker: 2×, Kosten ${ch.payMc}`);
+    put(ch); ev('manaEnter')(ch); check(ch.c === 2 && ch.cn === 'charge', `Multikicker: 2 Ladungsmarken (${ch.c}, ${ch.cn})`);
+    const mo = ev('JSON.stringify(manaChoices(window.__ch))'); check(/"add":\["C","C"\]/.test(mo), `Everflowing Chalice: {C}{C} (${mo.slice(0, 120)})`); }
+  // Replicate: Shattering Spree einmal repliziert → zwei Artefakte zerstört
+  await reset(); { w.__a1 = N('KI-Stein', 'Artifact', ''); w.__a2 = N('KI-Ring', 'Artifact', ''); ev('BOT.bf.push(window.__a1, window.__a2); botChanged(); commit()'); const ss2 = C('Shattering Spree'); S().hand.push(ss2); ev('S.pool.R = 2; commit()');
+    const pr = ev('castSpell')(ss2.u); await wait(200); if(d.querySelector('#askN')){ d.querySelector('#askN').value = '1'; await click('Weiter'); } await wait(200); await click('Bezahlen') || await click('OK'); await wait(250);
+    await clickCard('KI-Stein'); await wait(250); await clickCard('KI-Ring'); await wait(250); await drain(); await pr; await wait(100);
+    check(!ev('BOT.bf').some(c => /KI-Stein|KI-Ring/.test(c.n)), `Replicate: beide Artefakte zerstört (${ev('BOT.bf').map(c => c.n)})`); }
+
+  // Schlüsselwörter ohne Karte aus den Top-Decks (Testkarten nur mit dem Schlüsselwort): Intimidate, Horsemanship, Battle cry, Afflict, Annihilator, Living weapon
+  await reset(); { const it = N('Schreck', 'Creature — Horror', 'Intimidate', {pw:2, tg:2, mc:'{1}{B}'}); const hm = N('Reiter', 'Creature — Human', 'Horsemanship', {pw:2, tg:2, mc:'{1}{G}'}); put(it, hm);
+    const bl1 = opp('KI-Schwarz', {pw:1, tg:1, mc:'{B}'}), bl2 = opp('KI-Grün', {pw:1, tg:1, mc:'{G}'}), bl3 = opp('KI-Golem', {pw:1, tg:1, type:'Artifact Creature — Golem'});
+    check(ev('canBlock')(bl1, it) && !ev('canBlock')(bl2, it) && ev('canBlock')(bl3, it), 'Intimidate: nur gleiche Farbe oder Artefakt-Kreatur blockt');
+    check(!ev('canBlock')(bl2, hm), 'Horsemanship: ohne Horsemanship kein Block'); }
+  await reset(); { const bc = N('Rufer', 'Creature — Goblin', 'Battle cry', {pw:1, tg:1}), be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(bc, be); w.__l = [bc, be]; ev('atkKeywords(window.__l, true, BOT_ID)');
+    check(pt(be) === '3/2' && pt(bc) === '1/1', `Battle cry: Bär 3/2, Rufer selbst 1/1 (${pt(be)}, ${pt(bc)})`); }
+  await reset(); { const af = N('Quäler', 'Creature — Horror', 'Afflict 2', {pw:3, tg:3}); put(af); const o = opp('KI-Wand', {pw:0, tg:5}); const b0 = ev('BOT.life'); w.__a = af; w.__o = o;
+    ev('resolveCombat([window.__a], new Map([[window.__a.u, window.__o]]), false)'); await wait(50); check(ev('BOT.life') === b0 - 2, `Afflict: geblockt → KI verliert 2 (${ev('BOT.life') - b0})`); }
+  await reset(); { const an = N('Eldrazi', 'Creature — Eldrazi', 'Annihilator 1', {pw:5, tg:5}); put(an); opp('KI-Wicht', {pw:1, tg:1}); w.__l = [an]; ev('atkKeywords(window.__l, true, BOT_ID)'); await wait(200);
+    check(!ev('BOT.bf').some(c => c.n === 'KI-Wicht'), 'Annihilator 1: KI opfert eine bleibende Karte');
+    const mine2 = N('Mein Land', 'Basic Land — Forest', ''); put(mine2); w.__o2 = ev('newCard')({n:'KI-Eldrazi', type:'Creature — Eldrazi', o:'Annihilator 1', pw:5, tg:5, img:null}); ev('BOT.bf.push(window.__o2)');
+    ev('withBot(BOT_ID, () => atkKeywords([window.__o2], false, me.id))'); await wait(200); await clickCard('Mein Land'); await wait(50); await click('Fertig') || await click('OK') || await click('Übernehmen'); await wait(150); await drain();
+    check(!S().bf.includes(mine2) && S().gy.includes(mine2), 'Annihilator der KI: ich opfere mein Land'); }
+  await reset(); { const lw = N('Speer', 'Artifact — Equipment', 'Living weapon\nEquipped creature gets +2/+2.\nEquip {2}'); put(lw); ev('manaEnter')(lw); const g = S().bf.find(c => c.n === 'Phyrexian Germ');
+    check(!!g && lw.eq === g.u && pt(g) === '2/2', `Living weapon: Keim 2/2 mit Speer (${g && pt(g)})`); }
+
+  // Undying: stirbt ohne +1/+1-Marke → zurück mit Marke; stirbt mit Marke → bleibt tot
+  await reset(); { const yw = C('Young Wolf', {pw:1, tg:1}); put(yw); ev('moveCard')(yw.u, 'gy'); await wait(100); check(S().bf.includes(yw) && yw.c === 1 && pt(yw) === '2/2', `Undying: Young Wolf zurück als 2/2 (${pt(yw)})`);
+    ev('moveCard')(yw.u, 'gy'); await wait(100); check(S().gy.includes(yw), 'Undying: mit Marke gestorben → bleibt im Friedhof'); }
+  // Persist: zurück mit -1/-1-Marke
+  await reset(); { const rk = C('River Kelpie', {pw:3, tg:3}); put(rk); ev('moveCard')(rk.u, 'gy'); await wait(150); await drain(); check(S().bf.includes(rk) && pt(rk) === '2/2', `Persist: River Kelpie zurück als 2/2 (${pt(rk)})`);
+    ev('moveCard')(rk.u, 'gy'); await wait(150); await drain(); check(S().gy.includes(rk), 'Persist: mit -1/-1-Marke gestorben → bleibt im Friedhof'); }
+  // Affinity for artifacts: 7 generisch minus Artefakte
+  await reset(); { put(N('A1', 'Artifact', ''), N('A2', 'Artifact', ''), N('A3', 'Artifact Creature — Golem', '', {pw:1, tg:1})); const me2 = C('Myr Enforcer', {pw:4, tg:4}); w.__me = me2; const cm = ev('costMods(window.__me)');
+    check(cm && /Affinity −3/.test(JSON.stringify(cm)), `Affinity: −3 (${JSON.stringify(cm).slice(0, 120)})`); }
+  // Cascade: Violent Outburst (Manawert 3) → Land, Land, 4er, 2er-Karte → die 2er-Karte gratis wirken, Rest unter die Bibliothek
+  await reset(); { ev('S.library = [newCard({n:"Wald", type:"Basic Land — Forest", o:""}), newCard({n:"Teuer", type:"Creature — Giant", o:"", pw:4, tg:4, mc:"{3}{G}", cmc:4}), newCard({n:"Bär", type:"Creature — Bear", o:"", pw:2, tg:2, mc:"{1}{G}", cmc:2}), newCard({n:"Rest", type:"Instant", o:"", cmc:1})]');
+    const vo = C('Violent Outburst'); S().hand.push(vo); ev('S.pool.R = 1; S.pool.G = 1; S.pool.C = 1; commit()'); const pr = ev('castSpell')(vo.u); await wait(250); await click('Bezahlen') || await click('OK'); await wait(250); await click('Ja'); await wait(300); await drain(); await pr; await wait(100);
+    const bear = S().bf.find(c => c.n === 'Bär'); const lib = ev('S.library.map(c => c.n).join()');
+    check(!!bear && S().gy.includes(vo) && lib.startsWith('Rest') && /Wald/.test(lib) && /Teuer/.test(lib), `Cascade: Bär gratis im Spiel, Wald und Teuer unten (${!!bear}, ${lib})`);
+    check(pt(bear) === '3/2', `Violent Outburst danach: Bär +1/+0 (${pt(bear)})`); }
+
+  // Dash: Ragavan für {1}{R} → Eile, am Endschritt zurück auf die Hand
+  await reset(); { const rg = C('Ragavan, Nimble Pilferer', {pw:2, tg:1}); S().hand.push(rg); ev('S.pool.R = 1; S.pool.C = 1; commit()'); const pr = ev('play')(rg.u); await wait(200); await click('Mit Dash'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(200); await drain(); await pr; await wait(100);
+    check(S().bf.includes(rg) && ev('kwHas')(rg, 'haste') && ev('(S.delayed || []).some(d => d.action === "bounce" && d.u === "' + rg.u + '")'), 'Dash: Ragavan mit Eile im Spiel, Rückkehr vorgemerkt');
+    ev('runDelayed("end", true)'); check(S().hand.includes(rg), 'Dash: am Endschritt zurück auf der Hand'); }
+  // Blitz: Jaxis für {1}{R} → Eile, stirbt → Karte; am Endschritt geopfert
+  await reset(); { const jx = C('Jaxis, the Troublemaker', {pw:3, tg:3}); S().hand.push(jx); ev('S.pool.R = 1; S.pool.C = 1; commit()'); const pr = ev('play')(jx.u); await wait(200); await click('Mit Blitz'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(200); await drain(); await pr; await wait(100);
+    check(S().bf.includes(jx) && ev('kwHas')(jx, 'haste'), 'Blitz: Jaxis mit Eile'); const h0 = S().hand.length; ev('runDelayed("end", true)'); await wait(100); check(S().gy.includes(jx) && S().hand.length === h0 + 1, `Blitz: am Endschritt geopfert, eine Karte (${S().hand.length - h0})`); }
+  // Buyback: Reiterate mit Buyback → nach dem Verrechnen wieder auf der Hand
+  await reset(); { const ri = C('Reiterate'); S().hand.push(ri); ev('S.pool.R = 2; S.pool.C = 4; commit()'); const pr = ev('castSpell')(ri.u); await wait(200); await click('Mit Buyback'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(300); await drain(); await pr; await wait(100);
+    check(S().hand.includes(ri), 'Buyback: Reiterate wieder auf der Hand'); }
+  // Offspring: Pawpatch Recruit mit {2} → 1/1-Token-Kopie
+  await reset(); { const pw = C('Pawpatch Recruit', {pw:2, tg:1}); S().hand.push(pw); ev('S.pool.G = 1; S.pool.C = 2; commit()'); const pr = ev('play')(pw.u); await wait(200); await click('Mit Offspring'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(300); await drain(); await pr; await wait(200);
+    const tok = S().bf.find(c => c.tok && c.n === 'Pawpatch Recruit'); check(S().bf.includes(pw) && !!tok && pt(tok) === '1/1', `Offspring: 1/1-Kopie (${tok && pt(tok)})`); }
+  // Suspend: Living End mit 3 Zeitmarken ins Exil; nach drei Versorgungen gratis gewirkt
+  await reset(); { const le = C('Living End'); S().hand.push(le); ev('S.pool.B = 2; S.pool.C = 2; commit()'); w.__le = le; const pr = ev('suspendCard(window.__le, 3, "{2}{B}{B}")'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(150); await pr;
+    check(S().ex.includes(le) && le.time === 3, `Suspend: im Exil mit 3 Zeitmarken (${le.time})`);
+    const dead = N('Toter', 'Creature — Zombie', '', {pw:2, tg:2}); S().gy.push(dead); const live = N('Lebender', 'Creature — Bear', '', {pw:2, tg:2}); put(live);
+    await ev('suspendUpkeep()'); await ev('suspendUpkeep()'); check(S().ex.includes(le) && le.time === 1, 'Suspend: nach zwei Versorgungen noch 1'); const pr2 = ev('suspendUpkeep()'); await wait(400); await drain(); await pr2; await wait(100);
+    check(S().gy.includes(le) && S().bf.includes(dead) && S().gy.includes(live), `Suspend: Living End gewirkt – Toter im Spiel, Lebender im Friedhof (${S().bf.map(c => c.n)})`); }
+
+  // Madness: Fiery Temper abgeworfen → für {R} wirken, 3 Schaden
+  await reset(); { const ft = C('Fiery Temper'); S().hand.push(ft); const o = opp('KI-Bär', {pw:2, tg:3}); ev('S.pool.R = 1; commit()'); ev('moveCard')(ft.u, 'gy'); await wait(250); await click('Ja'); await wait(250); await click('Bezahlen') || await click('OK'); await wait(250); await clickCard('KI-Bär'); await wait(250); await drain(); await wait(100);
+    check(!ev('BOT.bf').includes(o) && S().gy.includes(ft), `Madness: Fiery Temper für {R}, KI-Bär tot (${ev('BOT.bf').map(c => c.n)})`); }
+  // Echo, Fading, Riot, Training, Spectacle, Prototype, Emerge (Testkarten nur mit dem Schlüsselwort)
+  await reset(); { const ec = N('Echo-Riese', 'Creature — Giant', 'Echo {2}{R}', {pw:4, tg:4}); put(ec); ev('manaEnter')(ec); await ev('upkeepKeywords()'); check(S().bf.includes(ec), 'Echo: im selben Zug nichts');
+    ev('TURN.n = 22'); const pr = ev('upkeepKeywords()'); await wait(150); await click('Nein'); await wait(100); await pr; check(!S().bf.includes(ec), 'Echo: nicht bezahlt → geopfert'); }
+  await reset(); { const fd = N('Schwund', 'Creature — Spirit', 'Fading 1', {pw:2, tg:2}); put(fd); ev('manaEnter')(fd); await ev('upkeepKeywords()'); check(S().bf.includes(fd) && fd.fade === 0, 'Fading: eine Marke weg'); await ev('upkeepKeywords()'); check(!S().bf.includes(fd), 'Fading: keine Marke mehr → geopfert'); }
+  await reset(); { const ri = N('Krawall', 'Creature — Goblin', 'Riot', {pw:2, tg:2}); put(ri); ev('manaEnter')(ri); await wait(150); await click('Eile'); await wait(100); check(ev('kwHas')(ri, 'haste'), 'Riot: Eile gewählt'); }
+  await reset(); { const tr = N('Lehrling', 'Creature — Human', 'Training', {pw:1, tg:1}), be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(tr, be); w.__l = [tr, be]; ev('atkKeywords(window.__l, true, BOT_ID)'); check(tr.c === 1, 'Training: mit stärkerem Angreifer → Marke'); }
+  await reset(); { const sp = N('Spektakel', 'Sorcery', 'Spectacle {R}\nSpektakel deals 2 damage to any target.', {mc:'{4}{R}', cmc:5}); w.__sp = sp; ev('BOT.life = 20; S.lifeLost = null'); let pr = ev('castCosts(window.__sp)'); await wait(100); check(!open(), 'Spectacle: ohne Lebensverlust keine Wahl'); await pr;
+    ev('lifeChanged(BOT_ID, -1)'); ev('S.lifeLost = {k:`${TURN.n}|${TURN.active}`, by:{[BOT_ID]:1}}'); delete sp.payMc; pr = ev('castCosts(window.__sp)'); await wait(100); await click('Mit Spectacle'); await pr; check(sp.payMc === '{R}', `Spectacle: Kosten {R} (${sp.payMc})`); }
+  await reset(); { const pt0 = N('Koloss', 'Artifact Creature — Golem', 'Prototype {1}{R} — 2/2', {pw:6, tg:6, mc:'{6}', cmc:6}); w.__pt = pt0; const pr = ev('castCosts(window.__pt)'); await wait(100); await click('Prototyp'); await pr; put(pt0); ev('manaEnter')(pt0);
+    check(pt0.payMc === '{1}{R}' && pt(pt0) === '2/2', `Prototype: {1}{R} als 2/2 (${pt(pt0)})`); ev('moveCard')(pt0.u, 'gy'); check(pt0.pw === 6, 'Prototype: im Friedhof wieder 6/6'); }
+  await reset(); { const vi = N('Opfer', 'Creature — Bear', '', {pw:2, tg:2, cmc:3}); put(vi); const em = N('Auftauch', 'Creature — Eldrazi', 'Emerge {5}{U}', {pw:5, tg:5, mc:'{6}{U}', cmc:7}); w.__em = em; const pr = ev('castCosts(window.__em)'); await wait(100); await click('Mit Emerge'); await wait(150); await clickCard('Opfer'); await wait(50); await click('Fertig') || await click('OK') || await click('Übernehmen'); await wait(100); await pr;
+    check(em.payMc === '{2}{U}' && S().gy.includes(vi), `Emerge: Opfer (MV 3) → {2}{U} (${em.payMc})`); }
+
+  // Impending: Overlord für {1}{B} – fünf Zeitmarken, keine Kreatur; je Endschritt eine weg
+  await reset(); { const ov = C('Overlord of the Balemurk', {pw:5, tg:5}); w.__ov = ov; const pr = ev('castCosts(window.__ov)'); await wait(100); await click('Impending'); await pr; check(ov.payMc === '{1}{B}', `Impending: Kosten {1}{B} (${ov.payMc})`);
+    put(ov); ev('manaEnter')(ov); await drain(); check(!ev('isCreature')(ov) && ov.impending === 5, `Impending: 5 Zeitmarken, keine Kreatur (${ov.impending})`);
+    for(let i = 0; i < 5; i++){ ev('TURN.n = ' + (30 + i)); ev('remindTriggers("end", true)'); await wait(50); await drain(); } check(ev('isCreature')(ov) && !ov.impending, 'Impending: nach fünf Endschritten eine Kreatur'); }
+  // Encore: Impulsive Pilferer aus dem Friedhof → Token-Kopie mit Eile, muss angreifen, am Endschritt geopfert
+  await reset(); { const ip = C('Impulsive Pilferer', {pw:1, tg:1}); S().gy.push(ip); ev('S.pool.R = 1; S.pool.C = 3; commit()'); w.__ip = ip; const pr = ev('encoreCast(window.__ip, "{3}{R}")'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(200); await pr; await drain();
+    const t = S().bf.find(c => c.tok && c.n === 'Impulsive Pilferer'); check(!!t && ev('kwHas')(t, 'haste') && ev('mustAttack')(t) && S().ex.includes(ip), 'Encore: Token mit Eile, muss angreifen, Karte im Exil');
+    ev('runDelayed("end", true)'); await wait(100); await drain(); check(!S().bf.includes(t), 'Encore: Token am Endschritt geopfert'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

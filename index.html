@@ -553,6 +553,13 @@ function moveCard(u, to, where){
   if(from === "bf" && to !== "bf" && isCreature(c) && typeof LEAVE_ANY_RE !== "undefined" && S.bf.some(x => x !== c && !x.fd && LEAVE_ANY_RE.test(x.o || "")) && typeof abilEvent === "function"){ const ctrSnap = {c:c.c || 0, kwc:[...(c.kwc || [])]}; setTimeout(() => abilEvent({kind:"leaveBf", c, ctrSnap, mineLeft:true}), 0); } // The Ozolith (Nacht 01.12.2026)
   if(from === "bf" && to !== "bf"){ S.leftKey = turnKey(); if(!c.tok && !(isCreature(c) && typeof LEAVE_ANY_RE !== "undefined" && S.bf.some(x => x !== c && !x.fd && LEAVE_ANY_RE.test(x.o || ""))) && (/leaves the battlefield/i.test(c.o || "") || (c.cmdr && typeof archActive === "function" && archActive().some(x => /^When your commander leaves the battlefield/im.test(x.o || "")))) && typeof abilEvent === "function") setTimeout(() => abilEvent({kind:"leaveBf", c}, [c]), 0); }
   if(from === "gy" && to !== "gy" && typeof abilEvent === "function") setTimeout(() => abilEvent({kind:"leaveGy", c}), 0);
+  if(from === "bf" && to !== "bf" && c.impending){ delete c.impending; } // Impending (Nacht 05.12.2026)
+  if(from === "bf" && to !== "bf" && c._protoOrig){ c.pw = c._protoOrig[0]; c.tg = c._protoOrig[1]; delete c._protoOrig; } // Prototype (Nacht 05.12.2026)
+  if(from === "bf" && c.blitzed){ delete c.blitzed; if(to === "gy"){ setTimeout(() => { draw(1); act(`${c.n} (Blitz): stirbt – du ziehst eine Karte`); }, 0); } } // Blitz (Nacht 05.12.2026)
+  if(from === "bf" && to === "gy" && isCreature(c) && !c.tok && !c.noAb && typeof kwInst === "function"){ // Undying, Persist (Nacht 05.12.2026)
+    const und = kwInst(c, "undying") && !((c.c || 0) > 0 && (!c.cn || c.cn === "+1/+1")), per = !und && kwInst(c, "persist") && !((c.c || 0) < 0);
+    if(und || per) setTimeout(() => { const g = findCard(c.u); if(!g || g.z !== "gy") return; moveCard(c.u, "bf"); if(und){ c.c = plusCtrN(c, 1); c.cn = "+1/+1"; } else putMinusCounters(c, 1); act(`${c.n} kehrt zurück (${und ? "Undying, +1/+1-Marke" : "Persist, -1/-1-Marke"})`); commit(); }, 0);
+  }
   if(from === "bf" && to !== "bf" && c.earth){
     const e = c.earth; Object.assign(c, {type:e.type, pw:e.pw, tg:e.tg, kw:e.kw}); delete c.earth;
     if(to === "gy" || to === "ex") setTimeout(() => { const g = findCard(c.u); if(g && (g.z === "gy" || g.z === "ex")){ moveCard(c.u, "bf"); c.tap = true; act(`${c.n} kehrt getappt ins Spiel zurück (Earthbend)`); commit(); } }, 0);
@@ -648,22 +655,47 @@ async function play(u, faceDown){
     if(!paid) return;
     f.c.castHand = f.z === "hand" && !f.c._fromZone && !f.c.fromGy; // «if you cast it from your hand» (Nacht 04.12.2026)
     markOnCast(f.c);
+    if(cascadeN(f.c)) await cascade(f.c); // Cascade (Nacht 05.12.2026)
     if(usesStack()) return putOnStack(f.c, "bf");
-    if(typeof botsRespond === "function" && await botsRespond(f.c)){ const g = findCard(u); if(g){ act(`${g.c.n} wurde gekontert`); moveCard(u, g.c.cmdr ? "cz" : "gy"); if(g.c.cmdr) act(`${g.c.n} kehrt in die Kommandozone zurück`); } return; }
+    if(typeof botsRespond === "function" && await botsRespond(f.c)){ delete f.c.dashed; delete f.c.blitzed; delete f.c.offspring; const g = findCard(u); if(g){ act(`${g.c.n} wurde gekontert`); moveCard(u, g.c.cmdr ? "cz" : "gy"); if(g.c.cmdr) act(`${g.c.n} kehrt in die Kommandozone zurück`); } return; }
   }
   moveCard(u, "bf");
+  altCastEnter(f.c); // Dash, Blitz, Offspring (Nacht 05.12.2026)
+}
+/* Nacht 05.12.2026: Dash (Eile, am nächsten Endschritt zurück auf die Hand), Blitz (Eile, beim Sterben eine Karte, am Endschritt opfern), Offspring (1/1-Token-Kopie) */
+function altCastEnter(c){
+  if(!c || !S.bf.includes(c)) return;
+  if(c.dashed || c.blitzed){ c.tkw = [...(c.tkw || []), "Haste"]; S.delayed = [...(S.delayed || []), {when:"end", action:c.dashed ? "bounce" : "sacrifice", u:c.u, n:c.n, src:`${c.n} (${c.dashed ? "Dash" : "Blitz"})`}]; act(`${c.n}: Eile${c.dashed ? ", kehrt am Endschritt auf die Hand zurück" : ", wird am Endschritt geopfert"}`); delete c.dashed; commit(); }
+  if(c.offspring){ delete c.offspring; queued(() => runSteps([{t:"tokenCopy", n:"a", who:"it", except:"it's a 1/1"}], c, {last:c})); }
 }
 /* Ausspielen ohne Unterscheidung: Spontanzauber und Hexereien gehen nach dem Auflösen auf den Friedhof, alles andere ins Spiel */
+/* Cascade (Nacht 05.12.2026): Karten von oben ins Exil bis zu einer Nichtland-Karte mit kleinerem Manawert, diese gratis wirken, Rest zufällig unter die Bibliothek */
+function cascadeN(c){ if(!c || c.noAb) return 0; return noReminder(c.o || "").split("\n").filter(l => /^Cascade\b/i.test(l.trim())).reduce((a, l) => a + l.split(/,\s*/).filter(p => /^cascade$/i.test(p.trim())).length, 0); }
+async function cascade(src){
+  for(let k = cascadeN(src); k > 0; k--){
+    const mv = src.cmc || 0, ex = []; let hit = null;
+    while(S.library.length){ const x = S.library.shift(); ex.push(x); if(!isLand(x) && (x.cmc || 0) < mv){ hit = x; break; } }
+    act(`${src.n}: Cascade – verbannt ${ex.map(x => x.n).join(", ") || "nichts"}`); commit();
+    if(hit && await confirmMay(src, `${hit.n} gratis wirken (Cascade)`)){
+      ex.splice(ex.indexOf(hit), 1); S.hand.push(hit); hit.payMc = ""; commit();
+      try{ if(isSpellCard(hit)) await castSpell(hit.u); else await play(hit.u); } finally { delete hit.payMc; }
+      const g = findCard(hit.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); ex.push(hit); }
+    }
+    S.library.push(...shuffle(ex)); if(ex.length) act(`${src.n}: ${ex.length} Karte(n) zufällig unter die Bibliothek`); commit();
+  }
+}
 function isSpellCard(c){ return /\b(Instant|Sorcery)\b/.test(String((c && c.type) || "").split(" // ")[0]); }
 async function playAuto(u){ const f = findCard(u); if(!f) return; return isSpellCard(f.c) ? castSpell(u) : play(u); }
 async function castSpell(u){
   const f = findCard(u); if(!f) return;
+  const fromHand = f.z === "hand"; // Rebound (Nacht 05.12.2026)
   if(f.z === "hand" || f.z === "cz"){
     if(!(await castWarn(f.c, f.z))) return;
     if(!(await castCosts(f.c))) return;
     const paid = await payFor(f.c); delete f.c.payMc;
     if(!paid) return;
     markOnCast(f.c);
+    if(cascadeN(f.c)) await cascade(f.c); // Cascade (Nacht 05.12.2026)
   }
   if(usesStack()){ const tg = STACK.length ? await stackTargets(f.c) : {}; if(tg === null) return; return putOnStack(f.c, "gy", tg.target, tg); }
   act(`wirkt ${f.c.n}`);
@@ -671,7 +703,9 @@ async function castSpell(u){
   const countered = typeof botsRespond === "function" && await botsRespond(f.c);
   if(countered) act(`${f.c.n} wurde gekontert`);
   CASTING_U = u; moveCard(u, "gy"); CASTING_U = null;
-  if(!countered) await queuedNow(async () => { await markOnResolve(card); await ritualResolve(card); await abilSpellResolve(card); });
+  if(!countered) await queuedNow(async () => { await markOnResolve(card); await ritualResolve(card); await abilSpellResolve(card); for(let i = 0; i < (card.replN || 0); i++){ act(`${card.n}: Kopie ${i + 1} von ${card.replN} (Replicate)`); await abilSpellResolve(card); } }); // replN: Nacht 05.12.2026
+  if(card.buyback){ delete card.buyback; if(!countered){ const g = findCard(card.u); if(g && g.z === "gy"){ moveCard(card.u, "hand"); act(`${card.n}: Buyback – zurück auf die Hand`); commit(); } } } // Nacht 05.12.2026
+  if(!countered && fromHand && !card._rebounded && /^Rebound\b/m.test(noReminder(card.o || ""))){ const g = findCard(card.u); if(g && g.z === "gy"){ moveCard(card.u, "ex"); S.rebound = [...(Array.isArray(S.rebound) ? S.rebound : []), {u:card.u, n:card.n}]; act(`${card.n}: Rebound – ins Exil, im nächsten Versorgungsschritt gratis wirken`); commit(); } } // Nacht 05.12.2026
 }
 function draw(n=1){
   { const k = turnKey(); if(S.firstDrawKey !== k && n > 0 && S.library.length){ S.firstDrawKey = k; const top = S.library[0]; const mm = String(top.o || "").match(/^Miracle ((?:\{[^}]+\})+)/im); if(mm && typeof abilAuto === "function" && abilAuto()) setTimeout(() => queued(async () => { if(!S.hand.includes(top)) return; if(!(await confirmMay(top, `${top.n} mit Miracle für ${mm[1]} wirken`))) return; top.payMc = mm[1]; act(`wirkt ${top.n} mit Miracle`); if(/\b(Instant|Sorcery)\b/.test(top.type || "")) await castSpell(top.u); else await play(top.u); delete top.payMc; }), 0); } }
@@ -701,7 +735,7 @@ function startGame(){
   const comps = companionCandidates();
   S.deck.forEach(t => { if(t.sb || comps.includes(t)) return; if(t.attr || /\bAttraction\b/.test(t.type || "")){ const a = newCard(t); a.lights = t.lights; attr.push(a); return; } (t.cmdr ? cz : lib).push(newCard(t)); });
   S.wished = []; S.gameSpells = 0; S.blessing = false; S.lostAnnounced = false;
-  Object.assign(S, {library:shuffle(lib), hand:[], bf:[], gy:[], ex:[], cz, st:[], poison:0, cmd:{}, turn:0, life: cz.length ? 40 : 20, startLife: cz.length ? 40 : 20, pool:emptyPoolObj(), marks:{E:0, XP:0, RAD:0}, pregameDone:false, pregameRev:[], emblems:[], attrDeck:shuffle(attr), compUsed:false, lifeLock:null, protect:null, delayed:[], locks:[]});
+  Object.assign(S, {library:shuffle(lib), hand:[], bf:[], gy:[], ex:[], cz, st:[], poison:0, cmd:{}, turn:0, speed:0, speedKey:null, rebound:[], fogs:[], tamiyoU:null, life: cz.length ? 40 : 20, startLife: cz.length ? 40 : 20, pool:emptyPoolObj(), marks:{E:0, XP:0, RAD:0}, pregameDone:false, pregameRev:[], emblems:[], attrDeck:shuffle(attr), compUsed:false, lifeLock:null, protect:null, delayed:[], locks:[]});
   lifeLogReset();
   pickCompanion(comps[0] || null, false);
   const sbN = S.deck.filter(t => t.sb).length;
@@ -2079,7 +2113,7 @@ function saveBot(){ BOTS[BOT_ID] = BOT; LS.set("kt-bots", BOTS); }
 function saveAI(){ LS.set("kt-ai", AI); }
 const claudeOn = () => AI.useClaude && !!AI.key;
 
-const isCreature = c => (/\bCreature\b/.test(c.type || "") || !!offBfType(c) || (!!c.crewKey && crewedNow(c))) && !c.bestowed && !godOff(c) && !swiftOff(c); // crewKey: Fahrzeuge (Nacht 05.12.2026)
+const isCreature = c => (/\bCreature\b/.test(c.type || "") || !!offBfType(c) || (!!c.crewKey && crewedNow(c))) && !c.bestowed && !godOff(c) && !swiftOff(c) && !(c.impending > 0); // impending: Nacht 05.12.2026 // crewKey: Fahrzeuge (Nacht 05.12.2026)
 /* Nacht 05.12.2026: Crew – ein bemanntes Fahrzeug ist bis Ende des Zuges eine Artefakt-Kreatur */
 function crewedNow(c){ try{ return !!c && !!c.crewKey && /\bVehicle\b/.test(c.type || "") && c.crewKey === turnKey(); }catch(e){ return false; } }
 function crewN(c){ if(!c || !/\bVehicle\b/.test(c.type || "")) return 0; const m = noReminder(c.o || "").match(/^Crew (\d+)/m) || (c.kw || []).map(k => String(k).match(/^Crew (\d+)$/i)).find(Boolean); return m ? +m[1] : 0; }
@@ -2122,7 +2156,7 @@ const isPermanentType = c => /\b(Creature|Artifact|Enchantment|Planeswalker|Batt
 const isInstant = c => /\bInstant\b/.test(c.type || "") || /\bFlash\b/i.test((c.o || "").split("\n")[0]);
 const kwHas = (c, k) => !(c.tkwOff && c.tkwOff.includes(k)) && !(k === "flying" && typeof hammerLoses === "function" && hammerLoses(c)) && kwHas0(c, k);
 const attachKw = (c, k) => typeof S !== "undefined" && S && Array.isArray(S.bf) && !!c && !!c.u && attachPool().some(x => x.eq === c.u && x !== c && (() => { const m = String(x.o || "").match(/(?:Enchanted|Equipped) creature (?:gets [+-]\d+\/[+-]\d+(?: for each \+1\/\+1 counter on this Aura)? and )?has ([a-z ,]+?)(?: and ward \{\d+\})?(?:\.|$)/im); return !!m && m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map(s => s.trim().toLowerCase()).includes(k); })());
-const kwHas0 = (c, k) => (c.kwc || []).includes(k) || (c.ntkw || []).includes(k) || tribalKw(c, k) || (typeof nightKw === "function" && nightKw(c, k)) || (typeof night21Kw === "function" && night21Kw(c, k)) || (typeof night22Kw === "function" && night22Kw(c, k)) || (typeof night23Kw === "function" && night23Kw(c, k)) || (typeof night24Kw === "function" && night24Kw(c, k)) || (typeof night26Kw === "function" && night26Kw(c, k)) || (typeof night27Kw === "function" && night27Kw(c, k)) || (typeof night28Kw === "function" && night28Kw(c, k)) || (typeof night30Kw === "function" && night30Kw(c, k)) || (typeof night01Kw === "function" && night01Kw(c, k)) || (typeof night02Kw === "function" && night02Kw(c, k)) || (typeof night03Kw === "function" && night03Kw(c, k)) || (typeof night04Kw === "function" && night04Kw(c, k)) || (typeof botLordKw === "function" && botLordKw(c, k)) ||
+const kwHas0 = (c, k) => (c.kwc || []).includes(k) || (c.ntkw || []).includes(k) || tribalKw(c, k) || (typeof nightKw === "function" && nightKw(c, k)) || (typeof night21Kw === "function" && night21Kw(c, k)) || (typeof night22Kw === "function" && night22Kw(c, k)) || (typeof night23Kw === "function" && night23Kw(c, k)) || (typeof night24Kw === "function" && night24Kw(c, k)) || (typeof night26Kw === "function" && night26Kw(c, k)) || (typeof night27Kw === "function" && night27Kw(c, k)) || (typeof night28Kw === "function" && night28Kw(c, k)) || (typeof night30Kw === "function" && night30Kw(c, k)) || (typeof night01Kw === "function" && night01Kw(c, k)) || (typeof night02Kw === "function" && night02Kw(c, k)) || (typeof night03Kw === "function" && night03Kw(c, k)) || (typeof night04Kw === "function" && night04Kw(c, k)) || (typeof botLordKw === "function" && botLordKw(c, k)) || (typeof speedKw === "function" && speedKw(c, k)) ||
   (k === "first strike" && (/^During your turn, (?:this creature|[^,]+?) has first strike/im.test(c.o || "") || /^(?:This creature|[^.\n]+?) has first strike during your turn/im.test(c.o || "")) && typeof TURN !== "undefined" && TURN.active === me.id) ||
   chosenKwFor(c, k) ||
   (/As long as a creature card with flying is in a graveyard, (?:this creature|[^,]+?) has flying\. The same is true for/i.test(c.o || "") && new RegExp(`\\b${k}\\b`, "i").test(c.o.split("The same is true for")[1] || "") && gyKw(k)) ||
@@ -2185,7 +2219,7 @@ function botDraw(n = 1){
   return true;
 }
 function botRemove(c){ const i = BOT.bf.indexOf(c); if(i >= 0) BOT.bf.splice(i, 1); }
-function botToZone(c, zone){ if(BOT.bf.includes(c)){ BOT.bf.filter(x => x !== c && x.eq === c.u).forEach(x => { delete x.eq; if(/\bAura\b/.test(x.type || "")){ botToZone(x, "gy"); botLog(`${x.n} kommt in den Friedhof (nichts mehr verzaubert)`); } }); delete c.eq; } if(zone === "gy" && c.dieEx && typeof turnKey === "function" && c.dieEx === turnKey()){ zone = "ex"; delete c.dieEx; } if(zone === "gy" && /\bCreature\b/.test(c.type || "") && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && typeof LIESA_RE !== "undefined" && LIESA_RE.test(x.o || "")) && BOT.bf.includes(c)) zone = "ex"; const reb = zone === "gy" && !c.tok && c.rebirth && typeof turnKey === "function" && c.rebirth === turnKey(); if(reb){ delete c.rebirth; botRemove(c); c.tap = true; c.c = 0; BOT.bf.push(c); return; } if(zone === "gy" && !c.tok && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && /^If a card would be put into an opponent's graveyard from anywhere, exile it instead/im.test(x.o || ""))) zone = "ex"; if(zone === "gy" && typeof S !== "undefined" && S.bf && sanctifierHits(c)) zone = "ex"; botRemove(c); c.tap = false; c.sick = false; c.c = 0; if(c.tok) return; if(zone === "gy" && typeof dauthiMine === "function" && dauthiMine()){ zone = "ex"; c.void = true; } (zone === "hand" ? BOT.hand : zone === "ex" ? BOT.ex : BOT.gy).push(c); }
+function botToZone(c, zone){ if(BOT.bf.includes(c)){ BOT.bf.filter(x => x !== c && x.eq === c.u).forEach(x => { delete x.eq; if(/\bAura\b/.test(x.type || "")){ botToZone(x, "gy"); botLog(`${x.n} kommt in den Friedhof (nichts mehr verzaubert)`); } }); delete c.eq; } if(zone === "gy" && c.dieEx && typeof turnKey === "function" && c.dieEx === turnKey()){ zone = "ex"; delete c.dieEx; } if(zone === "gy" && /\bCreature\b/.test(c.type || "") && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && typeof LIESA_RE !== "undefined" && LIESA_RE.test(x.o || "")) && BOT.bf.includes(c)) zone = "ex"; const reb = zone === "gy" && !c.tok && c.rebirth && typeof turnKey === "function" && c.rebirth === turnKey(); if(reb){ delete c.rebirth; botRemove(c); c.tap = true; c.c = 0; BOT.bf.push(c); return; } if(zone === "gy" && !c.tok && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && /^If a card would be put into an opponent's graveyard from anywhere, exile it instead/im.test(x.o || ""))) zone = "ex"; if(zone === "gy" && typeof S !== "undefined" && S.bf && sanctifierHits(c)) zone = "ex"; if(zone === "gy" && !c.tok && !c.noAb && BOT.bf.includes(c) && /\bCreature\b/.test(c.type || "") && typeof kwInst === "function"){ const und = kwInst(c, "undying") && !((c.c || 0) > 0), per = !und && kwInst(c, "persist") && !((c.c || 0) < 0); if(und || per){ botRemove(c); c.tap = false; c.sick = true; c.c = und ? 1 : -1; BOT.bf.push(c); botLog(`${c.n} kehrt zurück (${und ? "Undying" : "Persist"})`); return; } } /* KI: Undying, Persist (Nacht 05.12.2026) */ botRemove(c); c.tap = false; c.sick = false; c.c = 0; if(c.tok) return; if(zone === "gy" && typeof dauthiMine === "function" && dauthiMine()){ zone = "ex"; c.void = true; } (zone === "hand" ? BOT.hand : zone === "ex" ? BOT.ex : BOT.gy).push(c); }
 
 /* --- Mana mit Farben --- */
 const COLORS = ["W","U","B","R","G"];
@@ -2358,6 +2392,7 @@ function applyRemovalToMe(card, rem){
   const zone = rem.kind === "exile" ? "ex" : rem.kind === "bounce" ? "hand" : "gy";
   botLog(`${card.n} trifft ${t.fd ? "eine verdeckte Karte" : t.n}`);
   fxSend({kind:"arrow", style:"hit", from:{pid:BOT_ID}, to:{u:t.u}});
+  if(zone === "gy" && /^(destroy|damage)$/.test(rem.kind || "") && umbraSave(t)) return true; // Umbra armor (Nacht 05.12.2026)
   moveCard(t.u, zone);
   return true;
 }
@@ -2531,12 +2566,23 @@ function botCastHeur(c, why, opts = {}){
   const plan = castPlan(c, BOT.cz.includes(c) ? 2 * BOT.cmdCasts : 0); if(!plan) return false;
   castFromHand(c, plan);
   botLog(`${isPermanentType(c) ? "spielt" : "wirkt"} ${c.n}${why ? " – " + why : ""}`);
+  if(cascadeN(c)) botCascade(c); // KI verbessern (05.12.2026)
   heurResolve(c, opts);
   if(!isPermanentType(c)) BOT.gy.push(c);
   else if(!removalOf(c) && !etbRemoval(c) && !isCreature(c) && !isLand(c) && c.o && !/^\{T\}: Add/.test(c.o) && /Planeswalker/.test(c.type) && !botPwAbilities(c).length) botLog(`(${c.n}: Fähigkeiten bitte selbst im Blick behalten)`);
   return true;
 }
-function heldInteraction(){ return BOT.hand.filter(c => isInstant(c) && (counterMatch(c, {type:"Sorcery"}) || counterMatch(c, {type:"Creature"}) || removalOf(c) || (pumpOf(c) && BOT.bf.some(isCreature)))); }
+/* KI verbessern (05.12.2026): Cascade der KI – von oben bis zu einer Nichtland-Karte mit kleinerem Manawert, gratis wirken, Rest zufällig unter die Bibliothek */
+function botCascade(src){
+  for(let k = cascadeN(src); k > 0; k--){
+    const mv = src.cmc || 0, ex = []; let hit = null;
+    while(BOT.library.length){ const x = BOT.library.shift(); ex.push(x); if(!isLand(x) && (x.cmc || 0) < mv){ hit = x; break; } }
+    if(hit){ ex.pop(); BOT.hand.push(hit); castFromHand(hit, {srcs:[], life:0}); botLog(`Cascade (${src.n}): wirkt ${hit.n} gratis`); heurResolve(hit); if(!isPermanentType(hit)) BOT.gy.push(hit); }
+    else botLog(`Cascade (${src.n}): nichts gefunden`);
+    BOT.library.push(...shuffle(ex));
+  }
+}
+function heldInteraction(){ return BOT.hand.filter(c => isInstant(c) && (counterMatch(c, {type:"Sorcery"}) || counterMatch(c, {type:"Creature"}) || removalOf(c) || (pumpOf(c) && BOT.bf.some(isCreature)) || (fogOf(c) && myCreatures().reduce((s, x) => s + Math.max(0, power(x)), 0) * 2 >= BOT.life))); } // fogOf: KI verbessern (05.12.2026), Mana für Nebel aufheben, wenn meine Kreaturen bedrohlich sind
 /* KI verbessern (22.11.2026): Kampftricks – «Target creature gets +N/+N (and gains …) until end of turn» beim Blocken */
 function pumpOf(c){
   if(!c || !isInstant(c) || isPermanentType(c)) return null;
@@ -2741,6 +2787,23 @@ function heurPrecombat(){
   botOverrun(); // KI verbessern (30.11.2026)
   if(!held) botEquip(); // Nacht 29.11.2026
   botCrew(); // KI verbessern (05.12.2026)
+}
+/* KI verbessern (05.12.2026): Fahrzeug zum Blocken bemannen – mit Kreaturen, die nicht blocken, wenn das Fahrzeug dann einen sonst ungeblockten Angreifer
+   blocken kann und dabei überlebt oder ihn tötet */
+function botCrewBlock(attackers){
+  let blocks = botChooseBlocks(attackers);
+  for(const v of BOT.bf.filter(x => !x.fd && crewN(x) && !crewedNow(x) && !x.tap && power(x) > 0)){
+    const used = new Set([...blocks.values()]), n = crewN(v);
+    const spare = BOT.bf.filter(x => x !== v && !x.fd && !x.tap && isCreature(x) && !crewN(x) && !used.has(x)).sort((a, b) => power(a) - power(b));
+    const use = []; let sum = 0; for(const x of spare){ if(sum >= n) break; if(power(x) <= 0) continue; use.push(x); sum += power(x); }
+    if(sum < n) continue;
+    const old = v.crewKey; v.crewKey = turnKey();
+    const good = attackers.some(a => !blocks.has(a.u) && !kwHas(a, "menace") && canBlock(v, a) && (!blockOutcome(a, v).bDead || blockOutcome(a, v).aDead));
+    if(!good){ if(old) v.crewKey = old; else delete v.crewKey; continue; }
+    use.forEach(x => { x.tap = true; }); botLog(`bemannt ${v.n} zum Blocken mit ${use.map(x => x.n).join(", ")}`);
+    blocks = botChooseBlocks(attackers);
+  }
+  return blocks;
 }
 /* KI verbessern (05.12.2026): Fahrzeuge bemannen – zuerst mit Kreaturen, die ohnehin nicht angreifen können (Einsatzverzögerung),
    sonst mit schwächeren, wenn das Fahrzeug stärker ist als die getappten Angreifer zusammen. */
@@ -3048,6 +3111,9 @@ function delneyFor(c){
 }
 function canBlock(blocker, attacker){
   if(auraNoBlock(blocker)) return false; // Pacifism u. ä. (Nacht 29.11.2026)
+  if(kwHas(attacker, "skulk") && power(blocker) > power(attacker)) return false; // Skulk (Nacht 05.12.2026)
+  if(kwInst(attacker, "intimidate") && !/\bArtifact\b/.test(blocker.type || "") && !colorsOfMc(blocker.mc).some(k => colorsOfMc(attacker.mc).includes(k))) return false; // Intimidate (Nacht 05.12.2026)
+  if(kwInst(attacker, "horsemanship") && !kwInst(blocker, "horsemanship")) return false; // Horsemanship (Nacht 05.12.2026)
   if(attacker.ubBy && attacker.ubBy.key === turnKey() && (isBotId(attacker.ubBy.pid) ? botOf(attacker.ubBy.pid).bf.includes(blocker) : ((others[attacker.ubBy.pid] || {}).bf || []).some(y => y && y.u === blocker.u))) return false; // The Black Gate (Nacht 01.12.2026)
   if((power(attacker) <= 1 || tough(attacker) <= 1) && bfOfCard(attacker).some(x => x && !x.fd && TETSUKO_RE.test(noReminder(x.o || "")))) return false; // Tetsuko Umezawa (Nacht 01.12.2026)
   if(ONLY_FLYERS_RE.test(noReminder(attacker.o || "")) && !kwHas(blocker, "flying")) return false; // Silhana Ledgewalker (Nacht 30.11.2026)
@@ -3140,7 +3206,7 @@ function botChooseAttackers(def){
   const cands = BOT.bf.filter(c => isCreature(c) && !c.tap && (!c.sick || botHaste(c)) && power(c) > 0 && !kwHas(c, "defender") && !auraNoAttack(c) && !(c.vow && c.vowBy === me.id && (!def.id || def.id === me.id)));
   if(!cands.length) return [];
   // Alpha-Schlag tödlich, selbst wenn du optimal blockst?
-  if(alphaLethal(cands, myBlk, def.life)) return cands;
+  if(alphaLethal(cands, myBlk, def.life)) return botAloneFix(cands);
   // 29.11.2026: klar im Vorteil (mindestens zwei Kreaturen mehr, nicht weniger Leben) → Abtausch annehmen
   const ahead = BOT.bf.filter(c => isCreature(c)).length >= myBlk.length + 2 && BOT.life >= def.life;
   let atk = cands.filter(a => {
@@ -3158,8 +3224,115 @@ function botChooseAttackers(def){
   const hopeless = alphaLethal(oppAtk, BOT.bf.filter(c => isCreature(c)), BOT.life); // zu Hause bleiben rettet ohnehin nicht – dann angreifen
   while(atk.length && !hopeless && danger()) atk.sort((a, b) => tough(b) - tough(a)).shift();
   cands.filter(mustAttack).forEach(c => { if(!atk.includes(c)) atk.push(c); }); // Toski: greift jeden Kampf an, wenn möglich (Nacht 02.12.2026)
-  return atk;
+  return botAloneFix(atk);
 }
+/* Nacht 05.12.2026: Schlüsselwörter, die bisher nur als «automatisch» galten – Exalted, Dethrone, Mentor beim Angriff (meine Angriffe und KI-Angriffe), Extort beim Wirken */
+const kwInst = (c, k) => !!c && !c.fd && !c.noAb && (kwHas(c, k) || new RegExp(`^${k}\\b`, "im").test(noReminder(c.o || "")));
+function atkKeywords(attackers, mine, defPid){
+  const bf = mine ? S.bf : BOT.bf, bump = (c, p, why) => { if(mine){ c.pump = {p:((c.pump && c.pump.p) || 0) + p, t:((c.pump && c.pump.t) || 0) + p}; act(`${c.n}: +${p}/+${p} bis Ende des Zuges (${why})`); } else { c.pump = {p:((c.pump && c.pump.p) || 0) + p, t:((c.pump && c.pump.t) || 0) + p}; BOT.eot = [...(BOT.eot || []), {u:c.u, p, t:p, kw:[]}]; botLog(`${c.n}: +${p}/+${p} (${why})`); } };
+  const ctr = (c, why) => { c.c = (c.c || 0) + (mine ? plusCtrN(c, 1) : 1); if(mine){ act(`${c.n}: +1/+1-Marke (${why})`); abilEvent({kind:"countersOn", c}); } else botLog(`${c.n}: +1/+1-Marke (${why})`); };
+  if(attackers.length === 1){ const k = bf.filter(x => kwInst(x, "exalted")).length; if(k) bump(attackers[0], k, `Exalted ×${k}`); }
+  attackers.filter(c => kwInst(c, "dethrone")).forEach(c => { const pid = mine ? ((S.atkTo || {})[c.u] || defPid) : defPid; if(!pid) return; const lifeOf = id => id === me.id ? S.life : oppLifeOf(id); const mx = Math.max(S.life, ...liveOpps().map(o => oppLifeOf(o.id))); if(lifeOf(pid) >= mx) ctr(c, "Dethrone"); });
+  attackers.filter(c => kwInst(c, "training") && attackers.some(x => x !== c && power(x) > power(c))).forEach(c => ctr(c, "Training")); // Nacht 05.12.2026
+  attackers.filter(c => kwInst(c, "battle cry")).forEach(c => attackers.filter(x => x !== c).forEach(x => { if(mine){ x.pump = {p:((x.pump && x.pump.p) || 0) + 1, t:(x.pump && x.pump.t) || 0}; } else { x.pump = {p:((x.pump && x.pump.p) || 0) + 1, t:(x.pump && x.pump.t) || 0}; BOT.eot = [...(BOT.eot || []), {u:x.u, p:1, t:0, kw:[]}]; } }));
+  { const an = attackers.reduce((a, c) => { const m = !c.noAb && noReminder(c.o || "").match(/^Annihilator (\d+)/m); return a + (m ? +m[1] : 0); }, 0); // Annihilator (Nacht 05.12.2026)
+    if(an && mine && defPid && defPid !== me.id){ requestOpp(defPid, {kind:"sacrifice", n:an, desc:"permanent", src:"Annihilator"}); act(`Annihilator: ${oppByPid(defPid)} opfert ${an} bleibende Karte(n)`); }
+    if(an && !mine && defPid === me.id) queued(async () => { const l = S.bf.filter(x => !x.fd); const p = l.length ? await pickCards(`Annihilator ${an}: welche ${Math.min(an, l.length)} bleibenden Karten opferst du?`, l, Math.min(an, l.length), {min:Math.min(an, l.length)}) : []; (p || []).slice(0, an).forEach(x => { if(S.bf.includes(x)){ noteSac(x); moveCard(x.u, "gy"); abilEvent({kind:"youSac", c:x}); } }); act(`Annihilator: opfert ${(p || []).map(x => x.n).join(", ") || "nichts"}`); commit(); }); }
+  attackers.filter(c => kwInst(c, "mentor")).forEach(c => { const t = attackers.filter(x => x !== c && power(x) < power(c)).sort((a, b) => power(b) - power(a))[0]; if(t) ctr(t, `Mentor von ${c.n}`); });
+}
+/* Extort: nach jedem eigenen Zauber für {W/B} je Extort-Karte: jeder Gegner verliert 1 Leben, ich erhalte so viel */
+async function extortOnCast(spell){
+  for(const x of S.bf.filter(y => kwInst(y, "extort"))){
+    if(!liveOpps().length || !(await confirmMay(x, `Extort: {W/B} bezahlen – jeder Gegner verliert 1 Leben, du erhältst so viel`))) continue;
+    if(!(await payFor({n:`Extort (${x.n})`, mc:"{W/B}", cmc:1, type:"Ability", o:""}))) continue;
+    let n = 0; for(const o of liveOpps()){ hitOpponent(o.id, {kind:"loss", amount:1, src:x.n}); n++; } S.life += n; act(`${x.n} (Extort): jeder Gegner verliert 1 Leben, du erhältst ${n}`); commit();
+  }
+}
+/* Nacht 05.12.2026: Vanishing (Zeitmarke entfernen, bei der letzten opfern), Cumulative upkeep (Altersmarke, zahlen oder opfern), Rebound (aus dem Exil gratis wirken) */
+async function upkeepKeywords(){
+  await suspendUpkeep(); // Nacht 05.12.2026
+  for(const c of S.bf.filter(x => !x.fd && !x.noAb && x.echoKey != null && x.echoKey !== turnKey())){
+    if(!S.bf.includes(c)) continue; const em = noReminder(c.o || "").match(/^Echo\s*((?:\{[^}]+\})+)/m); delete c.echoKey; if(!em){ act(`${c.n}: Echo-Kosten bitte selbst bezahlen oder opfern`); continue; }
+    if(await confirmMay(c, `Echo ${em[1]} bezahlen, sonst wird ${c.n} geopfert`) && (await payFor({n:`Echo ${c.n}`, mc:em[1], cmc:0, type:"Ability", o:""}))){ act(`${c.n}: Echo bezahlt`); commit(); continue; }
+    noteSac(c); moveCard(c.u, "gy"); act(`${c.n}: Echo nicht bezahlt – geopfert`); abilEvent({kind:"youSac", c}); commit();
+  }
+  for(const c of S.bf.filter(x => !x.fd && !x.noAb && x.fade != null)){
+    if(!S.bf.includes(c)) continue;
+    if(c.fade > 0){ c.fade--; act(`${c.n}: Schwundmarke entfernt (noch ${c.fade})`); }
+    else { noteSac(c); moveCard(c.u, "gy"); act(`${c.n}: keine Schwundmarke mehr – geopfert (Fading)`); abilEvent({kind:"youSac", c}); }
+    commit();
+  }
+  for(const c of S.bf.filter(x => !x.fd && !x.noAb && /^Vanishing \d+/m.test(noReminder(x.o || "")))){
+    if(!S.bf.includes(c)) continue; if(c.time == null) c.time = +noReminder(c.o).match(/^Vanishing (\d+)/m)[1];
+    if(c.time > 0){ c.time--; act(`${c.n}: Zeitmarke entfernt (noch ${c.time})`); }
+    if(c.time <= 0){ noteSac(c); moveCard(c.u, "gy"); act(`${c.n}: letzte Zeitmarke entfernt – geopfert (Vanishing)`); abilEvent({kind:"youSac", c}); }
+    commit();
+  }
+  for(const c of S.bf.filter(x => !x.fd && !x.noAb && /^Cumulative upkeep (?:(?:\{[^}]+\})+)/m.test(noReminder(x.o || "")))){
+    if(!S.bf.includes(c)) continue; const cost = noReminder(c.o).match(/^Cumulative upkeep ((?:\{[^}]+\})+)/m)[1];
+    c.age = (c.age || 0) + 1; const total = cost.repeat(c.age); act(`${c.n}: Altersmarke (jetzt ${c.age})`); commit();
+    const pay = await confirmMay(c, `${total} bezahlen (Cumulative upkeep), sonst wird ${c.n} geopfert`);
+    if(pay && (await payFor({n:`Cumulative upkeep ${c.n}`, mc:total, cmc:0, type:"Ability", o:""}))){ act(`${c.n}: Cumulative upkeep ${total} bezahlt`); commit(); continue; }
+    noteSac(c); moveCard(c.u, "gy"); act(`${c.n}: Cumulative upkeep nicht bezahlt – geopfert`); abilEvent({kind:"youSac", c}); commit();
+  }
+  const rb = Array.isArray(S.rebound) ? S.rebound.splice(0) : [];
+  for(const r of rb){
+    const f = findCard(r.u); if(!f || f.z !== "ex") continue; const c = f.c;
+    if(!(await confirmMay(c, `${c.n} gratis aus dem Exil wirken (Rebound)`))) continue;
+    S.ex.splice(f.i, 1); S.hand.push(c); c.payMc = ""; c._rebounded = true; commit();
+    try{ await castSpell(c.u); } finally { delete c._rebounded; delete c.payMc; }
+    const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.ex.push(c); commit(); }
+  }
+}
+/* Suspend (Nacht 05.12.2026): aus der Hand mit N Zeitmarken ins Exil; jede Versorgung eine weg, bei der letzten gratis wirken (Kreaturen mit Eile) */
+async function suspendCard(c, n, cost){
+  if(!(await payFor({n:`Suspend ${c.n}`, mc:cost, cmc:0, type:"Ability", o:""}))) return;
+  const f = findCard(c.u); if(!f || f.z !== "hand") return;
+  moveCard(c.u, "ex"); c.time = n; c.suspended = true; act(`${c.n}: Suspend mit ${n} Zeitmarken`); commit();
+}
+async function suspendUpkeep(){
+  for(const c of S.ex.filter(x => x && x.suspended)){
+    if(!S.ex.includes(c)) continue; c.time = Math.max(0, (c.time || 0) - 1); act(`${c.n} (Suspend): Zeitmarke entfernt (noch ${c.time})`); commit();
+    if(c.time > 0) continue;
+    delete c.suspended; const f = findCard(c.u); if(!f || f.z !== "ex") continue;
+    S.ex.splice(f.i, 1); S.hand.push(c); c.payMc = ""; c._fromZone = "ex"; commit();
+    try{ if(isSpellCard(c)) await castSpell(c.u); else { await play(c.u); if(S.bf.includes(c) && isCreature(c)) c.tkw = [...(c.tkw || []), "Haste"]; } } finally { delete c.payMc; delete c._fromZone; }
+    const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.ex.push(c); commit(); }
+  }
+}
+/* Madness (Nacht 05.12.2026): abgeworfene Karte für die Madness-Kosten wirken, sonst bleibt sie im Friedhof */
+async function madnessCast(c){
+  const mm = noReminder(c.o || "").match(/^Madness\s*((?:\{[^}]+\})+)/m); const f = findCard(c.u); if(!mm || !f || f.z !== "gy") return;
+  if(!(await confirmMay(c, `${c.n} für die Madness-Kosten ${mm[1]} wirken`))) return;
+  S.gy.splice(f.i, 1); S.hand.push(c); c.payMc = mm[1]; c._fromZone = "ex"; commit();
+  try{ if(isSpellCard(c)) await castSpell(c.u); else await play(c.u); } finally { delete c.payMc; delete c._fromZone; }
+  const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.gy.push(c); commit(); }
+}
+/* Encore (Nacht 05.12.2026): je Gegner eine Token-Kopie mit Eile, die diesen Gegner angreifen muss, am nächsten Endschritt geopfert */
+async function encoreCast(c, cost){
+  if(TURN.active !== me.id){ toast("Encore nur in deinem Zug wie eine Hexerei."); return; }
+  if(!(await payFor({n:`Encore ${c.n}`, mc:cost, cmc:0, type:"Ability", o:""}))) return;
+  const f = findCard(c.u); if(!f || f.z !== "gy") return; moveCard(c.u, "ex");
+  for(const o of liveOpps()){
+    const t = newCard({n:c.n, img:c.img, back:c.back, type:/^Token\b/.test(c.type || "") ? c.type : "Token " + (c.type || ""), o:c.o || "", mc:c.mc || "", cmc:c.cmc || 0, pw:c.pwO ?? c.pw, tg:c.tgO ?? c.tg, kw:[...(c.kw || [])], tok:true});
+    t.tkw = ["Haste"]; t.mustAtk = o.id; S.bf.push(t); markOnMove(t, null, "bf");
+    S.delayed = [...(S.delayed || []), {when:"end", action:"sacrifice", u:t.u, n:t.n, src:`${c.n} (Encore)`}];
+    act(`Encore: Token-Kopie von ${c.n} mit Eile, greift ${o.name} an`);
+  }
+  commit();
+}
+/* Embalm und Eternalize: aus dem Friedhof verbannen, Token-Kopie (Embalm: weisser Zombie, Eternalize: schwarzer 4/4-Zombie, ohne Manakosten) */
+async function embalmCast(c, kind, cost){
+  if(TURN.active !== me.id){ toast(`${kind} nur in deinem Zug wie eine Hexerei.`); return; }
+  if(!(await payFor({n:`${kind} ${c.n}`, mc:cost, cmc:0, type:"Ability", o:""}))) return;
+  const f = findCard(c.u); if(!f || f.z !== "gy") return; moveCard(c.u, "ex");
+  const et = /^Eternalize$/i.test(kind), sub = ((c.type || "").split("—")[1] || "").trim().replace(/\bZombie\b\s*/, "");
+  const t = newCard({n:c.n, img:c.img, back:c.back, type:`Token Creature — Zombie${sub ? " " + sub : ""}`, o:c.o || "", mc:"", cmc:0, pw:et ? 4 : (c.pwO ?? c.pw), tg:et ? 4 : (c.tgO ?? c.tg), kw:[...(c.kw || [])], tok:true});
+  t.col = et ? "B" : "W"; S.bf.push(t); markOnMove(t, null, "bf");
+  act(`${kind}: ${c.n} als ${et ? "schwarzer 4/4-" : "weisser "}Zombie-Token`); commit();
+}
+/* KI verbessern (05.12.2026): «can only attack alone» (Master of Cruelties) – greifen andere mit an, bleibt sie zu Hause */
+function botAloneFix(list){ const al = list.filter(c => !c.noAb && ALONE_RE.test(noReminder(c.o || ""))); if(!al.length || list.length <= 1) return list; const rest = list.filter(c => !al.includes(c)); return rest.length ? rest : [al[0]]; }
 /* --- Claude --- */
 const CLAUDE_MODELS = [["claude-sonnet-5-5","Claude Sonnet 5.5 (empfohlen)"],["claude-haiku-5-5","Claude Haiku 5.5 (schneller, günstiger)"],["claude-opus-5-5","Claude Opus 5.5 (am stärksten, teurer)"]];
 const EFFECT_SCHEMA = {type:"object", properties:{
@@ -3347,6 +3520,7 @@ async function botTurn(){
     if(attackers.length && atkTarget === me.id && attackers.some(c => c.vow && c.vowBy === me.id)){ const v = attackers.filter(c => c.vow && c.vowBy === me.id); attackers = attackers.filter(c => !v.includes(c)); botLog(`${v.map(c => c.n).join(", ")} greift nicht an (Gelöbnismarke)`); } // Promise of Loyalty (Nacht 28.11.2026)
     if(attackers.length && atkTarget === me.id) attackers = botPrisonTax(attackers); // Ghostly Prison (Nacht 24.11.2026)
     if(attackers.length){
+      atkKeywords(attackers, false, atkTarget); // Exalted, Dethrone, Mentor (Nacht 05.12.2026)
       attackers.forEach(c => { if(!kwHas(c, "vigilance")) c.tap = true; });
       botChanged();
       attackers.forEach(c => fxSend({kind:"arrow", style:"attack", from:{u:c.u}, to:{pid:atkTarget}}));
@@ -3432,6 +3606,8 @@ function combatHitEvents(hits, pid){
 }
 function resolveCombat(attackers, blocks, attackerIsBot){
   const r = computeCombat(attackers, blocks); applyLinks(r);
+  { const af = attackers.filter(a => blocks.has(a.u)).reduce((s, a) => { const m = !a.noAb && noReminder(a.o || "").match(/^Afflict (\d+)/m); return s + (m ? +m[1] : 0); }, 0); // Afflict (Nacht 05.12.2026)
+    if(af){ if(attackerIsBot){ S.life -= af; act(`Afflict: du verlierst ${af} Leben`); } else { BOT.life -= af; botLog(`verliert ${af} Leben (Afflict)`); } } }
   if(attackerIsBot){
     if(archActive().some(x => NCSMN_RE.test(x.o || ""))){ r.dmg = (r.hits || []).reduce((t, h) => t + oppDmgToMe(h.amount, h.a && h.a.n, false), 0); r.cmdDmg = (r.hits || []).filter(h => h.a && h.a.cmdr).reduce((t, h) => t + oppDmgPrevent(h.amount), 0); }
     if(fogMe() && r.dmg > 0){ act(`${r.dmg} Kampfschaden an dich verhindert`); r.dmg = 0; r.cmdDmg = 0; } // Ultimate Magic: Holy (Nacht 02.12.2026)
@@ -3442,14 +3618,14 @@ function resolveCombat(attackers, blocks, attackerIsBot){
     if(r.dmg > 0) abilEvent({kind:"combatDamageToYou", much:r.dmg, pid:BOT_ID});
     if(r.cmdDmg){ S.cmd[BOT_ID] = (S.cmd[BOT_ID] || 0) + r.cmdDmg; }
     r.deadA.forEach(c => botToZone(c, "gy"));
-    r.deadB.forEach(c => moveCard(c.u, "gy"));
+    r.deadB.forEach(c => { if(!umbraSave(c)) moveCard(c.u, "gy"); }); // umbraSave: Nacht 05.12.2026
   } else {
     if(r.to1.length && BOT.life !== 1){ botLog(`${r.to1[0].n}: Leben wird 1 (war ${BOT.life})`); BOT.life = 1; } // Master of Cruelties (Nacht 05.12.2026)
     BOT.life -= r.dmg; S.life += r.gain;
     if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } // Toxic (Nacht 03.12.2026)
     combatHitEvents(r.hits, BOT_ID);
     r.deadB.forEach(c => botToZone(c, "gy"));
-    r.deadA.forEach(c => moveCard(c.u, "gy"));
+    r.deadA.forEach(c => { if(!umbraSave(c)) moveCard(c.u, "gy"); });
   }
   botLog(`Kampf: ${r.lines.join("; ")}. ${attackerIsBot ? (me.name || "Du") : botName()} verliert ${r.dmg} Leben.`);
   if(S.life <= 0) botLog(`gewinnt das Spiel, ${me.name ? me.name + " ist" : "du bist"} auf ${S.life} Leben`);
@@ -3577,6 +3753,7 @@ function openAttackDialog(preTarget){
     closeModal();
     S.atkTo = Object.fromEntries(chosen); // Silumgar (Nacht 30.11.2026): verteidigender Spieler pro Angreifer
     markOnAttack(attackers);
+    atkKeywords(attackers, true, def); // Exalted, Dethrone, Mentor (Nacht 05.12.2026)
     { const k = new Set([...chosen.values()].filter(pid => pid && pid !== me.id)).size; attackers.filter(c => /^Melee\b/im.test(c.o || "")).forEach(c => { c.pump = {p:((c.pump && c.pump.p) || 0) + k, t:((c.pump && c.pump.t) || 0) + k}; act(`${c.n}: Melee +${k}/+${k}`); }); } // Tifa (Nacht 02.12.2026)
     mobilize(attackers, chosen);
     if(abilAuto() && [...S.bf, ...archActive()].some(x => !x.fd && ATK_JOIN_RE.some(r => r.test(x.o || "")))){ S.atkJoin = []; await queued(() => {}); joinAttack(attackers, chosen, def); }
@@ -3627,7 +3804,7 @@ function receiveBlocks(m){
   S.life += r.gain;
   if(r.to1.length){ const l = Number((others[P.target] || {}).life) || 0; if(l > 1) hitOpponent(P.target, {kind:"loss", amount:l - 1, src:r.to1[0].n}); else if(l < 1) hitOpponent(P.target, {kind:"heal", amount:1 - l, src:r.to1[0].n}); } // Master of Cruelties (Nacht 05.12.2026)
   combatHitEvents(r.hits, P.target);
-  r.deadA.forEach(c => moveCard(c.u, "gy"));
+  r.deadA.forEach(c => { if(!umbraSave(c)) moveCard(c.u, "gy"); });
   const who = displayName(P.target);
   act(`Kampf gegen ${who}: ${r.lines.join("; ") || "keine Angreifer mehr"}${r.gain ? `. Lebensverknüpfung +${r.gain}` : ""}`);
   sendTo(P.target, {t:"cres", cid:m.cid, dmg:r.dmg, cmdDmg:r.cmdDmg, hn:(r.hits || []).filter(h => h.amount > 0).length, dead:r.deadB.map(b => b.u)});
@@ -3636,7 +3813,7 @@ function receiveBlocks(m){
 function receiveCombatResult(m){
   const fogAll = fogAllCombat(); if(fogAll && ((parseInt(m.dmg, 10) || 0) > 0 || (Array.isArray(m.dead) && m.dead.length))) act("Aller Kampfschaden wird diesen Zug verhindert"); // Nacht 05.12.2026 (Fog u. ä.)
   const dmg = fogAll ? 0 : Math.max(0, Math.min(999, parseInt(m.dmg, 10) || 0));
-  (Array.isArray(m.dead) && !fogAll ? m.dead : []).forEach(u => { if(S.bf.some(c => c.u === u)) moveCard(u, "gy"); });
+  (Array.isArray(m.dead) && !fogAll ? m.dead : []).forEach(u => { const c = S.bf.find(x => x.u === u); if(c && !umbraSave(c)) moveCard(u, "gy"); });
   if(emissaryType() === "Creature" && dmg > 0){ act(`${dmg} Kampfschaden verhindert (Serra's Emissary: Schutz vor Kreaturen)`); m.dmg = 0; }
   let dmg2 = emissaryType() === "Creature" ? 0 : dmg;
   if(dmg2 > 0 && S.molten){ act(`Approach My Molten Realm: Kampfschaden verdoppelt (${dmg2} → ${dmg2 * 2})`); dmg2 *= 2; }
@@ -3685,7 +3862,7 @@ async function botDefend(attackers, remote, attackerId){
         break;
       }
     }
-    const blocks = botBlockTax(botChooseBlocks(attackers.filter(live)), attackers.filter(live)); // botBlockTax: Nacht 05.12.2026
+    const blocks = botBlockTax(botCrewBlock(attackers.filter(live)), attackers.filter(live)); // botBlockTax, botCrewBlock: Nacht 05.12.2026
     if(!remote) botCombatTrick(attackers.filter(live), blocks); // Fern-Kampf überträgt Pumps nicht (combatInfo)
     if(!remote) botFog(attackers.filter(live), blocks); // KI verbessern (05.12.2026)
     return blocks;
@@ -3985,10 +4162,10 @@ function applyHitToCard(c, m, isBot){
   if(m.kind === "damage"){
     if(!isBot && amt > 0 && S.bf.includes(c)) noteDealt(c, amt); // Enrage (Nacht 05.12.2026)
     if(c.tg == null){ return `${amt} Schaden an ${name} (Widerstand unbekannt, bitte selbst prüfen)`; }
-    if(amt >= tough(c) && !kwHas(c, "indestructible")){ if(c.regen === turnKey()){ delete c.regen; c.tap = true; return `${amt} Schaden an ${name} – regeneriert (getappt)`; } move("gy"); return `${amt} Schaden an ${name}, sie stirbt`; }
+    if(amt >= tough(c) && !kwHas(c, "indestructible")){ if(!isBot && umbraSave(c)) return `${amt} Schaden an ${name} – Umbra armor rettet sie`; if(c.regen === turnKey()){ delete c.regen; c.tap = true; return `${amt} Schaden an ${name} – regeneriert (getappt)`; } move("gy"); return `${amt} Schaden an ${name}, sie stirbt`; }
     return `${amt} Schaden an ${name}, sie überlebt`;
   }
-  if(m.kind === "destroy"){ if(kwHas(c, "indestructible")) return `${name} ist unzerstörbar`; if(c.regen === turnKey() && !m.noRegen){ delete c.regen; c.tap = true; return `${name} regeneriert (getappt)`; } move("gy"); return `zerstört ${name}`; }
+  if(m.kind === "destroy"){ if(kwHas(c, "indestructible")) return `${name} ist unzerstörbar`; if(!isBot && umbraSave(c)) return `${name}: Umbra armor – stattdessen wird die Aura zerstört`; if(c.regen === turnKey() && !m.noRegen){ delete c.regen; c.tap = true; return `${name} regeneriert (getappt)`; } move("gy"); return `zerstört ${name}`; }
   if(m.kind === "exile"){ move("ex"); return `verbannt ${name}`; }
   if(m.kind === "bounce"){ move("hand"); return `schickt ${name} auf die Hand zurück`; }
   if(m.kind === "tap"){ c.tap = true; return `tappt ${name}`; }
@@ -4218,6 +4395,7 @@ function onMyTurnStart(){
   setTimeout(() => abilEvent({kind:"phase", phase:"draw", mine:true}), 0);
   remindTriggers("upkeep", true); sfx("turn");
   if(archOn()) setTimeout(() => queued(() => schemeMotion()), 0);
+  setTimeout(() => queued(() => upkeepKeywords()), 0); // Vanishing, Cumulative upkeep, Rebound (Nacht 05.12.2026)
   if(!S.deck.length || !S.library.length){ act(`beginnt den Zug (Runde ${TURN.n}) und enttappt alles`); commit(); return; }
   act(`beginnt den Zug (Runde ${TURN.n}) und enttappt alles${skipDraw ? " (im ersten Zug wird nicht gezogen)" : ""}`);
   if(skipDraw) commit(); else { const fd = fontDraws(); draw(1 + fd); if(fd) act(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); for(let i = puzzleBoxes(); i > 0; i--){ const n = S.hand.length; S.library.push(...S.hand.splice(0)); draw(n); act(`Teferi's Puzzle Box: legt ${n} Handkarten unter die Bibliothek und zieht ${n}`); } }
@@ -4256,6 +4434,7 @@ function remindTriggers(kind, myTurn){
     commit();
   });
   if(kind === "end" && myTurn && S.monarch) queued(async () => { draw(1); act("zieht als Monarch eine Karte"); });
+  if(kind === "end" && myTurn) S.bf.filter(c => c.impending > 0).forEach(c => { c.impending--; act(`${c.n}: Zeitmarke entfernt (Impending, noch ${c.impending})${c.impending ? "" : " – jetzt eine Kreatur"}`); commit(); }); // Nacht 05.12.2026
   if(kind === "upkeep" && myTurn && allBfCards().some(x => x.n === "Kataki, War's Wage" || /^All artifacts have "At the beginning of your upkeep, sacrifice this artifact unless you pay \{1\}/im.test(x.o || ""))) queued(async () => {
     for(const a of S.bf.filter(x => !x.fd && /\bArtifact\b/.test(x.type || ""))){
       if(!S.bf.includes(a)) continue;
@@ -4970,6 +5149,14 @@ function wasteNot(kinds){ // kinds: ["creature"|"land"|"other", …] der abgewor
       queued(async () => { if(!S.bf.includes(w)) return; if(/^add/i.test(l[2])){ poolAdd(["B", "B"]); act(`${w.n}: +{B}{B} (Land abgeworfen)`); commit(); } else await runSteps(parseSteps(l[2] + ".", w), w, {}); }); });
   });
 }
+/* Nacht 05.12.2026: Start your engines! / Max speed – Geschwindigkeit S.speed (1–4): beginnt mit 1, steigt einmal pro eigenem Zug, wenn ein Gegner Leben verliert.
+   «Max speed — …» gilt erst bei Geschwindigkeit 4 (Schlüsselwörter über speedKw, aktivierte und Mana-Fähigkeiten gesperrt bis dahin). Die KI hat noch keine Geschwindigkeit. */
+const MAXSPEED_KW_RE = /^Max speed — (?:This creature|[A-Z][^.\n]*?) has ([a-z ,]+?)\.?$/m;
+function maxSpeed(){ return typeof S !== "undefined" && !!S && (S.speed || 0) >= 4; }
+function speedKw(c, k){ if(!c || typeof S === "undefined" || !S || !Array.isArray(S.bf) || !S.bf.includes(c) || !maxSpeed()) return false; const m = noReminder(c.o || "").match(MAXSPEED_KW_RE); return !!m && kwListHas(m[1], k); }
+function speedStart(c){ if(c && /^Start your engines!/m.test(c.o || "") && !((S.speed || 0) >= 1)){ S.speed = 1; act(`${c.n}: Start your engines! – Geschwindigkeit 1`); } }
+function speedUp(){ if(!S || !((S.speed || 0) >= 1) || S.speed >= 4 || TURN.active !== me.id || S.speedKey === turnKey()) return; S.speedKey = turnKey(); S.speed++; act(`Geschwindigkeit ${S.speed}${S.speed >= 4 ? " (Max speed)" : ""}`); }
+function maxSpeedLine(c, text){ if(!c || !text) return false; const t = String(text).trim().slice(0, 40); return String(c.o || "").split("\n").some(l => /^Max speed — /.test(l) && l.replace(/^Max speed — /, "").startsWith(t)); }
 function night04Kw(c, k){
   if(!c || !c.pair || typeof S === "undefined" || !S || !Array.isArray(S.bf) || !S.bf.includes(c)) return false;
   const pt = S.bf.find(x => x.u === c.pair); if(!pt) return false;
@@ -5527,7 +5714,7 @@ function lifeEvent(kind, amount, card, opp){
 }
 /* Aus lifeFloats: Lebensänderung bei mir oder einem Gegner */
 function lifeChanged(id, delta){
-  if(id !== me.id && delta < 0){ S.oppLost = S.oppLost || {}; S.oppLost[id] = turnKey(); }
+  if(id !== me.id && delta < 0){ S.oppLost = S.oppLost || {}; S.oppLost[id] = turnKey(); speedUp(); } // speedUp: Start your engines! (Nacht 05.12.2026)
   if(delta < 0) noteLifeLoss(id, -delta); // Nacht 26.11.2026
   if(!delta) return;
   if(id === me.id && delta > 0){ noteLifeGain(delta); abilEvent({kind:"youGain", much:delta}); }
@@ -5663,6 +5850,7 @@ function manaChoices1(c){
 }
 function manaChoicesD(c){
   if(c && /Add one mana of the last noted type/i.test(c.o || "")) return c.noted && (c.c || 0) > 0 ? [{add:[c.noted], cost:0, sac:false, life:0, pain:0, removeCtr:1}] : [];
+  { const fe = c && noReminder(c.o || "").match(/^\{T\}: Add \{([WUBRGC])\} for each (\w+) counter on this (?:artifact|creature|permanent)\.?$/m); if(fe){ const n = Math.max(0, (!c.cn || c.cn === fe[2].toLowerCase()) ? (c.c || 0) : 0); return n ? [{add:Array(n).fill(fe[1]), cost:0, sac:false, life:0, pain:0, noTap:false}] : []; } } // Everflowing Chalice (Nacht 05.12.2026)
   const base = manaChoices0(c);
   const grants = [];
   if(esikaFor(c)) grants.push("{T}: Add one mana of any color.");
@@ -5694,6 +5882,7 @@ function manaChoices0(c){
   const txt = String(c.o || "") + (typeMatch(c, "Food") && typeof S !== "undefined" && S.bf.includes(c) && S.bf.some(x => !x.fd && PIZZA_RE.test(x.o || "")) ? '\n{T}, Sacrifice this artifact: Add one mana of any color.' : ""); // Ninja Pizza (Nacht 27.11.2026)
   const tapPain = txt.match(new RegExp(`Whenever ${SELF} becomes tapped, it deals (\\d+) damage to you`, "i"));
   txt.split("\n").forEach(raw => {
+    if(/^Max speed — /.test(raw) && !maxSpeed()) return; // Nacht 05.12.2026
     let line = raw.replace(/^\(|\)$/g, "").trim();
     line = line.replace(/^[A-Z][\w' ]+ — (?=[^"]*:)/, ""); // «Metalcraft — {T}: …», «Imprint — …»
     const fe = line.match(/^(\{T\}):\s*For each colou?r among permanents you control, add one mana of that colou?r/i);
@@ -5928,8 +6117,21 @@ function manaEnter(c){
   if(!c || c.fd) return;
   const t = String(c.o || "");
   enterTapped(c, t);
+  if(typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c)) speedStart(c); // Start your engines! (Nacht 05.12.2026)
+  { const vm = noReminder(t).match(/^Vanishing (\d+)/m); if(vm && c.time == null) c.time = +vm[1]; } // Vanishing (Nacht 05.12.2026)
+  if(typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c) && !c.noAb){ // Echo, Fading, Riot, Prototype (Nacht 05.12.2026)
+    const nr = noReminder(t);
+    if(/^Echo\b/m.test(nr) && c.echoKey == null) c.echoKey = turnKey();
+    { const fm = nr.match(/^Fading (\d+)/m); if(fm && c.fade == null) c.fade = +fm[1]; }
+    if(/^Riot\b/m.test(nr) && !c._riot){ c._riot = true; queued(async () => { if(!S.bf.includes(c)) return; const ctr = await abilModal(`${c.n}: Riot`, (box, done) => { box.append(btn("+1/+1-Marke", () => done(true), "primary"), btn("Eile", () => done(false), "small")); }); if(ctr){ c.c = (c.c || 0) + plusCtrN(c, 1); act(`${c.n} (Riot): +1/+1-Marke`); } else { c.kwc = [...(c.kwc || []), "haste"]; act(`${c.n} (Riot): Eile`); } commit(); }); }
+    if(c.impendN){ c.impending = c.impendN; delete c.impendN; act(`${c.n}: ${c.impending} Zeitmarken (Impending) – noch keine Kreatur`); }
+    if(c.protoPT){ c._protoOrig = [c.pw, c.tg]; c.pw = c.protoPT[0]; c.tg = c.protoPT[1]; delete c.protoPT; }
+  }
+  if(/^Living weapon\b/m.test(t) && typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c) && !c._germ){ c._germ = true; const g = newCard({n:"Phyrexian Germ", type:"Token Creature — Phyrexian Germ", o:"", mc:"{B}", cmc:0, pw:0, tg:0, tok:true}); S.bf.push(g); c.eq = g.u; act(`${c.n}: Living weapon – 0/0-Keim-Token, ausgerüstet`); } // Nacht 05.12.2026
+  { const km = t.match(/enters with an? (\w+) counter on it for each time it was kicked/i); if(km){ c.c = c.kickN || 0; c.cn = km[1].toLowerCase(); } } // Multikicker (Nacht 05.12.2026)
   if(isLand(c) && typeof S !== "undefined" && S.bf.some(x => x !== c && !x.fd && /^Lands you control enter untapped/im.test(x.o || ""))) c.tap = false;
   let ctr = t.match(/enters(?: the battlefield)?(?: tapped)? with (twice X|an?|one|two|three|four|five|six|seven|eight|nine|ten|\d+|X) ([^ ]+) counters? on it/i);
+  if(ctr && /for each time it was kicked/i.test(t)) ctr = null; // Multikicker: oben (Nacht 05.12.2026)
   if(ctr && new RegExp(ctr[0].replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&") + " if you cast it", "i").test(t) && !c.wasCast) ctr = null; // Nine-Lives Familiar, Myojin (Nacht 27.11.2026)
   if(ctr && (!isCreature(c) || /^[+-]1\/[+-]1$/.test(ctr[2]))){ c.c = /^twice X$/i.test(ctr[1]) ? 2 * (c.lastX || 0) : ctr[1] === "X" ? (c.lastX || 0) : /^\d+$/.test(ctr[1]) ? +ctr[1] : (NUMW2[ctr[1].toLowerCase()] || 1); if(ctr[2] === "-1/-1") c.c = -c.c; c.cn = ctr[2]; if(ctr[2] === "+1/+1" && isCreature(c) && S.bf.includes(c)) c.c = plusCtrN(c, c.c, true); }
   { const kc = t.match(ENTER_KWC_RE); if(kc && isCreature(c)) c.kwc = [...(c.kwc || []), kc[1].toLowerCase()]; } // Leatherhead (Nacht 26.11.2026)
@@ -6045,6 +6247,7 @@ function costMods(spell){
     return new RegExp(w.replace(/s$/, ""), "i").test(t);
   };
   let less = 0, more = 0; const why = [];
+  { const af = String(spell.o || "").match(/^Affinity for ([a-z]+?)s?\b/im); if(af){ const ty = af[1][0].toUpperCase() + af[1].slice(1).toLowerCase(); const n = S.bf.filter(x => !x.fd && typeMatch(x, ty)).length; if(n){ less += n; why.push(`Affinity −${n}`); } } } // Nacht 05.12.2026
   if((spell._fromZone && spell._fromZone !== "hand") || spell.fromGy){ const bb = S.bf.filter(x => !x.fd && !x.noAb && BILBO_THIEF_RE.test(x.o || "")); if(bb.length){ less += bb.length; why.push(`${bb[0].n} −${bb.length}`); } } // Bilbo (Nacht 03.12.2026)
   const own = String(spell.o || "").match(/This spell costs \{(X|\d+)\} less to cast(?:, where X is ([^.]+)|(?: for each ([^.]+)))?/i);
   if(SHADOW_MORT_RE.test(spell.o || "")){ const v = Math.max(0, (S.startLife || ((S.cz || []).length || String(S.cmdText || "").trim() || S.bf.some(c => c.cmdr) ? 40 : 20)) - S.life); if(v){ less += v; why.push(`${spell.n} −${v}`); } } // Shadow of Mortality (Nacht 30.11.2026)
@@ -8302,7 +8505,7 @@ const SPRAWL_RE = /^Whenever enchanted (?:land|Forest|Island|Swamp|Mountain|Plai
 const BLESS_LOCK_RE = /^(?:This creature|[A-Z][^.\n]*?) can't attack or block unless you have the city's blessing\.?$/m; // Wayward Swordtooth (Nacht 04.12.2026)
 function blessLocked(c){ if(!c || !c.o || !BLESS_LOCK_RE.test(noReminder(c.o)) || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return false; const bf = bfOfCard(c); if(bf === S.bf) return !S.blessing; return bf.filter(x => x && !x.fd).length < 10; }
 function landsLocked(c){ if(blessLocked(c)) return true; const m = c && c.o && noReminder(c.o).match(LANDS_LOCK_RE); if(!m || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return false; return bfOfCard(c).filter(x => x && !x.fd && isLand(x)).length < (nWord(m[1]) || 0); }
-function mustAttack(c){ return !!c && !!c.o && MUST_ATK_SELF_RE.test(noReminder(c.o)); }
+function mustAttack(c){ return !!c && ((!!c.mustAtk && c.tok) || (!!c.o && MUST_ATK_SELF_RE.test(noReminder(c.o)))); } // mustAtk: Encore (Nacht 05.12.2026)
 function nontokenLord(c, bf){
   const r = {p:0, t:0, kw:[]}; if(!c || c.tok || !isCreature(c) || !Array.isArray(bf)) return r;
   bf.forEach(x => { if(!x || x === c || x.fd || !x.o || x.noAb) return; const m = noReminder(x.o).match(NONTOKEN_LORD_RE); if(m){ r.p += +m[1]; r.t += +m[2]; r.kw.push(m[3]); } });
@@ -8593,19 +8796,23 @@ async function convokeDelve(c){
   const o = String(c.o || "");
   const conv = /^(?:[A-Za-z ,]*\b)?Convoke\b/im.test(o) || (c._fromZone === "ex" && !isCreature(c) && S.bf.some(x => !x.fd && /^Noncreature spells you cast from exile have convoke/im.test(x.o || "")));
   const delve = /\bdelve\b/i.test(o.split("\n").find(l => /^(?:Convoke, )?delve\b|^Delve\b|^Convoke, delve/i.test(l)) || "");
-  if(!conv && !delve) return true;
+  const impr = /^Improvise\b/im.test(o); // Improvise (Nacht 05.12.2026): Artefakte tappen für generisches Mana
+  if(!conv && !delve && !impr) return true;
   let mc = c.payMc != null ? c.payMc : (c.mc || "");
   const syms = mc.match(/\{[^}]+\}/g) || []; if(!syms.length) return true;
   const noMana = /^You can't spend mana to cast this spell/im.test(o);
-  const want = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`${conv ? "Convoke" : ""}${conv && delve ? " / " : ""}${delve ? "Delve" : ""} nutzen`, () => done(true), "primary")); if(!noMana) box.append(btn("Normal bezahlen", () => done(false), "small")); box.append(btn("Abbrechen", () => done(null), "small")); });
+  const kwl = [conv && "Convoke", impr && "Improvise", delve && "Delve"].filter(Boolean).join(" / ");
+  if(impr && !conv && !delve && (!S.bf.some(x => !x.fd && !x.tap && /\bArtifact\b/.test(x.type || "")) || !syms.some(x => /^\{\d+\}$/.test(x)))) return true;
+  const want = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`${kwl} nutzen`, () => done(true), "primary")); if(!noMana) box.append(btn("Normal bezahlen", () => done(false), "small")); box.append(btn("Abbrechen", () => done(null), "small")); });
   if(want === null) return false; if(!want) return true;
   let gen = syms.filter(x => /^\{\d+\}$/.test(x)).reduce((a, x) => a + +x.slice(1, -1), 0); let col = syms.filter(x => !/^\{\d+\}$/.test(x) && !/^\{X\}$/.test(x));
   if(conv){ const cr = S.bf.filter(x => !x.fd && !x.tap && isCreature(x)); const p = cr.length ? await pickCards(`${c.n} – Convoke: welche Kreaturen tappen?`, cr, cr.length, {none:"Keine", min:0}) : [];
     c.convokedBy = []; (p || []).forEach(x => { const cs = colorsOfMc(x.mc); const i = col.findIndex(sy => cs.some(k => sy.includes(k))); if(i >= 0) col.splice(i, 1); else if(gen > 0) gen--; else return; x.tap = true; c.convokedBy.push(x.u); }); }
+  if(impr && gen > 0){ const ar = S.bf.filter(x => !x.fd && !x.tap && /\bArtifact\b/.test(x.type || "") && !(c.convokedBy || []).includes(x.u)); const p = ar.length ? await pickCards(`${c.n} – Improvise: bis zu ${gen} Artefakte tappen`, ar, Math.min(gen, ar.length), {none:"Keine", min:0}) : []; (p || []).forEach(x => { if(gen > 0 && !x.tap){ x.tap = true; tapEvent(x); gen--; } }); }
   if(delve && gen > 0){ const g = S.gy.filter(x => x !== c); const p = g.length ? await pickCards(`${c.n} – Delve: bis zu ${gen} Karten aus dem Friedhof verbannen`, g, Math.min(gen, g.length), {none:"Keine", min:0}) : []; (p || []).forEach(x => { if(gen > 0 && S.gy.includes(x)){ moveCard(x.u, "ex"); gen--; } }); }
   c.payMc = (gen ? `{${gen}}` : "") + col.join("");
   if(noMana && c.payMc){ toast(`${c.n}: Mana darf nicht verwendet werden – es fehlen noch ${c.payMc}.`); delete c.payMc; return false; }
-  act(`${c.n}: ${conv ? "Convoke" : ""}${conv && delve ? "/" : ""}${delve ? "Delve" : ""} – Rest ${c.payMc || "nichts"}`);
+  act(`${c.n}: ${kwl} – Rest ${c.payMc || "nichts"}`);
   return true;
 }
 /* Encroaching Mycosynth */
@@ -9037,11 +9244,18 @@ function damageTarget(t, n, src){
   } else if(t.mine){ const r = applyHitToCard(t.card, {kind:"damage", amount:n}, false); act(`${src.n}: ${r}`); }
   else { hitOpponent(t.pid, {kind:"damage", amount:n, card:t.card.u, src:src.n}); }
 }
+/* Nacht 05.12.2026: Umbra armor (Totem armor) – würde meine verzauberte Kreatur zerstört (auch durch tödlichen Schaden), wird stattdessen die Aura zerstört */
+const UMBRA_RE = /^(?:Umbra|Totem) armor\b/im;
+function umbraSave(c){
+  if(!c || typeof S === "undefined" || !S || !S.bf.includes(c)) return false;
+  const u = S.bf.find(x => !x.fd && x.eq === c.u && UMBRA_RE.test(noReminder(x.o || ""))); if(!u) return false;
+  moveCard(u.u, "gy"); delete c.dmg; act(`${u.n} (Umbra armor): ${c.n} wird nicht zerstört, stattdessen wird ${u.n} zerstört`); return true;
+}
 function actOnTarget(t, a, src){
   if(!t || t.kind !== "card") return;
   if(t.mine){
     const c = t.card;
-    if(a === "destroy"){ if(kwHas(c, "indestructible")) act(`${c.n} ist unzerstörbar`); else { moveCard(c.u, "gy"); act(`${src.n} zerstört ${c.n}`); } }
+    if(a === "destroy"){ if(kwHas(c, "indestructible")) act(`${c.n} ist unzerstörbar`); else if(!umbraSave(c)){ moveCard(c.u, "gy"); act(`${src.n} zerstört ${c.n}`); } }
     else if(a === "exile"){ moveCard(c.u, "ex"); act(`${src.n} verbannt ${c.n}`); }
     else if(a === "bounce"){ moveCard(c.u, "hand"); act(`${src.n} schickt ${c.n} auf die Hand`); }
     else if(a === "tap"){ c.tap = true; act(`${src.n} tappt ${c.n}`); }
@@ -13362,6 +13576,30 @@ async function castCosts(c){
     if(k === null){ delete c.payMc; return false; }
     if(k){ c.kicked = true; c.payMc = (c.payMc != null ? c.payMc : (c.mc || "")) + kick[1]; act(`${c.n}: mit Kicker`); }
   }
+  c.kickN = 0; c.replN = 0; // Multikicker, Replicate (Nacht 05.12.2026)
+  delete c.dashed; delete c.blitzed; delete c.buyback; delete c.offspring; // Dash, Blitz, Buyback, Offspring (Nacht 05.12.2026)
+  { const am = (c.payMc == null || c.payMc === (c.mc || "")) && !c.overloaded && o.match(/^(Dash|Blitz)\s*((?:\{[^}]+\})+)/im);
+    if(am){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Normal (${c.mc || "keine Kosten"})`, () => done(false), "primary"), btn(`Mit ${am[1]} (${am[2]})`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); });
+      if(k === null) return false; if(k){ c.payMc = am[2]; if(/^Dash$/i.test(am[1])) c.dashed = true; else c.blitzed = true; act(`${c.n}: mit ${am[1]}`); } } }
+  { const im = (c.payMc == null || c.payMc === (c.mc || "")) && o.match(/^Impending (\d+)\s*[—-]\s*((?:\{[^}]+\})+)/im); delete c.impendN; // Impending (Nacht 05.12.2026)
+    if(im){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Normal (${c.mc || "keine Kosten"})`, () => done(false), "primary"), btn(`Impending ${im[1]} (${im[2]}): noch keine Kreatur`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); }); if(k === null) return false; if(k){ c.payMc = im[2]; c.impendN = +im[1]; act(`${c.n}: mit Impending`); } } }
+  { const sp = (c.payMc == null || c.payMc === (c.mc || "")) && o.match(/^Spectacle\s*((?:\{[^}]+\})+)/im); // Spectacle (Nacht 05.12.2026)
+    if(sp && liveOpps().some(x => lifeLostThisTurn(x.id) > 0)){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Normal (${c.mc || "keine Kosten"})`, () => done(false), "primary"), btn(`Mit Spectacle (${sp[1]})`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); }); if(k === null) return false; if(k){ c.payMc = sp[1]; act(`${c.n}: mit Spectacle`); } } }
+  { const pm = (c.payMc == null || c.payMc === (c.mc || "")) && o.match(/^Prototype\s*((?:\{[^}]+\})+)\s*[—-]\s*(\d+)\/(\d+)/im); delete c.protoPT; // Prototype (Nacht 05.12.2026)
+    if(pm){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Normal (${c.mc || "keine Kosten"})`, () => done(false), "primary"), btn(`Prototyp ${pm[1]} (${pm[2]}/${pm[3]})`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); }); if(k === null) return false; if(k){ c.payMc = pm[1]; c.protoPT = [+pm[2], +pm[3]]; act(`${c.n}: als Prototyp ${pm[2]}/${pm[3]}`); } } }
+  { const emg = (c.payMc == null || c.payMc === (c.mc || "")) && o.match(/^Emerge\s*((?:\{[^}]+\})+)/im); // Emerge (Nacht 05.12.2026)
+    const cr = S.bf.filter(x => !x.fd && isCreature(x));
+    if(emg && cr.length){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Normal (${c.mc || "keine Kosten"})`, () => done(false), "primary"), btn(`Mit Emerge (${emg[1]}, Kreatur opfern)`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); }); if(k === null) return false;
+      if(k){ const p = await pickCards(`${c.n} – Emerge: welche Kreatur opfern? (Kosten sinken um ihren Manawert)`, cr, 1, {none:"Abbrechen"}); const v = p && p[0]; if(!v) return false;
+        const syms = emg[1].match(/\{[^}]+\}/g) || []; let gen = syms.filter(x => /^\{\d+\}$/.test(x)).reduce((a, x) => a + +x.slice(1, -1), 0); const col = syms.filter(x => !/^\{\d+\}$/.test(x)); gen = Math.max(0, gen - (v.cmc || 0));
+        noteSac(v); moveCard(v.u, "gy"); abilEvent({kind:"youSac", c:v}); c.payMc = (gen ? `{${gen}}` : "") + col.join(""); act(`${c.n}: Emerge – opfert ${v.n} (−${v.cmc || 0})`); } } }
+  { const om = o.match(/^(Buyback|Offspring)\s*((?:\{[^}]+\})+)/im);
+    if(om){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Ohne ${om[1]}`, () => done(false), "primary"), btn(`Mit ${om[1]} (zusätzlich ${om[2]})`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); });
+      if(k === null) return false; if(k){ c.payMc = (c.payMc != null ? c.payMc : (c.mc || "")) + om[2]; if(/^Buyback$/i.test(om[1])) c.buyback = true; else c.offspring = true; act(`${c.n}: mit ${om[1]}`); } } }
+  { const mk = o.match(/^(Multikicker|Replicate) ((?:\{[^}]+\})+)/im);
+    if(mk){ const n = await askNumber(`${c.n}: wie oft ${mk[1]} ${mk[2]} zusätzlich bezahlen?`, `0 = gar nicht. ${mk[1] === "Replicate" ? "Für jedes Mal wird der Zauber einmal kopiert." : "Zählt als «kicked» so oft."}`); if(n === null) return false;
+      const k = Math.max(0, Math.min(10, parseInt(n, 10) || 0));
+      if(k){ c.payMc = (c.payMc != null ? c.payMc : (c.mc || "")) + mk[2].repeat(k); if(/^Multikicker$/i.test(mk[1])){ c.kickN = k; c.kicked = true; } else c.replN = k; act(`${c.n}: ${mk[1]} ${k}×`); } } }
   const gift = o.match(/^Gift (an? [^\n]+?|an extra turn)\s*$/im);
   c.gift = null;
   if(gift && liveOpps().length){
@@ -13487,6 +13725,8 @@ function abilEvent(ev, extraSrc){
   if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c) && ev.c.fireb && ev.c.fireb.key === turnKey()){ S.pool.R = (S.pool.R || 0) + ev.c.fireb.n; act(`${ev.c.n}: Firebending ${ev.c.fireb.n} – +${"{R}".repeat(ev.c.fireb.n)} bis Ende des Kampfes`); } // Fire Nation Palace
   if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c) && !ev.c.noAb){ const fb = String(ev.c.o || "").match(FIREBEND_RE); if(fb){ S.pool.R = (S.pool.R || 0) + +fb[1]; act(`${ev.c.n}: Firebending ${fb[1]} – +${"{R}".repeat(+fb[1])} bis Ende des Kampfes`); } } // Nacht 23.11.2026
   if(ev && ev.kind === "cast" && ev.c) LAST_CAST = ev.c;
+  if(ev && ev.kind === "youDiscard" && ev.c && !ev.c.noAb && /^Madness\s*(?:\{[^}]+\})+/m.test(noReminder(ev.c.o || ""))){ const mc0 = ev.c; queued(() => madnessCast(mc0)); } // Madness (Nacht 05.12.2026)
+  if(ev && ev.kind === "cast" && ev.c && typeof S !== "undefined" && S.bf && S.bf.some(y => kwInst(y, "extort"))){ const sp = ev.c; queued(() => extortOnCast(sp)); } // Extort (Nacht 05.12.2026)
   if(ev && ev.kind === "oppCast" && ev.c && /\{[^}]*U[^}]*\}/.test(ev.c.mc || "")) S.oppBlueKey = turnKey();
   if(ev && ev.kind === "oppCast" && S) S.oppCastSince = true; // «no opponent cast a spell since your last turn ended»
   if(ev && (ev.kind === "oppCast" || ev.kind === "oppDraw") && ev.pid && ev.nth == null){ const k = `${ev.kind}|${ev.pid}|${turnKey()}`; OPP_COUNT[k] = (OPP_COUNT[k] || 0) + 1; ev.nth = OPP_COUNT[k]; }
@@ -13744,6 +13984,7 @@ async function payAbilityCost(c, cost0, opts = {}){
   return {victims};
 }
 async function activateAbility(c, ab){
+  if(maxSpeedLine(c, ab.line || ab.text) && !maxSpeed()){ toast(`<b>${esc(c.n)}:</b> diese Fähigkeit gilt erst bei Max speed (Geschwindigkeit ${S.speed || 0} von 4).`); return; } // Nacht 05.12.2026
   const red = String(ab.text || "").match(/This ability costs \{(\d+)\} less to activate for each ([^.]+)/i);
   { const fl = [S, ...Object.values(others)].flatMap(o => Array.isArray(o && o.bf) ? o.bf : []).find(x => x && !x.fd && x.chosen && (x.n === "Disruptor Flute" || /Activated abilities of sources with the chosen name can't be activated/i.test(x.o || "")) && x.chosen.toLowerCase() === String(c.n).toLowerCase());
     if(fl){ toast(`<b>${esc(fl.n)}:</b> Fähigkeiten von ${esc(c.n)} können nicht aktiviert werden (ausser Mana-Fähigkeiten).`); return; } }
@@ -13876,6 +14117,7 @@ function abilMenuItems(c, zone){
     abs.filter(a => a.kind === "equip").forEach(a => items.push({l:`Ausrüsten ${puresteelOn() ? "{0}" : a.cost}`, f:() => queued(async () => { const t = await pickTarget(`${c.n} ausrüsten an …`, "target creature you control", false); if(!t) return; const fa = forgeFree(); if(puresteelOn()) act(`Metalcraft: Ausrüsten für {0}`); else if(fa){ S.forgeKey = turnKey(); act(`${fa.n}: erstes Ausrüsten in diesem Zug für {0}`); } else if(!(await payFor({n:`Ausrüsten ${c.n}`, mc:a.cost, type:"Ability"}))) return; c.eq = t.card.u; act(`rüstet ${t.card.n} mit ${c.n} aus`); commit(); })}));
   }
   if(zone === "hand"){
+    { const sm = noReminder(c.o || "").match(/^Suspend (\d+)\s*[—-]\s*((?:\{[^}]+\})+)/m); if(sm) items.push({l:`Suspend ${sm[1]} (${sm[2]})`, f:() => queued(() => suspendCard(c, +sm[1], sm[2]))}); } // Nacht 05.12.2026
     [...abs.filter(a => a.kind === "cycling"), ...(isCreature(c) && !abs.some(a => a.kind === "cycling" && !a.land) ? S.bf.filter(x => !x.fd && RHET_RE.test(x.o || "")).slice(0, 1).map(x => ({kind:"cycling", cost:x.o.match(RHET_RE)[1]})) : [])].forEach(a => items.push({l:a.land ? `${a.land}cycling ${a.cost}: suchen` : `Umwandeln (Cycling ${a.cost})`, f:() => queued(async () => {
       const life = a.cost.match(/pay (\d+) life/i);
       if(life){ S.life -= +life[1]; } else if(!(await payFor({n:`Cycling ${c.n}`, mc:a.cost, type:"Ability"}))) return;
@@ -13927,6 +14169,8 @@ function abilMenuItems(c, zone){
     for(const ab of parseAbilities(sh).filter(a => a.kind === "spell")) await runAbility(sh, ab, {});
   })});
   if(zone === "hand" && /^Warp ((?:\{[^}]+\})+)/im.test(c.o || "")){ const wm = c.o.match(/^Warp ((?:\{[^}]+\})+)/im); items.push({l:`Mit Warp wirken (${wm[1]})`, f:() => queued(async () => { c.payMc = wm[1]; c.warped = true; await play(c.u); const g = findCard(c.u); if(g && g.z === "bf"){ S.delayed = [...(S.delayed || []), {when:"end", action:"exile", u:c.u, n:c.n, src:`${c.n} (Warp)`, warp:true}]; act(`${c.n} mit Warp – wird am Zugende verbannt und kann später aus dem Exil gewirkt werden`); } else { delete c.payMc; delete c.warped; } commit(); })}); }
+  { const en = noReminder(c.o || "").match(/^Encore ((?:\{[^}]+\})+)/m); if(zone === "gy" && en) items.push({l:`Encore (${en[1]})`, f:() => queued(() => encoreCast(c, en[1]))}); } // Nacht 05.12.2026
+  { const em = noReminder(c.o || "").match(/^(Embalm|Eternalize) ((?:\{[^}]+\})+)/m); if(zone === "gy" && em) items.push({l:`${em[1]} (${em[2]})`, f:() => queued(() => embalmCast(c, em[1], em[2]))}); } // Nacht 05.12.2026
   if(zone === "gy" && /^Unearth ((?:\{[^}]+\})+)/im.test(c.o || "")){ const um = c.o.match(/^Unearth ((?:\{[^}]+\})+)/im); items.push({l:`Unearth (${um[1]})`, f:() => queued(async () => { if(TURN.active !== me.id){ toast("Unearth nur in deinem Zug wie eine Hexerei."); return; } if(!(await payFor({n:`Unearth ${c.n}`, mc:um[1], cmc:0, type:"Ability", o:""}))) return; const f = findCard(c.u); if(!f || f.z !== "gy") return; moveCard(c.u, "bf"); c.exileOnLeave = true; S.delayed = [...(S.delayed || []), {when:"end", action:"exile", u:c.u, n:c.n, src:`${c.n} (Unearth)`}]; act(`holt ${c.n} mit Unearth zurück`); commit(); })}); }
   if(zone === "gy" && S.ywPlay === turnKey()) items.push({l: isLand(c) ? "Spielen (Yawgmoth's Will)" : "Wirken (Yawgmoth's Will)", f:() => queued(async () => { const f = findCard(c.u); if(!f || f.z !== "gy") return; S.gy.splice(f.i, 1); S.hand.push(c); commit(); c._fromZone = "gy"; try{ if(isLand(c)) play(c.u); else if(/\b(Instant|Sorcery)\b/.test(c.type || "")) await castSpell(c.u); else await play(c.u); } finally { delete c._fromZone; } const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.gy.push(c); commit(); } })});
   if((zone === "gy" || zone === "ex") && /You may cast this card from your graveyard(?: or from exile)?/i.test(c.o || "") && (zone === "gy" || /or from exile/i.test(c.o || ""))) items.push({l:`Wirken aus ${zone === "gy" ? "dem Friedhof" : "dem Exil"}`, f:() => queued(async () => { const f = findCard(c.u); if(!f) return; S[f.z].splice(f.i, 1); S.hand.push(c); commit(); if(/\b(Instant|Sorcery)\b/.test(c.type || "")) await castSpell(c.u); else await play(c.u); const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S[zone].push(c); commit(); } })});
@@ -14041,7 +14285,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, TEMPLE_RE, GOLDSPAN_RE, TITHES_ATK_RE, TITHES_BLK_RE, // Nacht 05.12.2026
+  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, TEMPLE_RE, GOLDSPAN_RE, TITHES_ATK_RE, TITHES_BLK_RE, UMBRA_RE, /^Enchanted creature gets \+1\/\+1 and has "Whenever this creature deals damage to an opponent, you may draw a card\."\.?$/, // Nacht 05.12.2026 (Snake Umbra: Bonus über attachBoost, Auslöser über die verliehenen Auslöser in abilEvent)
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
   /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
   /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
@@ -14156,6 +14400,7 @@ function cardCheck(t){
     line = line.replace(/^(Revolt|Converge|Threshold|Metalcraft|Delirium|Ferocious|Morbid|Raid|Spell mastery|Formidable|Coven|Hellbent|Domain|Landfall|Magecraft|Constellation|Heroic|Alliance|Celebration|Descend \d+|Fateful hour|Corrupted|Addendum|Adamant|Battalion|Lieutenant|Parley|Radiance|Rally|Strive|Undergrowth|Valiant|Void|Eerie|Survival|Max speed) — /i, "");
     line = line.replace(/^∞\s*[—-]\s*/, "");   // Infinity Stones: gilt erst, wenn «harnessed» (siehe trigMatches)
     line = line.replace(/^(?!Imprint\b|Companion\b)[A-Z][A-Za-z'’ ,!?-]{2,40} — (?=(?:When|Whenever|At) )/, "");
+    if(/^Start your engines!$/.test(line) || MAXSPEED_KW_RE.test(cleanLine(raw))){ out.auto.push("Geschwindigkeit: " + line); return; } // Nacht 05.12.2026
     if(keywordOnly(line)){ out.auto.push("Schlüsselwort: " + line); return; }
     if(/^[^:"]*:\s*Add\b/i.test(line) || /^[^:"]*\{T\}[^:"]*:\s*For each colou?r/i.test(line)){ out.auto.push("Mana: " + line); return; }
     if(ltTexts.some(x => line.slice(0, 50) === x)){ out.auto.push("Lebens-Auslöser: " + line); return; }
@@ -15188,7 +15433,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-7";
+const APP_VERSION = "2026.12.05-20";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
