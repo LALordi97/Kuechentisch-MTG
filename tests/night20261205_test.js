@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast", "Mystic Remora", "Deep Forest Hermit", "Timeless Witness", "Sacred Cat", "Ephemerate", "Metallic Rebuke"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -209,6 +209,32 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   await reset(); { const cg = C('Crypt Ghast', {pw:2, tg:2}); put(cg); ev('S.pool.B = 1'); const l0 = S().life, b0 = ev('BOT.life');
     ev('abilEvent')({kind:'cast', c:ev('newCard')({n:'Zauber', type:'Sorcery', o:'', img:null})}); await wait(300); await click('Ja'); await wait(300); await click('Bezahlen') || await click('OK'); await wait(200); await drain();
     check(S().life === l0 + 1 && ev('BOT.life') === b0 - 1, `Extort: KI −1, ich +1 (${S().life - l0}, ${ev('BOT.life') - b0})`); }
+
+  // Vanishing: drei Zeitmarken, je Versorgung eine weg, bei der letzten geopfert
+  await reset(); { const dh = C('Deep Forest Hermit', {pw:1, tg:1}); put(dh); ev('manaEnter')(dh); check(dh.time === 3, `Vanishing: 3 Zeitmarken (${dh.time})`);
+    await ev('upkeepKeywords()'); await ev('upkeepKeywords()'); check(S().bf.includes(dh) && dh.time === 1, `Vanishing: nach zwei Versorgungen noch 1 (${dh.time})`);
+    await ev('upkeepKeywords()'); check(!S().bf.includes(dh) && S().gy.includes(dh), 'Vanishing: letzte Marke → geopfert'); }
+  // Cumulative upkeep: zahlen hält Mystic Remora, nicht zahlen opfert
+  await reset(); { const mr = C('Mystic Remora'); put(mr); ev('S.pool.C = 1'); const pr = ev('upkeepKeywords()'); await wait(150); await click('Ja'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(150); await pr;
+    check(S().bf.includes(mr) && mr.age === 1, `Cumulative upkeep: {1} bezahlt, Altersmarke 1 (${mr.age})`);
+    const pr2 = ev('upkeepKeywords()'); await wait(150); await click('Nein'); await wait(150); await pr2; check(!S().bf.includes(mr) && S().gy.includes(mr), 'Cumulative upkeep: nicht bezahlt → geopfert'); }
+  // Rebound: Ephemerate aus der Hand → ins Exil; in der nächsten Versorgung gratis nochmals, danach in den Friedhof
+  await reset(); { const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(be); const ep = C('Ephemerate'); S().hand.push(ep); ev('S.pool.W = 1; commit()');
+    const pr = ev('castSpell')(ep.u); await wait(250); await click('Bezahlen') || await click('OK'); await wait(200); await clickCard('Bär'); await wait(250); await drain(); await pr; await wait(100);
+    check(S().ex.includes(ep) && ev('(S.rebound || []).length') === 1 && S().bf.some(c => c.n === 'Bär'), `Rebound: Ephemerate im Exil, Bär zurück (${S().ex.includes(ep)}, ${ev('(S.rebound || []).length')})`);
+    const pr2 = ev('upkeepKeywords()'); await wait(200); await click('Ja'); await wait(250); await clickCard('Bär'); await wait(250); await drain(); await pr2; await wait(100);
+    check(S().gy.includes(ep) && !S().ex.includes(ep) && ev('(S.rebound || []).length') === 0, `Rebound: zweites Mal gratis, danach im Friedhof (${S().gy.includes(ep)})`); }
+  // Embalm: Sacred Cat aus dem Friedhof → weisser Zombie-Katzen-Token mit Lifelink
+  await reset(); { const sc = C('Sacred Cat', {pw:1, tg:1}); S().gy.push(sc); ev('S.pool.W = 1; commit()'); w.__sc = sc; const pr = ev('embalmCast(window.__sc, "Embalm", "{W}")'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(150); await pr;
+    const t = S().bf.find(c => c.tok && c.n === 'Sacred Cat'); check(!!t && /Zombie Cat/.test(t.type) && pt(t) === '1/1' && S().ex.includes(sc), `Embalm: Token ${t && t.type} ${t && pt(t)}`); }
+  // Eternalize: Timeless Witness → schwarzer 4/4-Zombie, Eintritts-Auslöser holt eine Karte zurück
+  await reset(); { const tw = C('Timeless Witness', {pw:2, tg:1}); const op = N('Opt', 'Instant', ''); S().gy.push(op, tw); ev('S.pool.G = 7; commit()'); w.__tw = tw; const pr = ev('embalmCast(window.__tw, "Eternalize", "{5}{G}{G}")'); await wait(200); await click('Bezahlen') || await click('OK'); await wait(300); await clickCard('Opt'); await wait(200); await drain(); await pr; await wait(100);
+    const t = S().bf.find(c => c.tok && c.n === 'Timeless Witness'); check(!!t && pt(t) === '4/4' && /Zombie Human Shaman/.test(t.type) && S().hand.includes(op), `Eternalize: 4/4-Token ${t && t.type}, Opt auf der Hand (${S().hand.includes(op)})`); }
+
+  // Improvise: Artefakte zahlen generisches Mana
+  await reset(); { const a1 = N('Stein 1', 'Artifact', ''), a2 = N('Stein 2', 'Artifact', ''); put(a1, a2); const mr = C('Metallic Rebuke'); w.__mr = mr; const pr = ev('convokeDelve(window.__mr)'); await wait(150); await click('Improvise'); await wait(150);
+    await clickCard('Stein 1'); await clickCard('Stein 2'); await wait(50); await click('Fertig') || await click('OK') || await click('Übernehmen'); await wait(150); const ok = await pr;
+    check(ok && mr.payMc === '{U}' && a1.tap && a2.tap, `Improvise: zwei Artefakte getappt, Rest {U} (${mr.payMc})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
