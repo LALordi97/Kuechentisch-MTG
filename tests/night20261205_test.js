@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast", "Mystic Remora", "Deep Forest Hermit", "Timeless Witness", "Sacred Cat", "Ephemerate", "Metallic Rebuke", "Burnout Bashtronaut", "Howlsquad Heavy", "Perilous Snare", "Everflowing Chalice", "Shattering Spree"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast", "Mystic Remora", "Deep Forest Hermit", "Timeless Witness", "Sacred Cat", "Ephemerate", "Metallic Rebuke", "Burnout Bashtronaut", "Howlsquad Heavy", "Perilous Snare", "Everflowing Chalice", "Shattering Spree", "Young Wolf", "River Kelpie", "Myr Enforcer", "Violent Outburst"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -274,6 +274,22 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!S().bf.includes(mine2) && S().gy.includes(mine2), 'Annihilator der KI: ich opfere mein Land'); }
   await reset(); { const lw = N('Speer', 'Artifact — Equipment', 'Living weapon\nEquipped creature gets +2/+2.\nEquip {2}'); put(lw); ev('manaEnter')(lw); const g = S().bf.find(c => c.n === 'Phyrexian Germ');
     check(!!g && lw.eq === g.u && pt(g) === '2/2', `Living weapon: Keim 2/2 mit Speer (${g && pt(g)})`); }
+
+  // Undying: stirbt ohne +1/+1-Marke → zurück mit Marke; stirbt mit Marke → bleibt tot
+  await reset(); { const yw = C('Young Wolf', {pw:1, tg:1}); put(yw); ev('moveCard')(yw.u, 'gy'); await wait(100); check(S().bf.includes(yw) && yw.c === 1 && pt(yw) === '2/2', `Undying: Young Wolf zurück als 2/2 (${pt(yw)})`);
+    ev('moveCard')(yw.u, 'gy'); await wait(100); check(S().gy.includes(yw), 'Undying: mit Marke gestorben → bleibt im Friedhof'); }
+  // Persist: zurück mit -1/-1-Marke
+  await reset(); { const rk = C('River Kelpie', {pw:3, tg:3}); put(rk); ev('moveCard')(rk.u, 'gy'); await wait(150); await drain(); check(S().bf.includes(rk) && pt(rk) === '2/2', `Persist: River Kelpie zurück als 2/2 (${pt(rk)})`);
+    ev('moveCard')(rk.u, 'gy'); await wait(150); await drain(); check(S().gy.includes(rk), 'Persist: mit -1/-1-Marke gestorben → bleibt im Friedhof'); }
+  // Affinity for artifacts: 7 generisch minus Artefakte
+  await reset(); { put(N('A1', 'Artifact', ''), N('A2', 'Artifact', ''), N('A3', 'Artifact Creature — Golem', '', {pw:1, tg:1})); const me2 = C('Myr Enforcer', {pw:4, tg:4}); w.__me = me2; const cm = ev('costMods(window.__me)');
+    check(cm && /Affinity −3/.test(JSON.stringify(cm)), `Affinity: −3 (${JSON.stringify(cm).slice(0, 120)})`); }
+  // Cascade: Violent Outburst (Manawert 3) → Land, Land, 4er, 2er-Karte → die 2er-Karte gratis wirken, Rest unter die Bibliothek
+  await reset(); { ev('S.library = [newCard({n:"Wald", type:"Basic Land — Forest", o:""}), newCard({n:"Teuer", type:"Creature — Giant", o:"", pw:4, tg:4, mc:"{3}{G}", cmc:4}), newCard({n:"Bär", type:"Creature — Bear", o:"", pw:2, tg:2, mc:"{1}{G}", cmc:2}), newCard({n:"Rest", type:"Instant", o:"", cmc:1})]');
+    const vo = C('Violent Outburst'); S().hand.push(vo); ev('S.pool.R = 1; S.pool.G = 1; S.pool.C = 1; commit()'); const pr = ev('castSpell')(vo.u); await wait(250); await click('Bezahlen') || await click('OK'); await wait(250); await click('Ja'); await wait(300); await drain(); await pr; await wait(100);
+    const bear = S().bf.find(c => c.n === 'Bär'); const lib = ev('S.library.map(c => c.n).join()');
+    check(!!bear && S().gy.includes(vo) && lib.startsWith('Rest') && /Wald/.test(lib) && /Teuer/.test(lib), `Cascade: Bär gratis im Spiel, Wald und Teuer unten (${!!bear}, ${lib})`);
+    check(pt(bear) === '3/2', `Violent Outburst danach: Bär +1/+0 (${pt(bear)})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

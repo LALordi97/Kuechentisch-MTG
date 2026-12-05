@@ -552,6 +552,10 @@ function moveCard(u, to, where){
   if(from === "bf" && to !== "bf" && isCreature(c) && typeof LEAVE_ANY_RE !== "undefined" && S.bf.some(x => x !== c && !x.fd && LEAVE_ANY_RE.test(x.o || "")) && typeof abilEvent === "function"){ const ctrSnap = {c:c.c || 0, kwc:[...(c.kwc || [])]}; setTimeout(() => abilEvent({kind:"leaveBf", c, ctrSnap, mineLeft:true}), 0); } // The Ozolith (Nacht 01.12.2026)
   if(from === "bf" && to !== "bf"){ S.leftKey = turnKey(); if(!c.tok && !(isCreature(c) && typeof LEAVE_ANY_RE !== "undefined" && S.bf.some(x => x !== c && !x.fd && LEAVE_ANY_RE.test(x.o || ""))) && (/leaves the battlefield/i.test(c.o || "") || (c.cmdr && typeof archActive === "function" && archActive().some(x => /^When your commander leaves the battlefield/im.test(x.o || "")))) && typeof abilEvent === "function") setTimeout(() => abilEvent({kind:"leaveBf", c}, [c]), 0); }
   if(from === "gy" && to !== "gy" && typeof abilEvent === "function") setTimeout(() => abilEvent({kind:"leaveGy", c}), 0);
+  if(from === "bf" && to === "gy" && isCreature(c) && !c.tok && !c.noAb && typeof kwInst === "function"){ // Undying, Persist (Nacht 05.12.2026)
+    const und = kwInst(c, "undying") && !((c.c || 0) > 0 && (!c.cn || c.cn === "+1/+1")), per = !und && kwInst(c, "persist") && !((c.c || 0) < 0);
+    if(und || per) setTimeout(() => { const g = findCard(c.u); if(!g || g.z !== "gy") return; moveCard(c.u, "bf"); if(und){ c.c = plusCtrN(c, 1); c.cn = "+1/+1"; } else putMinusCounters(c, 1); act(`${c.n} kehrt zurück (${und ? "Undying, +1/+1-Marke" : "Persist, -1/-1-Marke"})`); commit(); }, 0);
+  }
   if(from === "bf" && to !== "bf" && c.earth){
     const e = c.earth; Object.assign(c, {type:e.type, pw:e.pw, tg:e.tg, kw:e.kw}); delete c.earth;
     if(to === "gy" || to === "ex") setTimeout(() => { const g = findCard(c.u); if(g && (g.z === "gy" || g.z === "ex")){ moveCard(c.u, "bf"); c.tap = true; act(`${c.n} kehrt getappt ins Spiel zurück (Earthbend)`); commit(); } }, 0);
@@ -647,12 +651,28 @@ async function play(u, faceDown){
     if(!paid) return;
     f.c.castHand = f.z === "hand" && !f.c._fromZone && !f.c.fromGy; // «if you cast it from your hand» (Nacht 04.12.2026)
     markOnCast(f.c);
+    if(cascadeN(f.c)) await cascade(f.c); // Cascade (Nacht 05.12.2026)
     if(usesStack()) return putOnStack(f.c, "bf");
     if(typeof botsRespond === "function" && await botsRespond(f.c)){ const g = findCard(u); if(g){ act(`${g.c.n} wurde gekontert`); moveCard(u, g.c.cmdr ? "cz" : "gy"); if(g.c.cmdr) act(`${g.c.n} kehrt in die Kommandozone zurück`); } return; }
   }
   moveCard(u, "bf");
 }
 /* Ausspielen ohne Unterscheidung: Spontanzauber und Hexereien gehen nach dem Auflösen auf den Friedhof, alles andere ins Spiel */
+/* Cascade (Nacht 05.12.2026): Karten von oben ins Exil bis zu einer Nichtland-Karte mit kleinerem Manawert, diese gratis wirken, Rest zufällig unter die Bibliothek */
+function cascadeN(c){ if(!c || c.noAb) return 0; return noReminder(c.o || "").split("\n").filter(l => /^Cascade\b/i.test(l.trim())).reduce((a, l) => a + l.split(/,\s*/).filter(p => /^cascade$/i.test(p.trim())).length, 0); }
+async function cascade(src){
+  for(let k = cascadeN(src); k > 0; k--){
+    const mv = src.cmc || 0, ex = []; let hit = null;
+    while(S.library.length){ const x = S.library.shift(); ex.push(x); if(!isLand(x) && (x.cmc || 0) < mv){ hit = x; break; } }
+    act(`${src.n}: Cascade – verbannt ${ex.map(x => x.n).join(", ") || "nichts"}`); commit();
+    if(hit && await confirmMay(src, `${hit.n} gratis wirken (Cascade)`)){
+      ex.splice(ex.indexOf(hit), 1); S.hand.push(hit); hit.payMc = ""; commit();
+      try{ if(isSpellCard(hit)) await castSpell(hit.u); else await play(hit.u); } finally { delete hit.payMc; }
+      const g = findCard(hit.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); ex.push(hit); }
+    }
+    S.library.push(...shuffle(ex)); if(ex.length) act(`${src.n}: ${ex.length} Karte(n) zufällig unter die Bibliothek`); commit();
+  }
+}
 function isSpellCard(c){ return /\b(Instant|Sorcery)\b/.test(String((c && c.type) || "").split(" // ")[0]); }
 async function playAuto(u){ const f = findCard(u); if(!f) return; return isSpellCard(f.c) ? castSpell(u) : play(u); }
 async function castSpell(u){
@@ -664,6 +684,7 @@ async function castSpell(u){
     const paid = await payFor(f.c); delete f.c.payMc;
     if(!paid) return;
     markOnCast(f.c);
+    if(cascadeN(f.c)) await cascade(f.c); // Cascade (Nacht 05.12.2026)
   }
   if(usesStack()){ const tg = STACK.length ? await stackTargets(f.c) : {}; if(tg === null) return; return putOnStack(f.c, "gy", tg.target, tg); }
   act(`wirkt ${f.c.n}`);
@@ -6045,6 +6066,7 @@ function costMods(spell){
     return new RegExp(w.replace(/s$/, ""), "i").test(t);
   };
   let less = 0, more = 0; const why = [];
+  { const af = String(spell.o || "").match(/^Affinity for ([a-z]+?)s?\b/im); if(af){ const ty = af[1][0].toUpperCase() + af[1].slice(1).toLowerCase(); const n = S.bf.filter(x => !x.fd && typeMatch(x, ty)).length; if(n){ less += n; why.push(`Affinity −${n}`); } } } // Nacht 05.12.2026
   if((spell._fromZone && spell._fromZone !== "hand") || spell.fromGy){ const bb = S.bf.filter(x => !x.fd && !x.noAb && BILBO_THIEF_RE.test(x.o || "")); if(bb.length){ less += bb.length; why.push(`${bb[0].n} −${bb.length}`); } } // Bilbo (Nacht 03.12.2026)
   const own = String(spell.o || "").match(/This spell costs \{(X|\d+)\} less to cast(?:, where X is ([^.]+)|(?: for each ([^.]+)))?/i);
   if(SHADOW_MORT_RE.test(spell.o || "")){ const v = Math.max(0, (S.startLife || ((S.cz || []).length || String(S.cmdText || "").trim() || S.bf.some(c => c.cmdr) ? 40 : 20)) - S.life); if(v){ less += v; why.push(`${spell.n} −${v}`); } } // Shadow of Mortality (Nacht 30.11.2026)
@@ -15205,7 +15227,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-14";
+const APP_VERSION = "2026.12.05-15";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
