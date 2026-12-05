@@ -320,6 +320,7 @@ textarea{width:100%;min-height:240px;resize:vertical;font-size:14px}
     <button id="bToken">Token</button>
     <button id="bBot">KI-Gegner</button>
     <button id="bArch" hidden>Komplotte</button>
+    <button id="bPlane" hidden>Ebene</button>
     <button id="bLook">Aussehen</button>
     <button id="bStats">Statistik</button>
     <button id="bLobby">Tisch</button>
@@ -487,7 +488,7 @@ function kaitoSync(){
     if(on && !c._kaitoO){ c._kaitoO = {type:c.type, pw:c.pw, tg:c.tg, kw:c.kw, o:c.o}; c.type = `${c.type.split("—")[0].trim()} Creature — ${g[2]}`; c.pw = +g[0]; c.tg = +g[1]; c.kw = [...(c.kw || []), g[3][0].toUpperCase() + g[3].slice(1)]; delete c._ab; }
     else if(!on && c._kaitoO){ Object.assign(c, c._kaitoO); delete c._kaitoO; delete c._ab; } });
 }
-function commit(){ try{ gyTrack(); }catch(e){} try{ kaitoSync(); if(!S.blessing && S.bf && S.bf.filter(x => !x.fd).length >= 10 && S.bf.some(x => !x.fd && /^Ascend\b/m.test(x.o || ""))){ S.blessing = true; act("erhält den Segen der Stadt (Ascend)"); } mycoSync(); (S.bf || []).forEach(c => { if(c._stO != null || /^\d+\+ \| /m.test(c.o || "")) stationApply(c); }); }catch(e){} try{ loopCheck(); }catch(e){ console.error(e); } try{ lostCheck(); }catch(e){} try{ const ba = $("#bArch"); if(ba){ ba.hidden = !archOn(); if(archOn()) ba.textContent = `Komplotte (${S.arch.deck.length})`; } }catch(e){} save(); undoNote(); renderAll(); schedulePush(); }
+function commit(){ try{ gyTrack(); }catch(e){} try{ kaitoSync(); if(!S.blessing && S.bf && S.bf.filter(x => !x.fd).length >= 10 && S.bf.some(x => !x.fd && /^Ascend\b/m.test(x.o || ""))){ S.blessing = true; act("erhält den Segen der Stadt (Ascend)"); } mycoSync(); (S.bf || []).forEach(c => { if(c._stO != null || /^\d+\+ \| /m.test(c.o || "")) stationApply(c); }); }catch(e){} try{ loopCheck(); }catch(e){ console.error(e); } try{ lostCheck(); }catch(e){} try{ const ba = $("#bArch"); if(ba){ ba.hidden = !archOn(); if(archOn()) ba.textContent = `Komplotte (${S.arch.deck.length})`; } }catch(e){} try{ const bp = $("#bPlane"); if(bp){ bp.hidden = !pcOn(); if(pcOn()) bp.textContent = `Ebene: ${(S.pc.cur && S.pc.cur.n) || "–"}`; } }catch(e){} save(); undoNote(); renderAll(); schedulePush(); }
 /* ---------- Rückgängig ---------- */
 // Vor jeder Aktion wird der eigene Spielstand gemerkt. Änderungen, die kurz hintereinander passieren, zählen als eine Aktion.
 const UNDO = {stack:[], last:null, lastT:0, restoring:false};
@@ -3854,6 +3855,7 @@ function openBotDialog(){
     <div id="bDecks" style="display:flex;flex-direction:column;gap:6px"></div>
     ${claudeSettingsHtml()}
     <label class="row stat"><input type="checkbox" id="bRestart" checked> Mein eigenes Spiel auch neu starten</label>
+    <label class="row stat"><input type="checkbox" id="bPlaneOn"> Planechase: Ebenen-Deck mit 10 Ebenen; in deinem Zug wirfst du den Planar-Würfel (Knopf «Ebene» oben). Erste Etappe: die KI würfelt noch nicht.</label>
     <label class="row stat"><input type="checkbox" id="bArchOn"> Archenemy: Ich bin der Erzfeind (40 Leben, ich beginne, Komplott-Deck mit 20 Komplotten). Die KI-Gegner spielen als Team gegen mich.</label>
     <p class="stat" style="margin:0">Mehrere KI-Gegner spielen jeder für sich gegen dich (Jeder gegen jeden). Untereinander greifen sie sich nicht an.</p>
     <div class="row"><button class="primary" id="bGo">Spiel gegen die KI starten</button><span class="stat" id="bProg"></span></div>
@@ -3890,6 +3892,11 @@ function openBotDialog(){
       try{ schemes = await schemeDeckBuild(t => { $("#bProg").textContent = t; }); }
       catch(e){ $("#bGo").disabled = false; $("#bProg").textContent = ""; $("#bErr").textContent = e.message || "Die Komplotte konnten nicht geladen werden."; return; }
     }
+    let planes = null;
+    if($("#bPlaneOn").checked){
+      try{ planes = await planeDeckBuild(t => { $("#bProg").textContent = t; }); }
+      catch(e){ $("#bGo").disabled = false; $("#bProg").textContent = ""; $("#bErr").textContent = e.message || "Die Ebenen konnten nicht geladen werden."; return; }
+    }
     $("#bGo").disabled = false; $("#bProg").textContent = "";
     LS.set("kt-botn", picks.length);
     clearBots();
@@ -3898,6 +3905,7 @@ function openBotDialog(){
     if(($("#bRestart").checked || schemes) && S.deck.length) startGame();
     closeModal();
     S.arch = schemes ? {on:true, deck:schemes, n:0, last:null} : null;
+    S.pc = null; if(planes) pcStart(planes); // Planechase (Zweig nacht/2026-12-05)
     if(schemes){ S.life = Math.max(40, S.life); S.startLife = S.life; act(`ist der Erzfeind: ${S.life} Leben, Komplott-Deck mit ${schemes.length} Komplotten`); commit(); }
     const seats = [me.id, ...botIds()];
     const pick = schemes ? me.id : seats[Math.floor(Math.random() * seats.length)];
@@ -3933,6 +3941,7 @@ function startBot(name, format, deck, id = "bot"){
 }
 $("#bBot").onclick = openBotDialog;
 $("#bArch").onclick = openArchDialog;
+$("#bPlane").onclick = openPlaneDialog; // Planechase (Zweig nacht/2026-12-05)
 injectBot();
 
 
@@ -4432,6 +4441,97 @@ function openArchDialog(){
   if(last){ box.append(Object.assign(document.createElement("h3"), {textContent:`Zuletzt: ${last.n}`})); if(okImg(last.img)){ const im = document.createElement("img"); im.src = last.img; im.alt = last.n; im.style.cssText = "width:min(420px,100%);border-radius:12px;display:block"; box.append(im); } else box.append(Object.assign(document.createElement("p"), {textContent:last.o})); }
   const row = document.createElement("div"); row.className = "row";
   row.append(btn("Nächstes Komplott jetzt", () => { closeModal(); queued(() => schemeMotion(true)); }, "small"), btn("Archenemy beenden", () => { S.arch.on = false; act("beendet Archenemy"); commit(); closeModal(); }, "small"));
+  box.append(row);
+}
+/* ---------- Planechase: Ebenen (Etappe 1, Zweig nacht/2026-12-05) ----------
+   Ebenen-Deck aus Ebenen und Phänomenen von Scryfall (zuerst die, welche die App ganz automatisch ausführen kann), die oberste Ebene liegt offen.
+   Planar-Würfel in deinem Zug (Kosten {N} = Würfe, die du diesen Zug schon gemacht hast): ✺ Chaos löst «Whenever chaos ensues» der Ebene aus,
+   ⟴ Planeswalk legt die Ebene unter das Deck und deckt die nächste auf («When you planeswalk to/away from …»). Phänomene: «When you encounter …»,
+   danach wird sofort weitergewechselt. Die Ebene wirkt für dich wie ein Emblem (Auslöser, Hymnen). Noch nicht: die KI würfelt nicht, Mitspieler am Tisch. */
+const PC = {cache:null, roll:null};
+function pcOn(){ return !!(S && S.pc && S.pc.on); }
+function planeActive(){ return pcOn() && S.pc.cur ? [S.pc.cur] : []; }
+async function planeFetch(onProg){
+  if(PC.cache) return PC.cache;
+  const out = []; let url = API + "/cards/search?" + new URLSearchParams({q:"(t:plane or t:phenomenon) -t:planeswalker -is:funny", unique:"cards", order:"name"}).toString();
+  for(let page = 0; url && page < 6; page++){
+    onProg && onProg(`Lade Ebenen … ${out.length || ""}`);
+    const r = await fetch(url); if(!r.ok) break;
+    const j = await r.json();
+    (j.data || []).forEach(sc => { if(!/^(Plane|Phenomenon)\b/.test(sc.type_line || "")) return; out.push({n:String(sc.name || "Ebene"), o:String(sc.oracle_text || ""), type:String(sc.type_line || "Plane"), phen:/^Phenomenon/.test(sc.type_line || "") || undefined, img:(sc.image_uris && (sc.image_uris.normal || sc.image_uris.large)) || null}); });
+    url = j.has_more ? j.next_page : null; await sleep(110);
+  }
+  if(!out.length) throw new Error("Die Ebenen konnten nicht von Scryfall geladen werden.");
+  return (PC.cache = out);
+}
+function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
+// automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
+function planeAuto(p){ try{ return cardCheck({n:p.n, type:p.type || "Plane", o:p.o}).status === "auto" && noReminder(p.o).split("\n").map(l => l.trim().replace(/^[^—]{1,40} — /, "")).filter(Boolean).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)); }catch(e){ return false; } }
+/* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
+async function planeDeckBuild(onProg){
+  const all = await planeFetch(onProg);
+  const auto = shuffle(all.filter(planeAuto));
+  let deck = [...auto.filter(p => !p.phen).slice(0, 8), ...auto.filter(p => p.phen).slice(0, 2)];
+  if(deck.length < 10) deck = [...deck, ...shuffle(all.filter(p => !deck.includes(p) && !p.phen)).slice(0, 10 - deck.length)];
+  return shuffle(deck);
+}
+function pcStart(deck){
+  S.pc = {on:true, deck:deck.slice(), cur:null, rollKey:null, rolls:0, walks:0};
+  // die erste Ebene: Phänomene kommen unter das Deck
+  for(let i = 0; i < S.pc.deck.length && S.pc.deck[0] && S.pc.deck[0].phen; i++) S.pc.deck.push(S.pc.deck.shift());
+  const p = S.pc.deck.shift(); if(p) S.pc.cur = planeCard(p);
+  act(`spielt Planechase: Ebenen-Deck mit ${deck.length} Karten${p ? `, erste Ebene ${p.n}` : ""}`); commit();
+}
+function pcRollCost(){ return S.pc && S.pc.rollKey === turnKey() ? (S.pc.rolls || 0) : 0; }
+async function planarRoll(){
+  if(!pcOn()) return;
+  if(TURN.active && TURN.active !== me.id){ toast("Den Planar-Würfel wirfst du in deinem Zug."); return; }
+  const cost = pcRollCost();
+  if(cost > 0 && !(await payFor({n:"Planar-Würfel", mc:`{${cost}}`, cmc:cost, type:"Ability", o:""}))) return;
+  const k = turnKey(); if(S.pc.rollKey !== k){ S.pc.rollKey = k; S.pc.rolls = 0; } S.pc.rolls++;
+  const f = PC.roll ? PC.roll() : Math.floor(Math.random() * 6); // 0 = Chaos, 1 = Planeswalk, 2–5 leer
+  abilEvent({kind:"planarRoll", c:S.pc.cur}); // «Whenever you roll the planar die»
+  if(f === 0){ act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:S.pc.cur}); return "chaos"; }
+  if(f === 1){ act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: Planeswalk`); commit(); await planeswalk(); return "walk"; }
+  act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: leer`); commit(); return "blank";
+}
+async function planeswalk(depth = 0){
+  if(!pcOn() || !S.pc.deck.length || depth > 10) return;
+  const old = S.pc.cur;
+  if(old){ abilEvent({kind:"planeswalkAway", c:old}, [old]); S.pc.deck.push(old._p || {n:old.n, o:old.o, type:old.type, img:old.img}); }
+  const p = S.pc.deck.shift(); const card = planeCard(p); S.pc.cur = card; S.pc.walks = (S.pc.walks || 0) + 1;
+  act(`${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} ${p.n}`); commit();
+  if(!PC.quiet) await abilModal(`${p.phen ? "Phänomen" : "Ebene"}: ${p.n}`, (box, done) => {
+    if(okImg(p.img)){ const im = document.createElement("img"); im.src = p.img; im.alt = p.n; im.style.cssText = "width:min(480px,100%);border-radius:12px;display:block"; box.append(im); }
+    box.append(Object.assign(document.createElement("p"), {textContent:p.o}));
+    box.append(btn("Weiter", () => done(true), "primary"));
+  });
+  if(p.phen){ abilEvent({kind:"encounter", c:card}); queued(() => planeswalk(depth + 1)); return; }
+  abilEvent({kind:"planeswalkTo", c:card});
+}
+/* Auslöser der Ebenen: «chaos ensues», «you planeswalk to/away from …» («here»), «you encounter …», auch verbunden mit «and/or (whenever) chaos ensues» */
+function pcTrig(cond, src, ev){
+  const parts = String(cond || "").split(/ (?:and|or) (?:whenever )?(?=chaos ensues|you planeswalk|at the beginning)/i); let known = false, hit = false;
+  for(const part of parts){
+    if(/^chaos ensues$/i.test(part)){ known = true; hit = hit || (ev.kind === "chaos" && (!ev.c || ev.c === src)); continue; }
+    const pm = part.match(/^you planeswalk (to|away from) (?:here|[^,]+?)$/i); if(pm){ known = true; hit = hit || (ev.kind === (pm[1].toLowerCase() === "to" ? "planeswalkTo" : "planeswalkAway") && ev.c === src); continue; }
+    if(/^you roll the planar die$/i.test(part)){ known = true; hit = hit || ev.kind === "planarRoll"; continue; }
+    if(/^you planeswalk here$/i.test(part)){ known = true; hit = hit || (ev.kind === "planeswalkTo" && ev.c === src); continue; }
+    if(/^you encounter [^,]+?$/i.test(part)){ known = true; hit = hit || (ev.kind === "encounter" && ev.c === src); continue; }
+  }
+  return known ? hit : null;
+}
+function openPlaneDialog(){
+  if(!pcOn()) return;
+  modalState = {kind:"ask"}; $("#modal").hidden = false;
+  const box = $("#modalBox"); box.innerHTML = ""; box.append(head("Planechase: Ebene"));
+  const cur = S.pc.cur, cost = pcRollCost();
+  box.insertAdjacentHTML("beforeend", `<p class="muted" style="margin:0">Ebenen-Deck: ${S.pc.deck.length} Karten · Ebenenwechsel bisher: ${S.pc.walks || 0}. In deinem Zug kannst du den Planar-Würfel werfen: der erste Wurf im Zug ist gratis, jeder weitere kostet {1} mehr. ✺ Chaos löst die Chaos-Fähigkeit der Ebene aus, ⟴ wechselt die Ebene.</p>`);
+  if(cur){ box.append(Object.assign(document.createElement("h3"), {textContent:cur.n})); if(okImg(cur.img)){ const im = document.createElement("img"); im.src = cur.img; im.alt = cur.n; im.style.cssText = "width:min(420px,100%);border-radius:12px;display:block"; box.append(im); } box.append(Object.assign(document.createElement("p"), {textContent:cur.o})); }
+  const row = document.createElement("div"); row.className = "row";
+  row.append(btn(`Planar-Würfel werfen${cost ? ` ({${cost}})` : " (gratis)"}`, () => { closeModal(); queued(() => planarRoll()); }, "primary"),
+    btn("Ebene wechseln (von Hand)", () => { closeModal(); queued(() => planeswalk()); }, "small"),
+    btn("Planechase beenden", () => { S.pc.on = false; act("beendet Planechase"); commit(); closeModal(); }, "small"));
   box.append(row);
 }
 /* Wer auf 0 oder weniger Leben fällt (oder 10 Gift hat), verliert – sofort, nicht erst beim nächsten KI-Zug */
@@ -7980,7 +8080,7 @@ function lordBoost0(c){
     if(l && x !== c && typeMatch(c, x.chosen)){ p += +l[1]; t += +l[2]; }
   }
   // «Creatures you control get +2/+2 and have trample» (auch von laufenden Komplotten)
-  for(const x of [...S.bf, ...archActive()]){ if(x.fd || !x.o) continue; const g = noReminder(x.o).match(KW_ANTHEM_RE); if(g){ p += +g[1]; t += +g[2]; } }
+  for(const x of [...S.bf, ...archActive(), ...planeActive()]){ if(x.fd || !x.o) continue; const g = noReminder(x.o).match(KW_ANTHEM_RE); if(g){ p += +g[1]; t += +g[2]; } }
   if(/As long as you have an enduring story, [^,]+? gets \+(\d+)\/\+(\d+)/i.test(c.o || "") && enduringStory()){ const m = c.o.match(/enduring story, [^,]+? gets \+(\d+)\/\+(\d+)/i); p += +m[1]; t += +m[2]; }
   { const nb = nightBoost(c); p += nb.p; t += nb.t; }
   { const nb = night22Boost(c); p += nb.p; t += nb.t; }
@@ -10398,6 +10498,10 @@ async function runSteps(steps, src, ctx = {}){
         if(pid !== me.id && isBotId(pid) && st.sub.length === 1 && st.sub[0].t === "tokenCopy" && /^it$/i.test(st.sub[0].who || "")){ // Wedding Ring (Nacht 04.12.2026): die KI erschafft die Kopie
           const tk = newCard({n:src.n, type:src.type, o:src.o, mc:src.mc, cmc:src.cmc, pw:src.pw, tg:src.tg, img:src.img || null, kw:src.kw || []}); tk.tok = true;
           withBot(pid, () => { BOT.bf.push(tk); botChanged(); }); act(`${src.n}: ${oppByPid(pid)} erschafft eine Token-Kopie`); commit(); break; }
+        if(st.who === "each player" && st.sub.length === 1 && st.sub[0].t === "draw" && !st.sub[0].each && (nWord(st.sub[0].n) || +st.sub[0].n) > 0){ // Nacht 05.12.2026: «each player draws N cards» – auch die Gegner ziehen
+          const n = nWord(st.sub[0].n) || +st.sub[0].n; await runSteps(st.sub, src, ctx);
+          for(const o of liveOpps()){ if(isBotId(o.id)) withBot(o.id, () => { botDraw(n); botLog(`zieht ${n} Karte(n) (${src.n})`); botChanged(); }); else await requestOpp(o.id, {kind:"draw", n, src:src.n}); }
+          act(`${src.n}: jeder Spieler zieht ${n} Karte(n)`); commit(); break; }
         if(pid === me.id || st.who === "each player"){ if(st.sub.length) await runSteps(st.sub, src, ctx); else manual.push(st.text); }
         if(pid !== me.id || st.who === "each player"){ act(`${src.n}: ${st.who === "each player" ? "jeder andere Spieler" : oppByPid(pid)} – ${st.text}`); toast(`<b>${esc(src.n)}:</b> ${esc(st.text)} (macht der Mitspieler selbst)`); }
         break;
@@ -12985,6 +13089,8 @@ function trigMatches(ab, src, ev){
   const SELF = selfPat(src);
   const cond = ab.cond; let m0;
   if(ev.kind === "crime") return /^an opponent commits a crime$/i.test(cond);
+  { const pr = pcTrig(cond, src, ev); if(pr !== null) return pr; } // Planechase (Zweig nacht/2026-12-05)
+  if(["chaos", "planeswalkTo", "planeswalkAway", "encounter", "planarRoll"].includes(ev.kind)) return false;
   if(/^this creature attacks a player and isn't blocked$/i.test(cond) && MASTER_RE.test(noReminder(src.o || ""))) return false; // Master of Cruelties: läuft in computeCombat
   if(new RegExp(`^(?:this creature|${SELF}) attacks or becomes the target of a spell$`, "i").test(cond)) return (ev.kind === "attack" || ev.kind === "spellTargetsMine") && ev.c === src; // Goldspan Dragon (Nacht 05.12.2026; nur eigene Zauber als Ziel-Quelle)
   if(new RegExp(`^(?:this Vehicle|${SELF}) becomes crewed(?: for the first time each turn)?$`, "i").test(cond)) return ev.kind === "crewed" && ev.c === src; // Nacht 05.12.2026
@@ -13389,6 +13495,7 @@ function abilEvent(ev, extraSrc){
   if(Array.isArray(S.emblems) && S.emblems.some(e => e.eot && e.eot !== turnKey())) S.emblems = S.emblems.filter(e => !e.eot || e.eot === turnKey());
   (Array.isArray(S.emblems) ? S.emblems : []).forEach(e => srcs.push(e));
   archActive().forEach(e => srcs.push(e));
+  planeActive().forEach(e => { if(!srcs.includes(e)) srcs.push(e); }); // Planechase (Zweig nacht/2026-12-05)
   (extraSrc || []).forEach(c => { if(c && !srcs.includes(c)) srcs.push(c); });
   const fire = [];
   srcs.forEach(src => parseAbilities(src).forEach(ab => {
@@ -15081,7 +15188,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-6";
+const APP_VERSION = "2026.12.05-7";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
@@ -15572,6 +15679,7 @@ function restartBots(){
     if(deck.length) startBot(b.deckName, b.format, deck, id);
   });
   useBot("bot");
+  if(pcOn()){ const d = [...S.pc.deck, ...(S.pc.cur ? [S.pc.cur._p || {n:S.pc.cur.n, o:S.pc.cur.o, type:S.pc.cur.type, img:S.pc.cur.img}] : [])]; pcStart(shuffle(d)); } // Planechase (Zweig nacht/2026-12-05)
   if(archOn()){ (S.arch.active || []).forEach(c => S.arch.deck.push(c.sc || {n:c.n, o:c.o, img:c.img, ongoing:true})); S.arch.active = []; S.arch.deck = shuffle(S.arch.deck); S.arch.n = 0; S.arch.last = null; S.arch.lastKey = null; S.life = Math.max(40, S.life); S.startLife = S.life; act(`ist der Erzfeind: ${S.life} Leben, Komplott-Deck neu gemischt`); }
   if(!ids.length){ commit(); return; }
   const seats = [me.id, ...botIds()];
