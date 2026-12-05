@@ -1,4 +1,4 @@
-// KI verbessern (05.12.2026): Fahrzeuge bemannen (botCrew, crewN, crewedNow); Nebel gegen tödliche Angriffe (fogOf, botFog, Mana dafür aufheben in heldInteraction)
+// KI verbessern (05.12.2026): Fahrzeuge bemannen (botCrew, crewN, crewedNow, zum Blocken botCrewBlock); Nebel gegen tödliche Angriffe (fogOf, botFog, Mana dafür aufheben in heldInteraction)
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -48,6 +48,21 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   reset(); { ev('S.library = Array(10).fill(0).map(() => newCard({n:"Swamp", type:"Basic Land — Swamp", o:""}))'); const h0 = ev('S.hand.length'), b0 = ev('BOT.hand.length');
     w.__src = ev('newCard')({n:'Rad', type:'Sorcery', o:'Each player draws two cards.', img:null}); await ev('runSteps(parseSteps("Each player draws two cards.", window.__src), window.__src, {})'); await wait(100);
     check(ev('S.hand.length') === h0 + 2 && ev('BOT.hand.length') === b0 + 2, `jeder Spieler zieht zwei (${ev('S.hand.length') - h0}, ${ev('BOT.hand.length') - b0})`); }
+
+  // 12: Fahrzeug zum Blocken bemannen – 1/1 blockt nicht, bemannt aber den 4/4-Panzer, der den 3/3-Angreifer blockt
+  reset(); { const v = veh('Panzer', 4, 4, 1), k = own('Wicht', 1, 1); const a = mine('Angreifer', 3, 3); w.__a = a;
+    const bl = await ev('withBot("bot", () => botDefend([window.__a], false)).then(m => [...m.values()].map(c => c.n).join())');
+    check(bl === 'Panzer' && k.tap, `Panzer bemannt und blockt (${bl}, ${k.tap})`); }
+  // 13: kein Bemannen, wenn das Fahrzeug nichts Sinnvolles blocken kann
+  reset(); { const v = veh('Kopter', 1, 1, 1), k = own('Wicht', 1, 1); const a = mine('Riese', 6, 6); w.__a = a;
+    const bl = await ev('withBot("bot", () => botDefend([window.__a], false)).then(m => [...m.values()].map(c => c.n).join())');
+    check(bl === '' && !k.tap && !isC(v), `Kopter 1/1 gegen 6/6: nicht bemannt (${bl})`); }
+
+  // 14: «can only attack alone» – mit anderen Angreifern bleibt sie zu Hause, allein greift sie an
+  reset(); { const m = own('Meister', 1, 4); m.o = 'First strike, deathtouch\nThis creature can only attack alone.'; own('Bär', 2, 2); const atk = ev('withBot("bot", () => botChooseAttackers().map(c => c.n).join())');
+    check(atk === 'Bär', `nur allein: Bär greift an, Meister bleibt (${atk})`); }
+  reset(); { const m = own('Meister', 1, 4); m.o = 'First strike, deathtouch\nThis creature can only attack alone.'; const atk = ev('withBot("bot", () => botChooseAttackers().map(c => c.n).join())');
+    check(atk === 'Meister', `allein: Meister greift an (${atk})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

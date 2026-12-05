@@ -2741,6 +2741,23 @@ function heurPrecombat(){
   if(!held) botEquip(); // Nacht 29.11.2026
   botCrew(); // KI verbessern (05.12.2026)
 }
+/* KI verbessern (05.12.2026): Fahrzeug zum Blocken bemannen – mit Kreaturen, die nicht blocken, wenn das Fahrzeug dann einen sonst ungeblockten Angreifer
+   blocken kann und dabei überlebt oder ihn tötet */
+function botCrewBlock(attackers){
+  let blocks = botChooseBlocks(attackers);
+  for(const v of BOT.bf.filter(x => !x.fd && crewN(x) && !crewedNow(x) && !x.tap && power(x) > 0)){
+    const used = new Set([...blocks.values()]), n = crewN(v);
+    const spare = BOT.bf.filter(x => x !== v && !x.fd && !x.tap && isCreature(x) && !crewN(x) && !used.has(x)).sort((a, b) => power(a) - power(b));
+    const use = []; let sum = 0; for(const x of spare){ if(sum >= n) break; if(power(x) <= 0) continue; use.push(x); sum += power(x); }
+    if(sum < n) continue;
+    const old = v.crewKey; v.crewKey = turnKey();
+    const good = attackers.some(a => !blocks.has(a.u) && !kwHas(a, "menace") && canBlock(v, a) && (!blockOutcome(a, v).bDead || blockOutcome(a, v).aDead));
+    if(!good){ if(old) v.crewKey = old; else delete v.crewKey; continue; }
+    use.forEach(x => { x.tap = true; }); botLog(`bemannt ${v.n} zum Blocken mit ${use.map(x => x.n).join(", ")}`);
+    blocks = botChooseBlocks(attackers);
+  }
+  return blocks;
+}
 /* KI verbessern (05.12.2026): Fahrzeuge bemannen – zuerst mit Kreaturen, die ohnehin nicht angreifen können (Einsatzverzögerung),
    sonst mit schwächeren, wenn das Fahrzeug stärker ist als die getappten Angreifer zusammen. */
 function botCrew(){
@@ -3139,7 +3156,7 @@ function botChooseAttackers(def){
   const cands = BOT.bf.filter(c => isCreature(c) && !c.tap && (!c.sick || botHaste(c)) && power(c) > 0 && !kwHas(c, "defender") && !auraNoAttack(c) && !(c.vow && c.vowBy === me.id && (!def.id || def.id === me.id)));
   if(!cands.length) return [];
   // Alpha-Schlag tödlich, selbst wenn du optimal blockst?
-  if(alphaLethal(cands, myBlk, def.life)) return cands;
+  if(alphaLethal(cands, myBlk, def.life)) return botAloneFix(cands);
   // 29.11.2026: klar im Vorteil (mindestens zwei Kreaturen mehr, nicht weniger Leben) → Abtausch annehmen
   const ahead = BOT.bf.filter(c => isCreature(c)).length >= myBlk.length + 2 && BOT.life >= def.life;
   let atk = cands.filter(a => {
@@ -3157,8 +3174,10 @@ function botChooseAttackers(def){
   const hopeless = alphaLethal(oppAtk, BOT.bf.filter(c => isCreature(c)), BOT.life); // zu Hause bleiben rettet ohnehin nicht – dann angreifen
   while(atk.length && !hopeless && danger()) atk.sort((a, b) => tough(b) - tough(a)).shift();
   cands.filter(mustAttack).forEach(c => { if(!atk.includes(c)) atk.push(c); }); // Toski: greift jeden Kampf an, wenn möglich (Nacht 02.12.2026)
-  return atk;
+  return botAloneFix(atk);
 }
+/* KI verbessern (05.12.2026): «can only attack alone» (Master of Cruelties) – greifen andere mit an, bleibt sie zu Hause */
+function botAloneFix(list){ const al = list.filter(c => !c.noAb && ALONE_RE.test(noReminder(c.o || ""))); if(!al.length || list.length <= 1) return list; const rest = list.filter(c => !al.includes(c)); return rest.length ? rest : [al[0]]; }
 /* --- Claude --- */
 const CLAUDE_MODELS = [["claude-sonnet-5-5","Claude Sonnet 5.5 (empfohlen)"],["claude-haiku-5-5","Claude Haiku 5.5 (schneller, günstiger)"],["claude-opus-5-5","Claude Opus 5.5 (am stärksten, teurer)"]];
 const EFFECT_SCHEMA = {type:"object", properties:{
@@ -3684,7 +3703,7 @@ async function botDefend(attackers, remote, attackerId){
         break;
       }
     }
-    const blocks = botBlockTax(botChooseBlocks(attackers.filter(live)), attackers.filter(live)); // botBlockTax: Nacht 05.12.2026
+    const blocks = botBlockTax(botCrewBlock(attackers.filter(live)), attackers.filter(live)); // botBlockTax, botCrewBlock: Nacht 05.12.2026
     if(!remote) botCombatTrick(attackers.filter(live), blocks); // Fern-Kampf überträgt Pumps nicht (combatInfo)
     if(!remote) botFog(attackers.filter(live), blocks); // KI verbessern (05.12.2026)
     return blocks;
@@ -15085,7 +15104,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-8";
+const APP_VERSION = "2026.12.05-9";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
