@@ -1,4 +1,4 @@
-// KI verbessern (05.12.2026): Fahrzeuge bemannen (botCrew, crewN, crewedNow); Nebel gegen tödliche Angriffe (fogOf, botFog)
+// KI verbessern (05.12.2026): Fahrzeuge bemannen (botCrew, crewN, crewedNow); Nebel gegen tödliche Angriffe (fogOf, botFog, Mana dafür aufheben in heldInteraction)
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -40,6 +40,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     check(ev('BOT.hand.some(c => c.n === "Nebel")'), 'kleiner Angriff: Nebel bleibt auf der Hand'); }
   // 9: Galadhrim-Variante (nur Nicht-Elfen) zählt nicht als Nebel
   check(!ev('fogOf(newCard({n:"G", type:"Instant", o:"Prevent all combat damage that would be dealt this turn by non-Elf creatures."}))'), 'nur Nicht-Elfen: kein Nebel für die KI');
+
+  // 10: Mana für Nebel aufheben, wenn meine Kreaturen bedrohlich sind
+  reset(); ev('S.fogs = []; BOT.life = 8'); fogCard(); mine('Riese', 5, 5); check(ev('withBot("bot", () => heldInteraction().some(c => c.n === "Nebel"))'), 'Nebel wird zurückgehalten (meine Stärke 5, KI-Leben 8)');
+  reset(); ev('BOT.life = 20'); fogCard(); mine('Bär', 2, 2); check(!ev('withBot("bot", () => heldInteraction().some(c => c.n === "Nebel"))'), 'kein Rückhalt bei kleiner Bedrohung');
+  // 11: «Each player draws N cards» – auch die KI zieht
+  reset(); { ev('S.library = Array(10).fill(0).map(() => newCard({n:"Swamp", type:"Basic Land — Swamp", o:""}))'); const h0 = ev('S.hand.length'), b0 = ev('BOT.hand.length');
+    w.__src = ev('newCard')({n:'Rad', type:'Sorcery', o:'Each player draws two cards.', img:null}); await ev('runSteps(parseSteps("Each player draws two cards.", window.__src), window.__src, {})'); await wait(100);
+    check(ev('S.hand.length') === h0 + 2 && ev('BOT.hand.length') === b0 + 2, `jeder Spieler zieht zwei (${ev('S.hand.length') - h0}, ${ev('BOT.hand.length') - b0})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

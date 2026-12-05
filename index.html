@@ -2535,7 +2535,7 @@ function botCastHeur(c, why, opts = {}){
   else if(!removalOf(c) && !etbRemoval(c) && !isCreature(c) && !isLand(c) && c.o && !/^\{T\}: Add/.test(c.o) && /Planeswalker/.test(c.type) && !botPwAbilities(c).length) botLog(`(${c.n}: Fähigkeiten bitte selbst im Blick behalten)`);
   return true;
 }
-function heldInteraction(){ return BOT.hand.filter(c => isInstant(c) && (counterMatch(c, {type:"Sorcery"}) || counterMatch(c, {type:"Creature"}) || removalOf(c) || (pumpOf(c) && BOT.bf.some(isCreature)))); }
+function heldInteraction(){ return BOT.hand.filter(c => isInstant(c) && (counterMatch(c, {type:"Sorcery"}) || counterMatch(c, {type:"Creature"}) || removalOf(c) || (pumpOf(c) && BOT.bf.some(isCreature)) || (fogOf(c) && myCreatures().reduce((s, x) => s + Math.max(0, power(x)), 0) * 2 >= BOT.life))); } // fogOf: KI verbessern (05.12.2026), Mana für Nebel aufheben, wenn meine Kreaturen bedrohlich sind
 /* KI verbessern (22.11.2026): Kampftricks – «Target creature gets +N/+N (and gains …) until end of turn» beim Blocken */
 function pumpOf(c){
   if(!c || !isInstant(c) || isPermanentType(c)) return null;
@@ -10398,6 +10398,10 @@ async function runSteps(steps, src, ctx = {}){
         if(pid !== me.id && isBotId(pid) && st.sub.length === 1 && st.sub[0].t === "tokenCopy" && /^it$/i.test(st.sub[0].who || "")){ // Wedding Ring (Nacht 04.12.2026): die KI erschafft die Kopie
           const tk = newCard({n:src.n, type:src.type, o:src.o, mc:src.mc, cmc:src.cmc, pw:src.pw, tg:src.tg, img:src.img || null, kw:src.kw || []}); tk.tok = true;
           withBot(pid, () => { BOT.bf.push(tk); botChanged(); }); act(`${src.n}: ${oppByPid(pid)} erschafft eine Token-Kopie`); commit(); break; }
+        if(st.who === "each player" && st.sub.length === 1 && st.sub[0].t === "draw" && !st.sub[0].each && (nWord(st.sub[0].n) || +st.sub[0].n) > 0){ // Nacht 05.12.2026: «each player draws N cards» – auch die Gegner ziehen
+          const n = nWord(st.sub[0].n) || +st.sub[0].n; await runSteps(st.sub, src, ctx);
+          for(const o of liveOpps()){ if(isBotId(o.id)) withBot(o.id, () => { botDraw(n); botLog(`zieht ${n} Karte(n) (${src.n})`); botChanged(); }); else await requestOpp(o.id, {kind:"draw", n, src:src.n}); }
+          act(`${src.n}: jeder Spieler zieht ${n} Karte(n)`); commit(); break; }
         if(pid === me.id || st.who === "each player"){ if(st.sub.length) await runSteps(st.sub, src, ctx); else manual.push(st.text); }
         if(pid !== me.id || st.who === "each player"){ act(`${src.n}: ${st.who === "each player" ? "jeder andere Spieler" : oppByPid(pid)} – ${st.text}`); toast(`<b>${esc(src.n)}:</b> ${esc(st.text)} (macht der Mitspieler selbst)`); }
         break;
@@ -15081,7 +15085,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-6";
+const APP_VERSION = "2026.12.05-8";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
