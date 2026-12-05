@@ -3300,6 +3300,7 @@ async function botTurn(){
         botLog(`greift ${displayName(atkTarget)} an mit ${attackers.map(c => c.n).join(", ")}`);
         botVsBotCombat(attackers, atkTarget);
       } else {
+        OPP_ATK = {key:turnKey(), cards:attackers}; // Nacht 05.12.2026: «the number of attacking creatures» während des Block-Fensters
         const blocks = await openBlockDialog(attackers);
         const trk = botAttackTrick(attackers.filter(a => BOT.bf.includes(a)), blocks, S.life);
         resolveCombat(attackers, blocks, true);
@@ -3323,14 +3324,14 @@ async function botTurn(){
 /* --- Kampf (gegen KI und Mitspieler) --- */
 function computeCombat(attackers, blocks){
   const lines = []; let dmg = 0, gain = 0, cmdDmg = 0;
-  const deadA = [], deadB = [], hits = [];
+  const deadA = [], deadB = [], hits = [], links = []; // links: Spirit Link, Armadillo Cloak (Nacht 05.12.2026)
   attackers.forEach(a => {
     if(a.mazeKey === turnKey()){ lines.push(`${a.n}: Kampfschaden verhindert (Maze of Ith)`); return; }
     const b = blocks.get(a.u);
-    const ap = archDmg(power(a), S.bf.includes(a)) * (kwHas(a, "double strike") ? 2 : 1);
+    const ap = fogged(a) ? 0 : archDmg(power(a), S.bf.includes(a)) * (kwHas(a, "double strike") ? 2 : 1); // fogged: Nacht 05.12.2026
     if(kwHas(a, "lifelink")) gain += ap;
-    if(!b){ dmg += ap; if(a.cmdr) cmdDmg += ap; if(ap > 0) hits.push({a, amount:ap}); lines.push(`${a.n} trifft für ${ap}`); return; }
-    const bp = archDmg(power(b), S.bf.includes(b));
+    if(!b){ if(ap > 0) links.push({c:a, n:ap}); dmg += ap; if(a.cmdr) cmdDmg += ap; if(ap > 0) hits.push({a, amount:ap}); lines.push(fogged(a) ? `${a.n}: Kampfschaden verhindert` : `${a.n} trifft für ${ap}`); return; }
+    const bp = fogged(b) ? 0 : archDmg(power(b), S.bf.includes(b)); // Nacht 05.12.2026
     const aFirst = kwHas(a, "first strike") || kwHas(a, "double strike"), bFirst = kwHas(b, "first strike") || kwHas(b, "double strike");
     const lethalTo = (src, d, tgt) => d > 0 && !kwHas(tgt, "indestructible") && !(isCreature(tgt) && S.bf.includes(tgt) && myCreaturesShielded()) && (d >= tough(tgt) || kwHas(src, "deathtouch"));
     let bDies = false, aDies = false;
@@ -3340,11 +3341,18 @@ function computeCombat(attackers, blocks){
     if(kwHas(a, "trample") && ap > tough(b)){ dmg += ap - tough(b); if(a.cmdr) cmdDmg += ap - tough(b); hits.push({a, amount:ap - tough(b)}); }
     lines.push(`${a.n} wird von ${b.n} geblockt${bDies ? ", " + b.n + " stirbt" : ""}${aDies ? ", " + a.n + " stirbt" : ""}`);
     if(aDies) deadA.push(a); if(bDies) deadB.push(b);
+    if(ap > 0 && !(bFirst && !aFirst && aDies)) links.push({c:a, n:ap}); if(bp > 0 && !(aFirst && !bFirst && bDies)) links.push({c:b, n:bp});
   });
   const poison = hits.reduce((t, h) => t + (h.amount > 0 ? toxicN(h.a) : 0), 0); // Toxic (Nacht 03.12.2026)
   if(dmg > 0 && attackers.length && S.bf.includes(attackers[0])){ const k = bloodletterK(); if(k){ lines.push(`Bloodletter of Aclazotz: ${dmg} → ${dmg * 2 ** k} Lebensverlust`); dmg *= 2 ** k; } }
   if(poison) lines.push(`${poison} Giftmarke${poison > 1 ? "n" : ""} (Toxic)`);
-  return {lines, dmg, gain, cmdDmg, deadA, deadB, hits, poison};
+  return {lines, dmg, gain, cmdDmg, deadA, deadB, hits, poison, links};
+}
+/* Nacht 05.12.2026: «Whenever enchanted creature deals damage, you gain that much life.» (Spirit Link, Armadillo Cloak) – der Beherrscher der Aura erhält das Leben */
+const LINK_RE = /^Whenever enchanted creature deals damage, you gain that much life\.?$/m;
+function applyLinks(r){
+  (r && r.links || []).forEach(({c, n}) => { for(const [id, bf] of sidesBf()) for(const x of bf || []){ if(!x || x.fd || x.eq !== c.u || !LINK_RE.test(noReminder(x.o || ""))) continue;
+    if(id === me.id){ S.life += n; act(`${x.n}: +${n} Leben (${c.n})`); } else if(isBotId(id)){ botOf(id).life += n; withBot(id, () => botLog(`${x.n}: +${n} Leben (${c.n})`)); } } });
 }
 /* Kampfschaden-Auslöser: Ragavan, Psychic Frog … (eigene Angreifer) und «deals combat damage to you» */
 function combatHitEvents(hits, pid){
@@ -3352,7 +3360,7 @@ function combatHitEvents(hits, pid){
   (hits || []).forEach(x => { if(!x.a || !S.bf.includes(x.a) || !(x.amount > 0)) return; S.bf.filter(e => !e.fd && e.eq === x.a.u && CLEAVER_RE.test(noReminder(e.o || ""))).forEach(e => queuedNow(async () => { act(`${x.a.n} (${e.n}): ${x.amount} Treasure`); await makeTokens({t:"token", n:String(x.amount), desc:"Treasure", extra:"", tapped:false}, x.a, {}); commit(); })); }); // The Reaver Cleaver (Nacht 02.12.2026)
 }
 function resolveCombat(attackers, blocks, attackerIsBot){
-  const r = computeCombat(attackers, blocks);
+  const r = computeCombat(attackers, blocks); applyLinks(r);
   if(attackerIsBot){
     if(archActive().some(x => NCSMN_RE.test(x.o || ""))){ r.dmg = (r.hits || []).reduce((t, h) => t + oppDmgToMe(h.amount, h.a && h.a.n, false), 0); r.cmdDmg = (r.hits || []).filter(h => h.a && h.a.cmdr).reduce((t, h) => t + oppDmgPrevent(h.amount), 0); }
     if(fogMe() && r.dmg > 0){ act(`${r.dmg} Kampfschaden an dich verhindert`); r.dmg = 0; r.cmdDmg = 0; } // Ultimate Magic: Holy (Nacht 02.12.2026)
@@ -3388,7 +3396,7 @@ function botVsBotCombat(attackers, defId){
   return {blocks, trk, dtrk};
 }
 function botVsBot(attackers, blocks, defId){
-  const r = computeCombat(attackers, blocks);
+  const r = computeCombat(attackers, blocks); applyLinks(r);
   BOT.life += r.gain;
   r.deadA.forEach(c => botToZone(c, "gy"));
   withBot(defId, () => { BOT.life -= r.dmg; if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } r.deadB.forEach(c => botToZone(c, "gy")); }); // Toxic (Nacht 03.12.2026)
@@ -3541,7 +3549,7 @@ function receiveBlocks(m){
   const attackers = P.attackers.map(u => S.bf.find(c => c.u === u)).filter(Boolean);
   const blocks = new Map();
   (Array.isArray(m.blocks) ? m.blocks : []).forEach(x => { const b = cleanInfo(x && x.b); if(b && attackers.some(a => a.u === x.a) && ![...blocks.values()].some(y => y.u === b.u)) blocks.set(x.a, b); });
-  const r = computeCombat(attackers, blocks);
+  const r = computeCombat(attackers, blocks); applyLinks(r);
   S.life += r.gain;
   combatHitEvents(r.hits, P.target);
   r.deadA.forEach(c => moveCard(c.u, "gy"));
@@ -3551,8 +3559,9 @@ function receiveBlocks(m){
   commit();
 }
 function receiveCombatResult(m){
-  const dmg = Math.max(0, Math.min(999, parseInt(m.dmg, 10) || 0));
-  (Array.isArray(m.dead) ? m.dead : []).forEach(u => { if(S.bf.some(c => c.u === u)) moveCard(u, "gy"); });
+  const fogAll = fogAllCombat(); if(fogAll && ((parseInt(m.dmg, 10) || 0) > 0 || (Array.isArray(m.dead) && m.dead.length))) act("Aller Kampfschaden wird diesen Zug verhindert"); // Nacht 05.12.2026 (Fog u. ä.)
+  const dmg = fogAll ? 0 : Math.max(0, Math.min(999, parseInt(m.dmg, 10) || 0));
+  (Array.isArray(m.dead) && !fogAll ? m.dead : []).forEach(u => { if(S.bf.some(c => c.u === u)) moveCard(u, "gy"); });
   if(emissaryType() === "Creature" && dmg > 0){ act(`${dmg} Kampfschaden verhindert (Serra's Emissary: Schutz vor Kreaturen)`); m.dmg = 0; }
   let dmg2 = emissaryType() === "Creature" ? 0 : dmg;
   if(dmg2 > 0 && S.molten){ act(`Approach My Molten Realm: Kampfschaden verdoppelt (${dmg2} → ${dmg2 * 2})`); dmg2 *= 2; }
@@ -3561,7 +3570,7 @@ function receiveCombatResult(m){
   noteDmgToMe(dmg2);
   S.life -= dmg2; graceFloor();
   if(dmg2 > 0) abilEvent({kind:"combatDamageToYou", much:dmg2, pid:m.from});
-  const cd = Math.max(0, parseInt(m.cmdDmg, 10) || 0);
+  const cd = fogAll ? 0 : Math.max(0, parseInt(m.cmdDmg, 10) || 0);
   if(cd){ S.cmd[m.from] = (S.cmd[m.from] || 0) + cd; }
   act(`verliert ${dmg} Leben im Kampf (Leben ${S.life})${cd ? `, Commander-Schaden von ${String(m.by || "").slice(0, 24)}: ${S.cmd[m.from]}` : ""}`);
   if(S.life <= 0 && S.graceKey !== turnKey()) act("ist auf 0 Leben und verliert das Spiel");
@@ -4278,14 +4287,33 @@ function natureShields(attackers, blocks){
 }
 /* Schaden von Gegnern an mich: Nothing Can Stop Me Now verhindert 1 pro Quelle; Schaden pro Zug wird gezählt */
 const NCSMN_RE = /^If a source an opponent controls would deal damage to you, prevent 1 of that damage\.?$/im;
-function fogMe(){ return !!S && S.fogMeKey === turnKey(); } // Ultimate Magic: Holy (Nacht 02.12.2026)
-function oppDmgPrevent(n){ if(fogMe()) return 0; const k = archActive().filter(x => NCSMN_RE.test(x.o || "")).length; return Math.max(0, (+n || 0) - k); }
+function fogMe(){ return !!S && S.fogMeKey === turnKey() && !noPrevent(); } // Ultimate Magic: Holy (Nacht 02.12.2026)
+/* Nacht 05.12.2026: Kampfschaden verhindern – Fog, Moment's Peace, Spore Frog (aller Kampfschaden), Galadhrim Ambush (nur Nicht-Elfen),
+   Prismatic Strands (aller Schaden von Quellen der gewählten Farbe). Gilt für alle Seiten am eigenen Tisch (computeCombat). */
+function fogsNow(){ return S && Array.isArray(S.fogs) && !noPrevent() ? S.fogs.filter(f => f && f.key === turnKey()) : []; }
+/* Nacht 05.12.2026: Sunspine Lynx («Players can't gain life», «Damage can't be prevented»), Archfiend of Despair («Your opponents can't gain life») */
+const NO_GAIN_ALL_RE = /^Players can't gain life\.?$/m, NO_GAIN_OPP_RE = /^Your opponents can't gain life\.?$/m, NO_PREVENT_RE = /^Damage can't be prevented\.?$/m;
+function sidesBf(){ return [[me.id, S.bf], ...Object.entries(others).filter(([id]) => id !== me.id).map(([id, o]) => [id, isBotId(id) ? botOf(id).bf : Array.isArray(o && o.bf) ? o.bf : []])]; }
+function noPrevent(){ return typeof S !== "undefined" && !!S && sidesBf().some(([, bf]) => (bf || []).some(c => c && !c.fd && NO_PREVENT_RE.test(noReminder(c.o || "")))); }
+function gainLocked(pid){
+  for(const [id, bf] of sidesBf()) for(const c of bf || []){ if(!c || c.fd) continue; const o = noReminder(c.o || ""); if(NO_GAIN_ALL_RE.test(o) || (id !== pid && NO_GAIN_OPP_RE.test(o))) return c.n; }
+  return null;
+}
+function fogged(c, combat = true){
+  if(!c) return false;
+  return fogsNow().some(f => f.col ? colorsOfMc(c.mc).includes(f.col) : combat && (!f.notTy || !typeMatch(c, f.notTy)));
+}
+function fogSrc(n){ for(const b of Object.values(BOTS || {})) for(const z of ["bf", "gy", "hand", "ex"]){ const c = (b[z] || []).find(x => x && x.n === n); if(c) return c; } return null; } // Quelle eines KI-Schadens nach Namen (Prismatic Strands)
+let OPP_ATK = null; // Angreifer einer KI gegen mich (Nacht 05.12.2026)
+function oppAttackers(){ return OPP_ATK && OPP_ATK.key === turnKey() ? OPP_ATK.cards.filter(c => Object.values(BOTS || {}).some(b => (b.bf || []).includes(c))) : []; }
+function fogAllCombat(){ return fogsNow().some(f => !f.col && !f.notTy); }
+function oppDmgPrevent(n){ if(noPrevent()) return Math.max(0, +n || 0); if(fogMe()) return 0; const k = archActive().filter(x => NCSMN_RE.test(x.o || "")).length; return Math.max(0, (+n || 0) - k); }
 function noteDmgToMe(n){ if(!(n > 0) || !S) return; const k = turnKey(); if(S.dmgTK !== k){ S.dmgTK = k; S.dmgN = 0; } S.dmgN += n; }
 /* Komplott-Schadensänderungen: I Call for Slaughter (+1 für meine Quellen diesen Zug), Approach My Molten Realm (doppelt bis zu meinem nächsten Zug) */
 function archDmg(n, mine){ let v = +n || 0; if(v <= 0 || !S) return v; if(mine && S.slaughterKey === turnKey()) v += 1; if(S.molten) v *= 2; v = giselaDmg(v, mine); return v; }
 // Delight in the Hunt: Schaden an meinen Kreaturen wird diesen Zug verhindert
 function myCreaturesShielded(){ return !!S && S.shieldKey === turnKey(); }
-function oppDmgToMe(n, srcN, raw = true){ if(raw) n = archDmg(n, false); const v = oppDmgPrevent(n); if(v < n) act(`Nothing Can Stop Me Now: ${n - v} Schaden${srcN ? ` von ${srcN}` : ""} verhindert`); noteDmgToMe(v); return v; }
+function oppDmgToMe(n, srcN, raw = true){ if(raw) n = archDmg(n, false); if(n > 0 && srcN && fogsNow().some(f => f.col) && fogged(fogSrc(srcN), false)){ act(`${n} Schaden von ${srcN} verhindert`); return 0; } const v = oppDmgPrevent(n); if(v < n) act(`Nothing Can Stop Me Now: ${n - v} Schaden${srcN ? ` von ${srcN}` : ""} verhindert`); noteDmgToMe(v); return v; }
 function schemeAbandon(src){
   const list = archActive(), i = list.indexOf(src); if(i < 0) return false;
   list.splice(i, 1); S.arch.deck.push(src.sc || {n:src.n, o:src.o, img:src.img, ongoing:true});
@@ -5894,7 +5922,7 @@ function xExpr(e, src){
   if(/^the life lost this way$/.test(e)) return Math.max(0, (src && src._lostWay) || 0);
   if(/^(?:creatures?|permanents?) destroyed this way$/.test(e)) return Math.max(0, (src && src._destroyedN) || 0); // Nacht 27.11.2026
   if(/^opponents? who lost life this turn$/.test(e)) return Object.values(S.oppLost || {}).filter(k => k === turnKey()).length;
-  if(/^the number of attacking creatures(?: you control)?$/.test(e)) return S.bf.filter(c => !c.fd && isCreature(c) && (S.attacking || []).includes(c.u)).length;
+  if(/^the number of attacking creatures(?: you control)?$/.test(e)) return S.bf.filter(c => !c.fd && isCreature(c) && (S.attacking || []).includes(c.u)).length + (/you control$/.test(e) ? 0 : oppAttackers().length);
   if(/^the number of eldrazi you control$/.test(e)) return S.bf.filter(c => !c.fd && typeMatch(c, "Eldrazi")).length;
   if(/^(?:other )?spells? you've cast this turn$/.test(e)) return spellsThisTurn();
   if((m = e.match(/^the number of (.+?) (?:target|an|each) opponent controls?$/))){ const f = m[1].replace(/s$/, ""); return Math.max(0, ...liveOpps().map(o => (Array.isArray(others[o.id].bf) ? others[o.id].bf : []).filter(x => x && descMatch(f, x)).length)); }
@@ -6107,6 +6135,9 @@ function matchStep2(p, src, full, SELF){
   // Nacht 02.12.2026
   if(/^end the turn$/i.test(p)) return [{t:"endTurnNow"}]; // Ultima
   if(/^prevent all damage that would be dealt to you this turn$/i.test(p)) return [{t:"fogMe"}]; // Ultimate Magic: Holy
+  if((m = p.match(/^prevent all combat damage that would be dealt this turn(?: by non-([A-Z][a-z]+) creatures)?$/i))) return [{t:"fogAll", notTy:m[1] || ""}]; // Nacht 05.12.2026: Fog, Moment's Peace, Spore Frog, Galadhrim Ambush
+  if(/^prevent all damage that sources of the colou?r of your choice would deal this turn$/i.test(p)) return [{t:"fogAll", col:true}]; // Nacht 05.12.2026: Prismatic Strands
+  if(/^it deals damage to each player equal to the number of nonbasic lands that player controls$/i.test(p)) return [{t:"pricePro", mult:1}]; // Nacht 05.12.2026: Sunspine Lynx
   if(/^put a \+1\/\+1 counter on each of up to x target creatures$/i.test(p) && /where X is the number of nonland cards milled this way/i.test((src && src.o) || full || "")) return [{t:"multiCounter", n:"milled"}]; // The Wise Mothman
   if(/^if it's the first combat phase of your turn, there is an additional combat phase after this phase$/i.test(p)) return [{t:"extraCombat", ifCond:"it's the first combat phase of the turn", ifMyTurn:true}]; // Tifa, Martial Artist
   if(/^put them into their owner's graveyard$/i.test(p) && /if there are cards exiled with this enchantment, put them into their owner's graveyard/i.test((src && src.o) || full || "")) return [{t:"exWithGy"}]; // Valakut Exploration
@@ -9274,6 +9305,11 @@ async function runSteps(steps, src, ctx = {}){
         const l = S.ex.filter(c => c.exWith === src.u); l.forEach(c => { delete c.exWith; moveCard(c.u, "gy"); }); ctx.much = l.length;
         act(`${src.n}: ${l.length} verbannte Karte(n) in den Friedhof${l.length ? ": " + l.map(c => c.n).join(", ") : ""}`); commit(); break;
       }
+      case "fogAll": { // Nacht 05.12.2026
+        let col = "";
+        if(st.col){ col = await pickColor(`${src.n}: Schaden von Quellen welcher Farbe verhindern?`, COLORS); if(!col) break; }
+        S.fogs = fogsNow().concat([{key:turnKey(), notTy:st.notTy || "", col}]);
+        act(`${src.n}: ${col ? `aller Schaden von ${MANA_NAME[col] || col}en Quellen` : st.notTy ? `aller Kampfschaden von Nicht-${st.notTy}-Kreaturen` : "aller Kampfschaden"} wird diesen Zug verhindert`); commit(); break; }
       case "fogMe": S.fogMeKey = turnKey(); act(`${src.n}: aller Schaden an dich wird diesen Zug verhindert`); commit(); break;
       case "threeTree": { // Three Tree City: Mana in Höhe der Kreaturen des gewählten Typs
         if(!src.chosen){ act(`${src.n}: kein Kreaturentyp gewählt`); break; }
@@ -10320,8 +10356,9 @@ async function runSteps(steps, src, ctx = {}){
       }
       case "katherine": { const g = S.gy.indexOf(src); if(g < 0) break; S.gy.splice(g, 1); const top = S.library.splice(0, 6); S.library = [...shuffle([src, ...top]), ...S.library]; act(`${src.n}: mit den obersten sechs gemischt und oben auf die Bibliothek gelegt`); commit(); break; }
       case "pricePro": {
-        const mine = S.bf.filter(c => !c.fd && isLand(c) && !/\bBasic\b/.test(c.type || "")).length; if(mine){ S.life -= 2 * mine; graceFloor(); act(`${src.n}: ${2 * mine} Schaden an dir`); }
-        for(const o of liveOpps()){ const n = ((isBotId(o.id) ? botOf(o.id).bf : ((others[o.id] || {}).bf || [])) || []).filter(c => c && isLand(c) && !/\bBasic\b/.test(c.type || "")).length; if(n) hitOpponent(o.id, {kind:"damage", amount:2 * n, src:src.n}); }
+        const k = st.mult || 2; // mult: Sunspine Lynx (Nacht 05.12.2026)
+        const mine = S.bf.filter(c => !c.fd && isLand(c) && !/\bBasic\b/.test(c.type || "")).length; if(mine){ S.life -= k * mine; graceFloor(); act(`${src.n}: ${k * mine} Schaden an dir`); }
+        for(const o of liveOpps()){ const n = ((isBotId(o.id) ? botOf(o.id).bf : ((others[o.id] || {}).bf || [])) || []).filter(c => c && isLand(c) && !/\bBasic\b/.test(c.type || "")).length; if(n) hitOpponent(o.id, {kind:"damage", amount:k * n, src:src.n}); }
         break;
       }
       case "raptor": {
@@ -13763,6 +13800,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
+  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, // Nacht 05.12.2026
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
   /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
   /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
@@ -14475,6 +14513,7 @@ function lifeFloats(){
   for(const [id, v] of Object.entries(cur)){
     if(id in lastLife && lastLife[id] !== v.life){
       if(id === me.id && S.lifeLock && S.life !== lastLife[id]){ const d = S.life - lastLife[id]; S.life = lastLife[id]; v.life = S.life; setTimeout(() => { act(`${S.lifeLock.src}: Leben bleibt bei ${S.life} (${d > 0 ? "+" : ""}${d} verhindert)`); commit(); }, 0); continue; }
+      if(v.life > lastLife[id] && (id === me.id || isBotId(id))){ const lk = gainLocked(id); if(lk){ const d = v.life - lastLife[id]; v.life = lastLife[id]; if(id === me.id) S.life = v.life; else { botOf(id).life = v.life; if(others[id]) others[id].life = v.life; } setTimeout(() => { act(`${lk}: ${v.name} erhält kein Leben (+${d} verhindert)`); if(id !== me.id) botChanged(); commit(); }, 0); continue; } } // Nacht 05.12.2026
       if(id === me.id && v.life > lastLife[id]){ const nl = lifeGainReplace(v.life - lastLife[id]); if(nl){ S.life += nl; v.life = S.life; } }
       // neues Spiel beim Gegner (Zug 0, wieder 20 oder 40 Leben) ist kein Lebensverlust
       if(id === me.id || !(Number((others[id] || {}).turn) === 0 && (v.life === 20 || v.life === 40))) lifeChanged(id, v.life - lastLife[id]);
@@ -14908,7 +14947,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.04-7";
+const APP_VERSION = "2026.12.05-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
