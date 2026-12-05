@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -110,6 +110,36 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const fo = N('Altar', 'Artifact', 'Sacrifice a creature: Add {C}{C}.'); put(fo); w.__fo = fo; const ok1 = await ev('payAbilityCost(window.__fo, "Sacrifice a creature")'); await drain();
     const fo2 = N('Pfeil', 'Artifact', '{1}, Pay 2 life: Draw a card.'); put(fo2); w.__fo2 = fo2; const ok2 = await ev('payAbilityCost(window.__fo2, "Pay 2 life")'); await drain();
     check(ok1 === false && ok2 === false, `Angel of Jubilation: Kreatur opfern und Leben zahlen verboten (${ok1}, ${ok2})`); }
+
+  // Enrage: Auslöser «is dealt damage» passen
+  { const ap = C('Apex Altisaur', {pw:10, tg:10}), bk = C('Body of Knowledge'), wr = C('Wrathful Raptors', {pw:5, tg:5}); const dino = N('Dino', 'Creature — Dinosaur', '', {pw:2, tg:2}), bear = N('Bär', 'Creature — Bear', '', {pw:2, tg:2});
+    const tm = (src, c) => { w.__s = src; w.__c = c; return ev('parseAbilities(window.__s).filter(a => a.kind === "trig").some(a => trigMatches(a, window.__s, {kind:"dealtDmg", c:window.__c, much:2}))'); };
+    S().bf.push(ap, bk, wr, dino, bear);
+    check(tm(ap, ap) && !tm(ap, bear) && tm(bk, bk) && tm(wr, dino) && tm(wr, ap) && !tm(wr, bear), 'Enrage: Auslöser passen nur auf die richtigen Kreaturen');
+    S().bf.splice(0); }
+  // Body of Knowledge: 2 Schaden → 2 Karten
+  await reset(); { const bk = C('Body of Knowledge'); put(bk); ev('S.hand = Array(5).fill(0).map(() => newCard({n:"Opt", type:"Instant", o:""})); commit()'); const h0 = S().hand.length;
+    w.__bk = bk; ev('applyHitToCard(window.__bk, {kind:"damage", amount:2, src:"Test"}, false)'); await wait(300); await click('Ja'); await wait(300); await drain();
+    check(S().hand.length === h0 + 2 && S().bf.includes(bk), `Body of Knowledge: 2 Schaden → 2 Karten (${S().hand.length - h0})`); }
+  // Apex Altisaur: im Kampf geblockt → kämpft danach gegen eine weitere Kreatur
+  await reset(); { const ap = C('Apex Altisaur', {pw:10, tg:10}); put(ap); const b1 = opp('KI-Blocker', {pw:3, tg:3}), b2 = opp('KI-Zweiter', {pw:2, tg:2});
+    w.__a = ap; w.__b = b1; ev('resolveCombat([window.__a], new Map([[window.__a.u, window.__b]]), false)'); await wait(300); await click('Ja'); await wait(250); await clickCard('KI-Zweiter'); await wait(300); await click('Kein'); await wait(100); await drain();
+    check(!ev('BOT.bf').includes(b1) && !ev('BOT.bf').includes(b2) && S().bf.includes(ap), `Apex Altisaur: Blocker und zweite Kreatur tot (${ev('BOT.bf').map(c => c.n)})`); }
+  // Wrathful Raptors: mein Dinosaurier erhält 3 Schaden → 3 Schaden an ein Ziel
+  await reset(); { const wr = C('Wrathful Raptors', {pw:5, tg:5}); const dino = N('Dino', 'Creature — Dinosaur', '', {pw:2, tg:5}); put(wr, dino); const o = opp('KI-Riese', {pw:3, tg:3});
+    w.__d = dino; ev('applyHitToCard(window.__d, {kind:"damage", amount:3, src:"Test"}, false)'); await wait(300); await click('Ja'); await wait(250); await clickCard('KI-Riese'); await wait(300); await drain();
+    check(!ev('BOT.bf').includes(o), `Wrathful Raptors: KI-Riese erhält 3 Schaden und stirbt (${ev('BOT.bf').map(c => c.n)})`); }
+
+  // Archfiend of Depravity: im Endschritt der KI behält sie zwei Kreaturen (die stärksten), der Rest wird geopfert
+  await reset(); { const af = C('Archfiend of Depravity', {pw:5, tg:4}); put(af); opp('K1', {pw:1, tg:1}); opp('K5', {pw:5, tg:5}); opp('K2', {pw:2, tg:2}); opp('K4', {pw:4, tg:4});
+    await run(af, /chooses up to two creatures/, {pid:BID}); await drain(); await wait(100);
+    const left = ev('BOT.bf.filter(c => isCreature(c)).map(c => c.n).sort().join(",")'); check(left === 'K4,K5', `Archfiend of Depravity: KI behält K4 und K5 (${left})`); }
+
+  // Master of Cruelties: ungeblockt → Leben des Verteidigers 1, kein Kampfschaden; geblockt normal
+  await reset(); { const mc = C('Master of Cruelties', {pw:1, tg:4}); const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(mc, be); w.__a = mc; w.__b = be;
+    ev('resolveCombat([window.__a, window.__b], new Map(), false)'); await wait(50); check(ev('BOT.life') === -1, `Master of Cruelties: KI auf 1, dann 2 vom Bären (${ev('BOT.life')})`);
+    const o = opp('KI-Master', {pw:1, tg:4}); o.o = T['Master of Cruelties'].o; ev('OPP_ATK = null'); w.__o = o; ev('resolveCombat([window.__o], new Map(), true)'); await wait(50); check(S().life === 1, `Master of Cruelties der KI: mein Leben 1 (${S().life})`);
+    ev('S.life = 20; BOT.life = 20'); const bl = opp('KI-Wand', {pw:0, tg:5}); ev('resolveCombat([window.__a], new Map([[window.__a.u, BOT.bf.find(c => c.n === "KI-Wand")]]), false)'); await wait(50); check(ev('BOT.life') === 20, 'Master of Cruelties: geblockt → Leben bleibt'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

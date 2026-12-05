@@ -3325,12 +3325,13 @@ async function botTurn(){
 /* --- Kampf (gegen KI und Mitspieler) --- */
 function computeCombat(attackers, blocks){
   const lines = []; let dmg = 0, gain = 0, cmdDmg = 0;
-  const deadA = [], deadB = [], hits = [], links = []; // links: Spirit Link, Armadillo Cloak (Nacht 05.12.2026)
+  const deadA = [], deadB = [], hits = [], links = [], dealt = [], to1 = []; // links: Spirit Link, Armadillo Cloak; dealt: Enrage (Nacht 05.12.2026)
   attackers.forEach(a => {
     if(a.mazeKey === turnKey()){ lines.push(`${a.n}: Kampfschaden verhindert (Maze of Ith)`); return; }
     const b = blocks.get(a.u);
     const ap = fogged(a) ? 0 : archDmg(power(a), S.bf.includes(a)) * (kwHas(a, "double strike") ? 2 : 1); // fogged: Nacht 05.12.2026
     if(kwHas(a, "lifelink")) gain += ap;
+    if(!b && MASTER_RE.test(noReminder(a.o || "")) && !a.noAb){ to1.push(a); lines.push(`${a.n}: nicht geblockt – Leben des Verteidigers wird 1, kein Kampfschaden`); return; } // Master of Cruelties (Nacht 05.12.2026)
     if(!b){ if(ap > 0) links.push({c:a, n:ap}); dmg += ap; if(a.cmdr) cmdDmg += ap; if(ap > 0) hits.push({a, amount:ap}); lines.push(fogged(a) ? `${a.n}: Kampfschaden verhindert` : `${a.n} trifft für ${ap}`); return; }
     const bp = fogged(b) ? 0 : archDmg(power(b), S.bf.includes(b)); // Nacht 05.12.2026
     const aFirst = kwHas(a, "first strike") || kwHas(a, "double strike"), bFirst = kwHas(b, "first strike") || kwHas(b, "double strike");
@@ -3342,12 +3343,12 @@ function computeCombat(attackers, blocks){
     if(kwHas(a, "trample") && ap > tough(b)){ dmg += ap - tough(b); if(a.cmdr) cmdDmg += ap - tough(b); hits.push({a, amount:ap - tough(b)}); }
     lines.push(`${a.n} wird von ${b.n} geblockt${bDies ? ", " + b.n + " stirbt" : ""}${aDies ? ", " + a.n + " stirbt" : ""}`);
     if(aDies) deadA.push(a); if(bDies) deadB.push(b);
-    if(ap > 0 && !(bFirst && !aFirst && aDies)) links.push({c:a, n:ap}); if(bp > 0 && !(aFirst && !bFirst && bDies)) links.push({c:b, n:bp});
+    if(ap > 0 && !(bFirst && !aFirst && aDies)){ links.push({c:a, n:ap}); dealt.push({c:b, n:ap}); } if(bp > 0 && !(aFirst && !bFirst && bDies)){ links.push({c:b, n:bp}); dealt.push({c:a, n:bp}); }
   });
   const poison = hits.reduce((t, h) => t + (h.amount > 0 ? toxicN(h.a) : 0), 0); // Toxic (Nacht 03.12.2026)
   if(dmg > 0 && attackers.length && S.bf.includes(attackers[0])){ const k = bloodletterK(); if(k){ lines.push(`Bloodletter of Aclazotz: ${dmg} → ${dmg * 2 ** k} Lebensverlust`); dmg *= 2 ** k; } }
   if(poison) lines.push(`${poison} Giftmarke${poison > 1 ? "n" : ""} (Toxic)`);
-  return {lines, dmg, gain, cmdDmg, deadA, deadB, hits, poison, links};
+  return {lines, dmg, gain, cmdDmg, deadA, deadB, hits, poison, links, dealt, to1};
 }
 /* Nacht 05.12.2026: «Whenever enchanted creature deals damage, you gain that much life.» (Spirit Link, Armadillo Cloak) – der Beherrscher der Aura erhält das Leben */
 const NONCOLOR_LORD_RE = /^(Other )?non(white|blue|black|red|green) creatures you control get \+(\d+)\/\+(\d+)\.?$/m; // Angel of Jubilation
@@ -3356,9 +3357,15 @@ const LINK_RE = /^Whenever enchanted creature deals damage, you gain that much l
 function applyLinks(r){
   (r && r.links || []).forEach(({c, n}) => { for(const [id, bf] of sidesBf()) for(const x of bf || []){ if(!x || x.fd || x.eq !== c.u || !LINK_RE.test(noReminder(x.o || ""))) continue;
     if(id === me.id){ S.life += n; act(`${x.n}: +${n} Leben (${c.n})`); } else if(isBotId(id)){ botOf(id).life += n; withBot(id, () => botLog(`${x.n}: +${n} Leben (${c.n})`)); } } });
+  (r && r.dealt || []).forEach(({c, n}) => { if(S.bf.includes(c)) noteDealt(c, n); }); // Enrage (Nacht 05.12.2026): nach dem Kampf
   const tu = S.tamiyoU && Array.isArray(S.tamiyoU.us) ? S.tamiyoU.us : []; // Tamiyo, Field Researcher +1 (Nacht 05.12.2026): je Kreatur und Kampfschaden eine Karte
   if(tu.length) (r && r.links || []).forEach(({c}) => { if(tu.includes(c.u)){ draw(1); act(`${S.tamiyoU.src || "Tamiyo"}: ${c.n} macht Kampfschaden – du ziehst eine Karte`); } });
 }
+/* Nacht 05.12.2026: «Whenever this creature is dealt damage» (Enrage: Apex Altisaur, Body of Knowledge, Wrathful Raptors) – Ereignis dealtDmg für meine Kreaturen
+   (Kampfschaden über computeCombat, sonstiger Schaden über applyHitToCard). Stirbt die Kreatur dabei, löst sie aus dem Friedhof noch aus. */
+function noteDealt(c, n){ if(!c || !(n > 0) || !isCreature(c)) return; setTimeout(() => { if(S.bf.includes(c)) abilEvent({kind:"dealtDmg", c, much:n}); else if(S.gy.includes(c)) abilEvent({kind:"dealtDmg", c, much:n}, [c]); }, 0); }
+const MASTER_RE = /^Whenever this creature attacks a player and isn't blocked, that player's life total becomes 1\. This creature assigns no combat damage this combat\.?$/m; // Master of Cruelties (computeCombat → to1)
+const ALONE_RE = /^This creature can only attack alone\.?$/m;
 const RADROACH_RE = /^Whenever an opponent mills a nonland card, if this creature is in your graveyard, you may return it to your hand\.?$/m; // Infesting Radroach (in requestOpp)
 function radroachReturn(cards){ if(!(cards || []).some(c => c && !/\bLand\b/.test(c.type || ""))) return; S.gy.filter(x => RADROACH_RE.test(noReminder(x.o || ""))).forEach(x => queuedNow(async () => { if(!S.gy.includes(x)) return; if(await confirmMay(x, "auf die Hand zurücknehmen")){ moveCard(x.u, "hand"); act(`${x.n}: kommt aus dem Friedhof auf die Hand`); commit(); } })); }
 /* Kampfschaden-Auslöser: Ragavan, Psychic Frog … (eigene Angreifer) und «deals combat damage to you» */
@@ -3372,6 +3379,7 @@ function resolveCombat(attackers, blocks, attackerIsBot){
     if(archActive().some(x => NCSMN_RE.test(x.o || ""))){ r.dmg = (r.hits || []).reduce((t, h) => t + oppDmgToMe(h.amount, h.a && h.a.n, false), 0); r.cmdDmg = (r.hits || []).filter(h => h.a && h.a.cmdr).reduce((t, h) => t + oppDmgPrevent(h.amount), 0); }
     if(fogMe() && r.dmg > 0){ act(`${r.dmg} Kampfschaden an dich verhindert`); r.dmg = 0; r.cmdDmg = 0; } // Ultimate Magic: Holy (Nacht 02.12.2026)
     else noteDmgToMe(r.dmg);
+    if(r.to1.length && S.life !== 1){ act(`${r.to1[0].n}: dein Leben wird 1 (war ${S.life})`); S.life = 1; } // Master of Cruelties (Nacht 05.12.2026)
     S.life -= r.dmg; BOT.life += r.gain;
     if(r.poison && r.dmg > 0) S.poison = (S.poison || 0) + meCtrPlus(r.poison, "Giftmarken"); // Toxic (Nacht 03.12.2026)
     if(r.dmg > 0) abilEvent({kind:"combatDamageToYou", much:r.dmg, pid:BOT_ID});
@@ -3379,6 +3387,7 @@ function resolveCombat(attackers, blocks, attackerIsBot){
     r.deadA.forEach(c => botToZone(c, "gy"));
     r.deadB.forEach(c => moveCard(c.u, "gy"));
   } else {
+    if(r.to1.length && BOT.life !== 1){ botLog(`${r.to1[0].n}: Leben wird 1 (war ${BOT.life})`); BOT.life = 1; } // Master of Cruelties (Nacht 05.12.2026)
     BOT.life -= r.dmg; S.life += r.gain;
     if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } // Toxic (Nacht 03.12.2026)
     combatHitEvents(r.hits, BOT_ID);
@@ -3406,7 +3415,7 @@ function botVsBot(attackers, blocks, defId){
   const r = computeCombat(attackers, blocks); applyLinks(r);
   BOT.life += r.gain;
   r.deadA.forEach(c => botToZone(c, "gy"));
-  withBot(defId, () => { BOT.life -= r.dmg; if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } r.deadB.forEach(c => botToZone(c, "gy")); }); // Toxic (Nacht 03.12.2026)
+  withBot(defId, () => { if(r.to1.length) BOT.life = 1; BOT.life -= r.dmg; if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } r.deadB.forEach(c => botToZone(c, "gy")); }); // Toxic (Nacht 03.12.2026)
   botLog(`Kampf gegen ${displayName(defId)}: ${r.lines.join("; ") || "keine Angreifer"}. ${botName(defId)} verliert ${r.dmg} Leben (Leben ${botOf(defId).life}).`);
   if(botOf(defId).life <= 0) withBot(defId, () => botLog(`verliert das Spiel (Leben ${BOT.life})`));
   if(!botAlive().filter(id => id !== BOT_ID).length && S.life <= 0) botLog("gewinnt das Spiel");
@@ -3506,6 +3515,7 @@ function openAttackDialog(preTarget){
   box.append(Object.assign(document.createElement("p"), {className:"stat", textContent:"Kreaturen, die erst diesen Zug ins Spiel kamen, dürfen nicht angreifen (ausser mit Eile). Angreifer werden getappt, ausser mit Wachsamkeit."}));
   box.append(btn("Angreifen", async () => {
     const attackers = S.bf.filter(c => chosen.has(c.u)); if(!attackers.length) return;
+    { const al = attackers.length > 1 && attackers.find(c => !c.noAb && ALONE_RE.test(noReminder(c.o || ""))); if(al){ toast(`<b>${esc(al.n)}</b> kann nur allein angreifen.`); return; } } // Master of Cruelties (Nacht 05.12.2026)
     attackers.forEach(c => { if(!kwHas(c, "vigilance")){ c.tap = true; tapEvent(c); } });
     closeModal();
     S.atkTo = Object.fromEntries(chosen); // Silumgar (Nacht 30.11.2026): verteidigender Spieler pro Angreifer
@@ -3558,6 +3568,7 @@ function receiveBlocks(m){
   (Array.isArray(m.blocks) ? m.blocks : []).forEach(x => { const b = cleanInfo(x && x.b); if(b && attackers.some(a => a.u === x.a) && ![...blocks.values()].some(y => y.u === b.u)) blocks.set(x.a, b); });
   const r = computeCombat(attackers, blocks); applyLinks(r);
   S.life += r.gain;
+  if(r.to1.length){ const l = Number((others[P.target] || {}).life) || 0; if(l > 1) hitOpponent(P.target, {kind:"loss", amount:l - 1, src:r.to1[0].n}); else if(l < 1) hitOpponent(P.target, {kind:"heal", amount:1 - l, src:r.to1[0].n}); } // Master of Cruelties (Nacht 05.12.2026)
   combatHitEvents(r.hits, P.target);
   r.deadA.forEach(c => moveCard(c.u, "gy"));
   const who = displayName(P.target);
@@ -3906,6 +3917,7 @@ function applyHitToCard(c, m, isBot){
   }
   if(m.kind === "damage" && /Creature/.test(c.type || "") && (isBot ? BOT.bf : S.bf).some(x => x !== c && !x.fd && /^Prevent all noncombat damage that would be dealt to other creatures you control/im.test(x.o || ""))) return `${amt} Schaden an ${name} verhindert (Crystal Barricade)`;
   if(m.kind === "damage"){
+    if(!isBot && amt > 0 && S.bf.includes(c)) noteDealt(c, amt); // Enrage (Nacht 05.12.2026)
     if(c.tg == null){ return `${amt} Schaden an ${name} (Widerstand unbekannt, bitte selbst prüfen)`; }
     if(amt >= tough(c) && !kwHas(c, "indestructible")){ if(c.regen === turnKey()){ delete c.regen; c.tap = true; return `${amt} Schaden an ${name} – regeneriert (getappt)`; } move("gy"); return `${amt} Schaden an ${name}, sie stirbt`; }
     return `${amt} Schaden an ${name}, sie überlebt`;
@@ -6155,6 +6167,8 @@ function matchStep2(p, src, full, SELF){
   if(/^choose up to two target creatures$/i.test(p) && /Until your next turn, whenever either of those creatures deals combat damage, you draw a card/i.test((src && src.o) || full || "")) return [{t:"tamiyoMark"}]; // Tamiyo, Field Researcher +1
   if(/^until your next turn, whenever either of those creatures deals combat damage, you draw a card$/i.test(p)) return [{t:"skip"}];
   if(/^each player this creature attacked this turn loses the game$/i.test(p)) return [{t:"atkLoses"}]; // Angel of Destiny
+  if((m = p.match(/^that player chooses up to (one|two|three) creatures they control$/i)) && /chooses up to \w+ creatures they control, then sacrifices the rest/i.test((src && src.o) || full || "")) return [{t:"keepSacRest", n:nWord(m[1])}]; // Archfiend of Depravity
+  if(/^sacrifices the rest$/i.test(p) && /chooses up to \w+ creatures they control, then sacrifices the rest/i.test((src && src.o) || full || "")) return [{t:"skip"}];
   if(/^put a \+1\/\+1 counter on each of up to x target creatures$/i.test(p) && /where X is the number of nonland cards milled this way/i.test((src && src.o) || full || "")) return [{t:"multiCounter", n:"milled"}]; // The Wise Mothman
   if(/^if it's the first combat phase of your turn, there is an additional combat phase after this phase$/i.test(p)) return [{t:"extraCombat", ifCond:"it's the first combat phase of the turn", ifMyTurn:true}]; // Tifa, Martial Artist
   if(/^put them into their owner's graveyard$/i.test(p) && /if there are cards exiled with this enchantment, put them into their owner's graveyard/i.test((src && src.o) || full || "")) return [{t:"exWithGy"}]; // Valakut Exploration
@@ -9327,6 +9341,10 @@ async function runSteps(steps, src, ctx = {}){
         if(pid === me.id){ marksOf().RAD += n; act(`${src.n}: du erhältst ${n} Strahlungsmarke(n)`); } else { hitOpponent(pid, {kind:"rad", amount:n, src:src.n}); act(`${src.n}: ${oppByPid(pid)} erhält ${n} Strahlungsmarke(n)`); } commit(); break; }
       case "bothGain": { const pid = ctx.pid || (ctx.ev && ctx.ev.pid), n = +(ctx.much != null ? ctx.much : ctx.ev && ctx.ev.much) || 0; if(!n) break; // Nacht 05.12.2026
         S.life += n; if(pid && pid !== me.id) hitOpponent(pid, {kind:"heal", amount:n, src:src.n}); act(`${src.n}: du${pid && pid !== me.id ? ` und ${oppByPid(pid)}` : ""} erhaltet je ${n} Leben`); commit(); break; }
+      case "keepSacRest": { // Nacht 05.12.2026: Archfiend of Depravity – der Spieler im Endschritt (aktiver Spieler) opfert alle Kreaturen bis auf N seiner Wahl
+        const pid = ctx.pid || TURN.active; if(!pid || pid === me.id){ manual.push(st.src || "Kreaturen bis auf zwei opfern"); break; }
+        const bf = isBotId(pid) ? botOf(pid).bf : ((others[pid] || {}).bf || []); const k = bf.filter(c => c && !c.fd && isCreature(c)).length - st.n; if(k <= 0){ act(`${src.n}: ${oppByPid(pid)} hat höchstens ${st.n} Kreaturen`); break; }
+        const r = await requestOpp(pid, {kind:"sacrifice", n:k, desc:"creature", src:src.n}); act(`${src.n}: ${oppByPid(pid)} behält ${st.n} Kreaturen und opfert ${k}${r && Array.isArray(r.cards) ? ` (${r.cards.map(c => c.n || c).join(", ")})` : ""}`); break; }
       case "tamiyoMark": { const us = []; // Nacht 05.12.2026
         for(let i = 0; i < 2; i++){ const t = await pickTarget(`${src.n}: Kreatur wählen (${i + 1} von 2) – macht sie bis zu deinem nächsten Zug Kampfschaden, ziehst du eine Karte`, "target creature", true); if(!t || t.kind !== "card") break; if(!us.includes(t.card.u)) us.push(t.card.u); }
         S.tamiyoU = {us:[...new Set([...((S.tamiyoU && S.tamiyoU.us) || []), ...us])], src:src.n}; act(`${src.n}: ${us.length} Kreatur(en) gewählt`); commit(); break; }
@@ -12904,6 +12922,8 @@ function trigMatches(ab, src, ev){
   const SELF = selfPat(src);
   const cond = ab.cond; let m0;
   if(ev.kind === "crime") return /^an opponent commits a crime$/i.test(cond);
+  if(/^this creature attacks a player and isn't blocked$/i.test(cond) && MASTER_RE.test(noReminder(src.o || ""))) return false; // Master of Cruelties: läuft in computeCombat
+  if(ev.kind === "dealtDmg"){ const dm = cond.match(new RegExp(`^(?:this creature|${SELF}) is dealt damage$|^an? ([A-Z][a-z]+) you control is dealt damage$`, "i")); return !!dm && !!ev.c && (dm[1] ? (S.bf.includes(ev.c) || S.gy.includes(ev.c)) && typeMatch(ev.c, dm[1]) : ev.c === src); } // Enrage (Nacht 05.12.2026)
   if(ev.kind === "ringTempts") return /^the Ring tempts you$/i.test(cond); // Nazgûl (Nacht 27.11.2026)
   if(/^the chosen player is attacked or becomes the target of a spell or ability$/i.test(cond)) return (ev.kind === "playerAttacked" || ev.kind === "playerTargeted") && !!ev.pid && ev.pid === src.chosenPid;
   if(/^your commander attacks$/i.test(cond)) return ev.kind === "attack" && !!ev.c && !!ev.c.cmdr && S.bf.includes(ev.c);
@@ -13468,7 +13488,7 @@ async function runTrigger(src, ab, ev){
   // «This ability triggers only once each turn» (Kwia)
   if(/this ability triggers only once each turn/i.test(ab.text)){ const k = `${ab.line}|${turnKey()}`; src._once = src._once || {}; if(src._once[k]) return; src._once[k] = true; }
   if(!/\btapped? for mana\b|\btaps? [^.]*? for mana\b/i.test(ab.cond || "") && !(await abilOnStack(src, ab, ab.line))) return;
-  await runAbility(src, ab, {X: ev.kind === "enter" && ev.c === src && src.lastX != null ? src.lastX : undefined, much: ev.much, pid: ev.pid, last: ev.kind === "die" || ev.kind === "youDiscard" || ev.kind === "youSac" || ev.kind === "tapped" ? ev.c : undefined, ev}, iff.text);
+  await runAbility(src, ab, {X: ev.kind === "enter" && ev.c === src && src.lastX != null ? src.lastX : undefined, much: ev.much, pid: ev.pid, last: ev.kind === "die" || ev.kind === "youDiscard" || ev.kind === "youSac" || ev.kind === "tapped" || ev.kind === "dealtDmg" ? ev.c : undefined, ev}, iff.text);
 }
 /* ---------- Aktivierte Fähigkeiten, Loyalität, Kartenmenü ---------- */
 async function payAbilityCost(c, cost0, opts = {}){
@@ -13846,7 +13866,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, // Nacht 05.12.2026
+  NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, // Nacht 05.12.2026
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
   /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
   /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
@@ -13972,7 +13992,7 @@ function cardCheck(t){
       out.static.push(line); return;
     }
     if(["cycling", "evoke", "flashback", "equip", "transmute"].includes(ab.kind)){ out.auto.push("Kartenmenü: " + line); return; }
-    if(ab.kind === "trig" && !/^you cycle or discard (?:another|a) card$|^(?:this creature|[^,]+?) blocks$|^a creature you control blocks$|^a player or permanent becomes the target of an ability you control$|^this creature becomes the target of a spell an opponent controls$|^the chosen player is attacked or becomes the target of a spell or ability$/i.test(ab.cond) && /deals (combat )?damage|blocks|becomes (blocked|the target|untapped)|turned face up|isn't blocked|you cycle|you activate|you scry|you surveil|explores|transforms|you expend|loses life|you search|attacks and|is dealt damage/i.test(ab.cond) && !/deals combat damage to (a player|you|an opponent)|^an opponent loses life$|^a player loses life$|^a creature you control(?: or a creature spell you control)? becomes the target of a spell or ability an opponent controls$|^a creature you control becomes the target of a spell$|^you cycle (?:this|a|another) card$|^this creature deals damage to (?:a player|an opponent)$|^enchanted creature deals (?:combat )?damage to (?:an opponent|a player)$/i.test(ab.cond)){
+    if(ab.kind === "trig" && !/^you cycle or discard (?:another|a) card$|^(?:this creature|[^,]+?) blocks$|^a creature you control blocks$|^a player or permanent becomes the target of an ability you control$|^this creature becomes the target of a spell an opponent controls$|^the chosen player is attacked or becomes the target of a spell or ability$/i.test(ab.cond) && /deals (combat )?damage|blocks|becomes (blocked|the target|untapped)|turned face up|isn't blocked|you cycle|you activate|you scry|you surveil|explores|transforms|you expend|loses life|you search|attacks and|is dealt damage/i.test(ab.cond) && !/deals combat damage to (a player|you|an opponent)|^an opponent loses life$|^a player loses life$|^a creature you control(?: or a creature spell you control)? becomes the target of a spell or ability an opponent controls$|^a creature you control becomes the target of a spell$|^you cycle (?:this|a|another) card$|^this creature deals damage to (?:a player|an opponent)$|^enchanted creature deals (?:combat )?damage to (?:an opponent|a player)$|^(?:this creature|[^,]+?|an? [A-Z][a-z]+ you control) is dealt damage$/i.test(ab.cond)){
       out.hand.push(line);
     }
     let mainText = ab.text;
@@ -14993,7 +15013,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-2";
+const APP_VERSION = "2026.12.05-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
