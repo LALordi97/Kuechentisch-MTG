@@ -552,6 +552,7 @@ function moveCard(u, to, where){
   if(from === "bf" && to !== "bf" && isCreature(c) && typeof LEAVE_ANY_RE !== "undefined" && S.bf.some(x => x !== c && !x.fd && LEAVE_ANY_RE.test(x.o || "")) && typeof abilEvent === "function"){ const ctrSnap = {c:c.c || 0, kwc:[...(c.kwc || [])]}; setTimeout(() => abilEvent({kind:"leaveBf", c, ctrSnap, mineLeft:true}), 0); } // The Ozolith (Nacht 01.12.2026)
   if(from === "bf" && to !== "bf"){ S.leftKey = turnKey(); if(!c.tok && !(isCreature(c) && typeof LEAVE_ANY_RE !== "undefined" && S.bf.some(x => x !== c && !x.fd && LEAVE_ANY_RE.test(x.o || ""))) && (/leaves the battlefield/i.test(c.o || "") || (c.cmdr && typeof archActive === "function" && archActive().some(x => /^When your commander leaves the battlefield/im.test(x.o || "")))) && typeof abilEvent === "function") setTimeout(() => abilEvent({kind:"leaveBf", c}, [c]), 0); }
   if(from === "gy" && to !== "gy" && typeof abilEvent === "function") setTimeout(() => abilEvent({kind:"leaveGy", c}), 0);
+  if(from === "bf" && to !== "bf" && c._protoOrig){ c.pw = c._protoOrig[0]; c.tg = c._protoOrig[1]; delete c._protoOrig; } // Prototype (Nacht 05.12.2026)
   if(from === "bf" && c.blitzed){ delete c.blitzed; if(to === "gy"){ setTimeout(() => { draw(1); act(`${c.n} (Blitz): stirbt – du ziehst eine Karte`); }, 0); } } // Blitz (Nacht 05.12.2026)
   if(from === "bf" && to === "gy" && isCreature(c) && !c.tok && !c.noAb && typeof kwInst === "function"){ // Undying, Persist (Nacht 05.12.2026)
     const und = kwInst(c, "undying") && !((c.c || 0) > 0 && (!c.cn || c.cn === "+1/+1")), per = !und && kwInst(c, "persist") && !((c.c || 0) < 0);
@@ -3219,6 +3220,7 @@ function atkKeywords(attackers, mine, defPid){
   const ctr = (c, why) => { c.c = (c.c || 0) + (mine ? plusCtrN(c, 1) : 1); if(mine){ act(`${c.n}: +1/+1-Marke (${why})`); abilEvent({kind:"countersOn", c}); } else botLog(`${c.n}: +1/+1-Marke (${why})`); };
   if(attackers.length === 1){ const k = bf.filter(x => kwInst(x, "exalted")).length; if(k) bump(attackers[0], k, `Exalted ×${k}`); }
   attackers.filter(c => kwInst(c, "dethrone")).forEach(c => { const pid = mine ? ((S.atkTo || {})[c.u] || defPid) : defPid; if(!pid) return; const lifeOf = id => id === me.id ? S.life : oppLifeOf(id); const mx = Math.max(S.life, ...liveOpps().map(o => oppLifeOf(o.id))); if(lifeOf(pid) >= mx) ctr(c, "Dethrone"); });
+  attackers.filter(c => kwInst(c, "training") && attackers.some(x => x !== c && power(x) > power(c))).forEach(c => ctr(c, "Training")); // Nacht 05.12.2026
   attackers.filter(c => kwInst(c, "battle cry")).forEach(c => attackers.filter(x => x !== c).forEach(x => { if(mine){ x.pump = {p:((x.pump && x.pump.p) || 0) + 1, t:(x.pump && x.pump.t) || 0}; } else { x.pump = {p:((x.pump && x.pump.p) || 0) + 1, t:(x.pump && x.pump.t) || 0}; BOT.eot = [...(BOT.eot || []), {u:x.u, p:1, t:0, kw:[]}]; } }));
   { const an = attackers.reduce((a, c) => { const m = !c.noAb && noReminder(c.o || "").match(/^Annihilator (\d+)/m); return a + (m ? +m[1] : 0); }, 0); // Annihilator (Nacht 05.12.2026)
     if(an && mine && defPid && defPid !== me.id){ requestOpp(defPid, {kind:"sacrifice", n:an, desc:"permanent", src:"Annihilator"}); act(`Annihilator: ${oppByPid(defPid)} opfert ${an} bleibende Karte(n)`); }
@@ -3236,6 +3238,17 @@ async function extortOnCast(spell){
 /* Nacht 05.12.2026: Vanishing (Zeitmarke entfernen, bei der letzten opfern), Cumulative upkeep (Altersmarke, zahlen oder opfern), Rebound (aus dem Exil gratis wirken) */
 async function upkeepKeywords(){
   await suspendUpkeep(); // Nacht 05.12.2026
+  for(const c of S.bf.filter(x => !x.fd && !x.noAb && x.echoKey != null && x.echoKey !== turnKey())){
+    if(!S.bf.includes(c)) continue; const em = noReminder(c.o || "").match(/^Echo\s*((?:\{[^}]+\})+)/m); delete c.echoKey; if(!em){ act(`${c.n}: Echo-Kosten bitte selbst bezahlen oder opfern`); continue; }
+    if(await confirmMay(c, `Echo ${em[1]} bezahlen, sonst wird ${c.n} geopfert`) && (await payFor({n:`Echo ${c.n}`, mc:em[1], cmc:0, type:"Ability", o:""}))){ act(`${c.n}: Echo bezahlt`); commit(); continue; }
+    noteSac(c); moveCard(c.u, "gy"); act(`${c.n}: Echo nicht bezahlt – geopfert`); abilEvent({kind:"youSac", c}); commit();
+  }
+  for(const c of S.bf.filter(x => !x.fd && !x.noAb && x.fade != null)){
+    if(!S.bf.includes(c)) continue;
+    if(c.fade > 0){ c.fade--; act(`${c.n}: Schwundmarke entfernt (noch ${c.fade})`); }
+    else { noteSac(c); moveCard(c.u, "gy"); act(`${c.n}: keine Schwundmarke mehr – geopfert (Fading)`); abilEvent({kind:"youSac", c}); }
+    commit();
+  }
   for(const c of S.bf.filter(x => !x.fd && !x.noAb && /^Vanishing \d+/m.test(noReminder(x.o || "")))){
     if(!S.bf.includes(c)) continue; if(c.time == null) c.time = +noReminder(c.o).match(/^Vanishing (\d+)/m)[1];
     if(c.time > 0){ c.time--; act(`${c.n}: Zeitmarke entfernt (noch ${c.time})`); }
@@ -3273,6 +3286,14 @@ async function suspendUpkeep(){
     try{ if(isSpellCard(c)) await castSpell(c.u); else { await play(c.u); if(S.bf.includes(c) && isCreature(c)) c.tkw = [...(c.tkw || []), "Haste"]; } } finally { delete c.payMc; delete c._fromZone; }
     const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.ex.push(c); commit(); }
   }
+}
+/* Madness (Nacht 05.12.2026): abgeworfene Karte für die Madness-Kosten wirken, sonst bleibt sie im Friedhof */
+async function madnessCast(c){
+  const mm = noReminder(c.o || "").match(/^Madness\s*((?:\{[^}]+\})+)/m); const f = findCard(c.u); if(!mm || !f || f.z !== "gy") return;
+  if(!(await confirmMay(c, `${c.n} für die Madness-Kosten ${mm[1]} wirken`))) return;
+  S.gy.splice(f.i, 1); S.hand.push(c); c.payMc = mm[1]; c._fromZone = "ex"; commit();
+  try{ if(isSpellCard(c)) await castSpell(c.u); else await play(c.u); } finally { delete c.payMc; delete c._fromZone; }
+  const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.gy.push(c); commit(); }
 }
 /* Embalm und Eternalize: aus dem Friedhof verbannen, Token-Kopie (Embalm: weisser Zombie, Eternalize: schwarzer 4/4-Zombie, ohne Manakosten) */
 async function embalmCast(c, kind, cost){
@@ -5972,6 +5993,13 @@ function manaEnter(c){
   enterTapped(c, t);
   if(typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c)) speedStart(c); // Start your engines! (Nacht 05.12.2026)
   { const vm = noReminder(t).match(/^Vanishing (\d+)/m); if(vm && c.time == null) c.time = +vm[1]; } // Vanishing (Nacht 05.12.2026)
+  if(typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c) && !c.noAb){ // Echo, Fading, Riot, Prototype (Nacht 05.12.2026)
+    const nr = noReminder(t);
+    if(/^Echo\b/m.test(nr) && c.echoKey == null) c.echoKey = turnKey();
+    { const fm = nr.match(/^Fading (\d+)/m); if(fm && c.fade == null) c.fade = +fm[1]; }
+    if(/^Riot\b/m.test(nr) && !c._riot){ c._riot = true; queued(async () => { if(!S.bf.includes(c)) return; const ctr = await abilModal(`${c.n}: Riot`, (box, done) => { box.append(btn("+1/+1-Marke", () => done(true), "primary"), btn("Eile", () => done(false), "small")); }); if(ctr){ c.c = (c.c || 0) + plusCtrN(c, 1); act(`${c.n} (Riot): +1/+1-Marke`); } else { c.kwc = [...(c.kwc || []), "haste"]; act(`${c.n} (Riot): Eile`); } commit(); }); }
+    if(c.protoPT){ c._protoOrig = [c.pw, c.tg]; c.pw = c.protoPT[0]; c.tg = c.protoPT[1]; delete c.protoPT; }
+  }
   if(/^Living weapon\b/m.test(t) && typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c) && !c._germ){ c._germ = true; const g = newCard({n:"Phyrexian Germ", type:"Token Creature — Phyrexian Germ", o:"", mc:"{B}", cmc:0, pw:0, tg:0, tok:true}); S.bf.push(g); c.eq = g.u; act(`${c.n}: Living weapon – 0/0-Keim-Token, ausgerüstet`); } // Nacht 05.12.2026
   { const km = t.match(/enters with an? (\w+) counter on it for each time it was kicked/i); if(km){ c.c = c.kickN || 0; c.cn = km[1].toLowerCase(); } } // Multikicker (Nacht 05.12.2026)
   if(isLand(c) && typeof S !== "undefined" && S.bf.some(x => x !== c && !x.fd && /^Lands you control enter untapped/im.test(x.o || ""))) c.tap = false;
@@ -13424,6 +13452,16 @@ async function castCosts(c){
   { const am = (c.payMc == null || c.payMc === (c.mc || "")) && !c.overloaded && o.match(/^(Dash|Blitz)\s*((?:\{[^}]+\})+)/im);
     if(am){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Normal (${c.mc || "keine Kosten"})`, () => done(false), "primary"), btn(`Mit ${am[1]} (${am[2]})`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); });
       if(k === null) return false; if(k){ c.payMc = am[2]; if(/^Dash$/i.test(am[1])) c.dashed = true; else c.blitzed = true; act(`${c.n}: mit ${am[1]}`); } } }
+  { const sp = (c.payMc == null || c.payMc === (c.mc || "")) && o.match(/^Spectacle\s*((?:\{[^}]+\})+)/im); // Spectacle (Nacht 05.12.2026)
+    if(sp && liveOpps().some(x => lifeLostThisTurn(x.id) > 0)){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Normal (${c.mc || "keine Kosten"})`, () => done(false), "primary"), btn(`Mit Spectacle (${sp[1]})`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); }); if(k === null) return false; if(k){ c.payMc = sp[1]; act(`${c.n}: mit Spectacle`); } } }
+  { const pm = (c.payMc == null || c.payMc === (c.mc || "")) && o.match(/^Prototype\s*((?:\{[^}]+\})+)\s*[—-]\s*(\d+)\/(\d+)/im); delete c.protoPT; // Prototype (Nacht 05.12.2026)
+    if(pm){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Normal (${c.mc || "keine Kosten"})`, () => done(false), "primary"), btn(`Prototyp ${pm[1]} (${pm[2]}/${pm[3]})`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); }); if(k === null) return false; if(k){ c.payMc = pm[1]; c.protoPT = [+pm[2], +pm[3]]; act(`${c.n}: als Prototyp ${pm[2]}/${pm[3]}`); } } }
+  { const emg = (c.payMc == null || c.payMc === (c.mc || "")) && o.match(/^Emerge\s*((?:\{[^}]+\})+)/im); // Emerge (Nacht 05.12.2026)
+    const cr = S.bf.filter(x => !x.fd && isCreature(x));
+    if(emg && cr.length){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Normal (${c.mc || "keine Kosten"})`, () => done(false), "primary"), btn(`Mit Emerge (${emg[1]}, Kreatur opfern)`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); }); if(k === null) return false;
+      if(k){ const p = await pickCards(`${c.n} – Emerge: welche Kreatur opfern? (Kosten sinken um ihren Manawert)`, cr, 1, {none:"Abbrechen"}); const v = p && p[0]; if(!v) return false;
+        const syms = emg[1].match(/\{[^}]+\}/g) || []; let gen = syms.filter(x => /^\{\d+\}$/.test(x)).reduce((a, x) => a + +x.slice(1, -1), 0); const col = syms.filter(x => !/^\{\d+\}$/.test(x)); gen = Math.max(0, gen - (v.cmc || 0));
+        noteSac(v); moveCard(v.u, "gy"); abilEvent({kind:"youSac", c:v}); c.payMc = (gen ? `{${gen}}` : "") + col.join(""); act(`${c.n}: Emerge – opfert ${v.n} (−${v.cmc || 0})`); } } }
   { const om = o.match(/^(Buyback|Offspring)\s*((?:\{[^}]+\})+)/im);
     if(om){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Ohne ${om[1]}`, () => done(false), "primary"), btn(`Mit ${om[1]} (zusätzlich ${om[2]})`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); });
       if(k === null) return false; if(k){ c.payMc = (c.payMc != null ? c.payMc : (c.mc || "")) + om[2]; if(/^Buyback$/i.test(om[1])) c.buyback = true; else c.offspring = true; act(`${c.n}: mit ${om[1]}`); } } }
@@ -13556,6 +13594,7 @@ function abilEvent(ev, extraSrc){
   if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c) && ev.c.fireb && ev.c.fireb.key === turnKey()){ S.pool.R = (S.pool.R || 0) + ev.c.fireb.n; act(`${ev.c.n}: Firebending ${ev.c.fireb.n} – +${"{R}".repeat(ev.c.fireb.n)} bis Ende des Kampfes`); } // Fire Nation Palace
   if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c) && !ev.c.noAb){ const fb = String(ev.c.o || "").match(FIREBEND_RE); if(fb){ S.pool.R = (S.pool.R || 0) + +fb[1]; act(`${ev.c.n}: Firebending ${fb[1]} – +${"{R}".repeat(+fb[1])} bis Ende des Kampfes`); } } // Nacht 23.11.2026
   if(ev && ev.kind === "cast" && ev.c) LAST_CAST = ev.c;
+  if(ev && ev.kind === "youDiscard" && ev.c && !ev.c.noAb && /^Madness\s*(?:\{[^}]+\})+/m.test(noReminder(ev.c.o || ""))){ const mc0 = ev.c; queued(() => madnessCast(mc0)); } // Madness (Nacht 05.12.2026)
   if(ev && ev.kind === "cast" && ev.c && typeof S !== "undefined" && S.bf && S.bf.some(y => kwInst(y, "extort"))){ const sp = ev.c; queued(() => extortOnCast(sp)); } // Extort (Nacht 05.12.2026)
   if(ev && ev.kind === "oppCast" && ev.c && /\{[^}]*U[^}]*\}/.test(ev.c.mc || "")) S.oppBlueKey = turnKey();
   if(ev && ev.kind === "oppCast" && S) S.oppCastSince = true; // «no opponent cast a spell since your last turn ended»
@@ -15261,7 +15300,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-16";
+const APP_VERSION = "2026.12.05-17";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
