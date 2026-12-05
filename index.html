@@ -702,7 +702,7 @@ function startGame(){
   const comps = companionCandidates();
   S.deck.forEach(t => { if(t.sb || comps.includes(t)) return; if(t.attr || /\bAttraction\b/.test(t.type || "")){ const a = newCard(t); a.lights = t.lights; attr.push(a); return; } (t.cmdr ? cz : lib).push(newCard(t)); });
   S.wished = []; S.gameSpells = 0; S.blessing = false; S.lostAnnounced = false;
-  Object.assign(S, {library:shuffle(lib), hand:[], bf:[], gy:[], ex:[], cz, st:[], poison:0, cmd:{}, turn:0, life: cz.length ? 40 : 20, startLife: cz.length ? 40 : 20, pool:emptyPoolObj(), marks:{E:0, XP:0, RAD:0}, pregameDone:false, pregameRev:[], emblems:[], attrDeck:shuffle(attr), compUsed:false, lifeLock:null, protect:null, delayed:[], locks:[]});
+  Object.assign(S, {library:shuffle(lib), hand:[], bf:[], gy:[], ex:[], cz, st:[], poison:0, cmd:{}, turn:0, speed:0, speedKey:null, rebound:[], fogs:[], tamiyoU:null, life: cz.length ? 40 : 20, startLife: cz.length ? 40 : 20, pool:emptyPoolObj(), marks:{E:0, XP:0, RAD:0}, pregameDone:false, pregameRev:[], emblems:[], attrDeck:shuffle(attr), compUsed:false, lifeLock:null, protect:null, delayed:[], locks:[]});
   lifeLogReset();
   pickCompanion(comps[0] || null, false);
   const sbN = S.deck.filter(t => t.sb).length;
@@ -2123,7 +2123,7 @@ const isPermanentType = c => /\b(Creature|Artifact|Enchantment|Planeswalker|Batt
 const isInstant = c => /\bInstant\b/.test(c.type || "") || /\bFlash\b/i.test((c.o || "").split("\n")[0]);
 const kwHas = (c, k) => !(c.tkwOff && c.tkwOff.includes(k)) && !(k === "flying" && typeof hammerLoses === "function" && hammerLoses(c)) && kwHas0(c, k);
 const attachKw = (c, k) => typeof S !== "undefined" && S && Array.isArray(S.bf) && !!c && !!c.u && attachPool().some(x => x.eq === c.u && x !== c && (() => { const m = String(x.o || "").match(/(?:Enchanted|Equipped) creature (?:gets [+-]\d+\/[+-]\d+(?: for each \+1\/\+1 counter on this Aura)? and )?has ([a-z ,]+?)(?: and ward \{\d+\})?(?:\.|$)/im); return !!m && m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map(s => s.trim().toLowerCase()).includes(k); })());
-const kwHas0 = (c, k) => (c.kwc || []).includes(k) || (c.ntkw || []).includes(k) || tribalKw(c, k) || (typeof nightKw === "function" && nightKw(c, k)) || (typeof night21Kw === "function" && night21Kw(c, k)) || (typeof night22Kw === "function" && night22Kw(c, k)) || (typeof night23Kw === "function" && night23Kw(c, k)) || (typeof night24Kw === "function" && night24Kw(c, k)) || (typeof night26Kw === "function" && night26Kw(c, k)) || (typeof night27Kw === "function" && night27Kw(c, k)) || (typeof night28Kw === "function" && night28Kw(c, k)) || (typeof night30Kw === "function" && night30Kw(c, k)) || (typeof night01Kw === "function" && night01Kw(c, k)) || (typeof night02Kw === "function" && night02Kw(c, k)) || (typeof night03Kw === "function" && night03Kw(c, k)) || (typeof night04Kw === "function" && night04Kw(c, k)) || (typeof botLordKw === "function" && botLordKw(c, k)) ||
+const kwHas0 = (c, k) => (c.kwc || []).includes(k) || (c.ntkw || []).includes(k) || tribalKw(c, k) || (typeof nightKw === "function" && nightKw(c, k)) || (typeof night21Kw === "function" && night21Kw(c, k)) || (typeof night22Kw === "function" && night22Kw(c, k)) || (typeof night23Kw === "function" && night23Kw(c, k)) || (typeof night24Kw === "function" && night24Kw(c, k)) || (typeof night26Kw === "function" && night26Kw(c, k)) || (typeof night27Kw === "function" && night27Kw(c, k)) || (typeof night28Kw === "function" && night28Kw(c, k)) || (typeof night30Kw === "function" && night30Kw(c, k)) || (typeof night01Kw === "function" && night01Kw(c, k)) || (typeof night02Kw === "function" && night02Kw(c, k)) || (typeof night03Kw === "function" && night03Kw(c, k)) || (typeof night04Kw === "function" && night04Kw(c, k)) || (typeof botLordKw === "function" && botLordKw(c, k)) || (typeof speedKw === "function" && speedKw(c, k)) ||
   (k === "first strike" && (/^During your turn, (?:this creature|[^,]+?) has first strike/im.test(c.o || "") || /^(?:This creature|[^.\n]+?) has first strike during your turn/im.test(c.o || "")) && typeof TURN !== "undefined" && TURN.active === me.id) ||
   chosenKwFor(c, k) ||
   (/As long as a creature card with flying is in a graveyard, (?:this creature|[^,]+?) has flying\. The same is true for/i.test(c.o || "") && new RegExp(`\\b${k}\\b`, "i").test(c.o.split("The same is true for")[1] || "") && gyKw(k)) ||
@@ -4947,6 +4947,14 @@ function wasteNot(kinds){ // kinds: ["creature"|"land"|"other", …] der abgewor
       queued(async () => { if(!S.bf.includes(w)) return; if(/^add/i.test(l[2])){ poolAdd(["B", "B"]); act(`${w.n}: +{B}{B} (Land abgeworfen)`); commit(); } else await runSteps(parseSteps(l[2] + ".", w), w, {}); }); });
   });
 }
+/* Nacht 05.12.2026: Start your engines! / Max speed – Geschwindigkeit S.speed (1–4): beginnt mit 1, steigt einmal pro eigenem Zug, wenn ein Gegner Leben verliert.
+   «Max speed — …» gilt erst bei Geschwindigkeit 4 (Schlüsselwörter über speedKw, aktivierte und Mana-Fähigkeiten gesperrt bis dahin). Die KI hat noch keine Geschwindigkeit. */
+const MAXSPEED_KW_RE = /^Max speed — (?:This creature|[A-Z][^.\n]*?) has ([a-z ,]+?)\.?$/m;
+function maxSpeed(){ return typeof S !== "undefined" && !!S && (S.speed || 0) >= 4; }
+function speedKw(c, k){ if(!c || typeof S === "undefined" || !S || !Array.isArray(S.bf) || !S.bf.includes(c) || !maxSpeed()) return false; const m = noReminder(c.o || "").match(MAXSPEED_KW_RE); return !!m && kwListHas(m[1], k); }
+function speedStart(c){ if(c && /^Start your engines!/m.test(c.o || "") && !((S.speed || 0) >= 1)){ S.speed = 1; act(`${c.n}: Start your engines! – Geschwindigkeit 1`); } }
+function speedUp(){ if(!S || !((S.speed || 0) >= 1) || S.speed >= 4 || TURN.active !== me.id || S.speedKey === turnKey()) return; S.speedKey = turnKey(); S.speed++; act(`Geschwindigkeit ${S.speed}${S.speed >= 4 ? " (Max speed)" : ""}`); }
+function maxSpeedLine(c, text){ if(!c || !text) return false; const t = String(text).trim().slice(0, 40); return String(c.o || "").split("\n").some(l => /^Max speed — /.test(l) && l.replace(/^Max speed — /, "").startsWith(t)); }
 function night04Kw(c, k){
   if(!c || !c.pair || typeof S === "undefined" || !S || !Array.isArray(S.bf) || !S.bf.includes(c)) return false;
   const pt = S.bf.find(x => x.u === c.pair); if(!pt) return false;
@@ -5504,7 +5512,7 @@ function lifeEvent(kind, amount, card, opp){
 }
 /* Aus lifeFloats: Lebensänderung bei mir oder einem Gegner */
 function lifeChanged(id, delta){
-  if(id !== me.id && delta < 0){ S.oppLost = S.oppLost || {}; S.oppLost[id] = turnKey(); }
+  if(id !== me.id && delta < 0){ S.oppLost = S.oppLost || {}; S.oppLost[id] = turnKey(); speedUp(); } // speedUp: Start your engines! (Nacht 05.12.2026)
   if(delta < 0) noteLifeLoss(id, -delta); // Nacht 26.11.2026
   if(!delta) return;
   if(id === me.id && delta > 0){ noteLifeGain(delta); abilEvent({kind:"youGain", much:delta}); }
@@ -5671,6 +5679,7 @@ function manaChoices0(c){
   const txt = String(c.o || "") + (typeMatch(c, "Food") && typeof S !== "undefined" && S.bf.includes(c) && S.bf.some(x => !x.fd && PIZZA_RE.test(x.o || "")) ? '\n{T}, Sacrifice this artifact: Add one mana of any color.' : ""); // Ninja Pizza (Nacht 27.11.2026)
   const tapPain = txt.match(new RegExp(`Whenever ${SELF} becomes tapped, it deals (\\d+) damage to you`, "i"));
   txt.split("\n").forEach(raw => {
+    if(/^Max speed — /.test(raw) && !maxSpeed()) return; // Nacht 05.12.2026
     let line = raw.replace(/^\(|\)$/g, "").trim();
     line = line.replace(/^[A-Z][\w' ]+ — (?=[^"]*:)/, ""); // «Metalcraft — {T}: …», «Imprint — …»
     const fe = line.match(/^(\{T\}):\s*For each colou?r among permanents you control, add one mana of that colou?r/i);
@@ -5905,6 +5914,7 @@ function manaEnter(c){
   if(!c || c.fd) return;
   const t = String(c.o || "");
   enterTapped(c, t);
+  if(typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c)) speedStart(c); // Start your engines! (Nacht 05.12.2026)
   { const vm = noReminder(t).match(/^Vanishing (\d+)/m); if(vm && c.time == null) c.time = +vm[1]; } // Vanishing (Nacht 05.12.2026)
   if(isLand(c) && typeof S !== "undefined" && S.bf.some(x => x !== c && !x.fd && /^Lands you control enter untapped/im.test(x.o || ""))) c.tap = false;
   let ctr = t.match(/enters(?: the battlefield)?(?: tapped)? with (twice X|an?|one|two|three|four|five|six|seven|eight|nine|ten|\d+|X) ([^ ]+) counters? on it/i);
@@ -13731,6 +13741,7 @@ async function payAbilityCost(c, cost0, opts = {}){
   return {victims};
 }
 async function activateAbility(c, ab){
+  if(maxSpeedLine(c, ab.line || ab.text) && !maxSpeed()){ toast(`<b>${esc(c.n)}:</b> diese Fähigkeit gilt erst bei Max speed (Geschwindigkeit ${S.speed || 0} von 4).`); return; } // Nacht 05.12.2026
   const red = String(ab.text || "").match(/This ability costs \{(\d+)\} less to activate for each ([^.]+)/i);
   { const fl = [S, ...Object.values(others)].flatMap(o => Array.isArray(o && o.bf) ? o.bf : []).find(x => x && !x.fd && x.chosen && (x.n === "Disruptor Flute" || /Activated abilities of sources with the chosen name can't be activated/i.test(x.o || "")) && x.chosen.toLowerCase() === String(c.n).toLowerCase());
     if(fl){ toast(`<b>${esc(fl.n)}:</b> Fähigkeiten von ${esc(c.n)} können nicht aktiviert werden (ausser Mana-Fähigkeiten).`); return; } }
@@ -14144,6 +14155,7 @@ function cardCheck(t){
     line = line.replace(/^(Revolt|Converge|Threshold|Metalcraft|Delirium|Ferocious|Morbid|Raid|Spell mastery|Formidable|Coven|Hellbent|Domain|Landfall|Magecraft|Constellation|Heroic|Alliance|Celebration|Descend \d+|Fateful hour|Corrupted|Addendum|Adamant|Battalion|Lieutenant|Parley|Radiance|Rally|Strive|Undergrowth|Valiant|Void|Eerie|Survival|Max speed) — /i, "");
     line = line.replace(/^∞\s*[—-]\s*/, "");   // Infinity Stones: gilt erst, wenn «harnessed» (siehe trigMatches)
     line = line.replace(/^(?!Imprint\b|Companion\b)[A-Z][A-Za-z'’ ,!?-]{2,40} — (?=(?:When|Whenever|At) )/, "");
+    if(/^Start your engines!$/.test(line) || MAXSPEED_KW_RE.test(cleanLine(raw))){ out.auto.push("Geschwindigkeit: " + line); return; } // Nacht 05.12.2026
     if(keywordOnly(line)){ out.auto.push("Schlüsselwort: " + line); return; }
     if(/^[^:"]*:\s*Add\b/i.test(line) || /^[^:"]*\{T\}[^:"]*:\s*For each colou?r/i.test(line)){ out.auto.push("Mana: " + line); return; }
     if(ltTexts.some(x => line.slice(0, 50) === x)){ out.auto.push("Lebens-Auslöser: " + line); return; }
@@ -15176,7 +15188,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-12";
+const APP_VERSION = "2026.12.05-13";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

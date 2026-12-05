@@ -28,7 +28,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const kw = (c, k) => ev('kwHas')(c, k);
   const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
 
-  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast", "Mystic Remora", "Deep Forest Hermit", "Timeless Witness", "Sacred Cat", "Ephemerate", "Metallic Rebuke"];
+  const AUTO = ["Moment's Peace", "Spore Frog", "Galadhrim Ambush", "Prismatic Strands", "Sunspine Lynx", "Archfiend of Despair", "Spirit Link", "Armadillo Cloak", "Riot Control", "Infesting Radroach", "Angel of Destiny", "Tamiyo, Field Researcher", "Deepglow Skate", "Angel of Jubilation", "Apex Altisaur", "Body of Knowledge", "Wrathful Raptors", "Archfiend of Depravity", "Master of Cruelties", "Baloth Prime", "Norn's Decree", "Temple Altisaur", "Metropolis Reformer", "Goldspan Dragon", "Archangel of Tithes", "Smuggler's Copter", "Snake Umbra", "Gollum, Obsessed Stalker", "Noble Hierarch", "Treasonous Ogre", "Legion Warboss", "Crypt Ghast", "Mystic Remora", "Deep Forest Hermit", "Timeless Witness", "Sacred Cat", "Ephemerate", "Metallic Rebuke", "Burnout Bashtronaut", "Howlsquad Heavy", "Perilous Snare"];
   for(const n of AUTO){ w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); }
   const BID = ev('BOT_ID');
   const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
@@ -235,6 +235,17 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   await reset(); { const a1 = N('Stein 1', 'Artifact', ''), a2 = N('Stein 2', 'Artifact', ''); put(a1, a2); const mr = C('Metallic Rebuke'); w.__mr = mr; const pr = ev('convokeDelve(window.__mr)'); await wait(150); await click('Improvise'); await wait(150);
     await clickCard('Stein 1'); await clickCard('Stein 2'); await wait(50); await click('Fertig') || await click('OK') || await click('Übernehmen'); await wait(150); const ok = await pr;
     check(ok && mr.payMc === '{U}' && a1.tap && a2.tap, `Improvise: zwei Artefakte getappt, Rest {U} (${mr.payMc})`); }
+
+  // Start your engines!: Geschwindigkeit 1, steigt einmal pro eigenem Zug bei Lebensverlust eines Gegners; Max speed erst bei 4
+  await reset(); { ev('S.speed = 0; S.speedKey = null'); const bb = C('Burnout Bashtronaut', {pw:2, tg:1}); const hh = C('Howlsquad Heavy', {pw:3, tg:3}); const ps = C('Perilous Snare'); put(bb, hh, ps); ev('manaEnter')(bb);
+    check(ev('S.speed') === 1 && !ev('kwHas')(bb, 'double strike'), `Speed 1, keine Doppelschlag (${ev('S.speed')})`);
+    w.__h = hh; check(!ev('(manaChoices(window.__h) || []).length'), 'Howlsquad Heavy: Mana-Fähigkeit vor Max speed gesperrt');
+    const pab = abil(ps, /Put a \+1\/\+1 counter on target creature or Vehicle/); w.__ps = ps; w.__pab = pab; check(!!pab && ev('maxSpeedLine(window.__ps, window.__pab.line || window.__pab.text)'), 'Perilous Snare: Fähigkeit als Max speed erkannt');
+    ev('lifeChanged(BOT_ID, -2)'); ev('lifeChanged(BOT_ID, -1)'); check(ev('S.speed') === 2, `einmal pro Zug: Speed 2 (${ev('S.speed')})`);
+    ev('TURN.n = 22'); ev('lifeChanged(BOT_ID, -1)'); ev('TURN.n = 24'); ev('lifeChanged(BOT_ID, -1)'); ev('TURN.n = 26'); ev('lifeChanged(BOT_ID, -1)');
+    check(ev('S.speed') === 4 && ev('kwHas')(bb, 'double strike'), `Max speed: 4, Bashtronaut mit Doppelschlag (${ev('S.speed')})`);
+    check(ev('(manaChoices(window.__h) || []).length') > 0, 'Howlsquad Heavy: Mana-Fähigkeit bei Max speed frei');
+    ev('TURN.active = BOT_ID; S.speed = 2; S.speedKey = null'); ev('lifeChanged(BOT_ID, -1)'); check(ev('S.speed') === 2, 'im Zug der KI steigt die Geschwindigkeit nicht'); ev('TURN.active = me.id'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
