@@ -2945,6 +2945,31 @@ function botScavenge(reserve = 0){
   payPlan(x.plan); BOT.gy.splice(BOT.gy.indexOf(x.c), 1); BOT.ex.push(x.c); const n = oppCtrHalf(x.c.pw || 0, tgt); tgt.c = (tgt.c || 0) + n;
   botLog(`verbannt ${x.c.n} (Scavenge ${x.cost}): ${n} +1/+1-Marke(n) auf ${tgt.n}`); botChanged(); return true;
 }
+/* KI verbessern (06.12.2026): Flashback – Spontanzauber/Hexereien aus dem eigenen Friedhof (nur reine Manakosten) mit Restmana,
+   wenn die KI den Effekt versteht (Ziehen, Removal, Brand ins Gesicht, Abwerfen); danach ins Exil. Embalm/Eternalize: Token-Kopie (Zombie) */
+const FLASHBACK_MANA_RE = /^Flashback ((?:\{[^}]+\})+)\s*$/m, EMBALM_RE = /^(Embalm|Eternalize) ((?:\{[^}]+\})+)\s*$/m;
+function botFlashback(reserve = 0){
+  if(TURN.active !== BOT_ID) return false; let done = false;
+  for(let guard = 0; guard < 4; guard++){
+    const opts = BOT.gy.filter(c => !isPermanentType(c) && FLASHBACK_MANA_RE.test(noReminder(c.o || "")) && (drawCount(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0)))
+      .map(c => { const cost = noReminder(c.o).match(FLASHBACK_MANA_RE)[1]; return {c, cost, plan:planPayment(cost, 0)}; }).filter(x => x.plan && manaUnits().length - costUnits(x.cost) >= reserve);
+    if(!opts.length) break;
+    opts.sort((a, b) => (removalOf(b.c) ? 1 : 0) - (removalOf(a.c) ? 1 : 0) || costUnits(b.cost) - costUnits(a.cost)); const x = opts[0];
+    BOT.gy.splice(BOT.gy.indexOf(x.c), 1); BOT.hand.push(x.c); x.c.payMc = x.cost;
+    const ok = botCastHeur(x.c, `mit Flashback (${x.cost})`); delete x.c.payMc;
+    if(!ok){ const i = BOT.hand.indexOf(x.c); if(i >= 0){ BOT.hand.splice(i, 1); BOT.gy.push(x.c); } break; }
+    const g = BOT.gy.indexOf(x.c); if(g >= 0){ BOT.gy.splice(g, 1); BOT.ex.push(x.c); } done = true;
+  }
+  if(done) botChanged(); return done;
+}
+function botEmbalm(reserve = 0){
+  if(TURN.active !== BOT_ID) return false;
+  const opts = BOT.gy.filter(c => /\bCreature\b/.test(c.type || "") && EMBALM_RE.test(noReminder(c.o || ""))).map(c => { const m = noReminder(c.o).match(EMBALM_RE); return {c, kind:m[1], cost:m[2], plan:planPayment(m[2], 0)}; }).filter(x => x.plan && manaUnits().length - costUnits(x.cost) >= reserve);
+  if(!opts.length) return false; const val = x => x.kind === "Eternalize" ? 4 : (x.c.pw || 0); opts.sort((a, b) => val(b) - val(a)); const x = opts[0];
+  payPlan(x.plan); BOT.gy.splice(BOT.gy.indexOf(x.c), 1); BOT.ex.push(x.c);
+  const t = newCard({n:x.c.n, img:x.c.img, type:String(x.c.type || "Creature").replace(/\s*—\s*/, " — Zombie ").replace(/^(?!Token)/, "Token "), o:x.c.o, mc:"", cmc:x.c.cmc, pw:x.kind === "Eternalize" ? 4 : x.c.pw, tg:x.kind === "Eternalize" ? 4 : x.c.tg, kw:x.c.kw}); t.tok = true; t.sick = true; t.tap = false;
+  BOT.bf.push(t); botEnterState(t); botLog(`${x.kind}: ${x.c.n} als Zombie-Token (${x.cost})`); botChanged(); return true;
+}
 function botDashEnd(){
   (BOT.dashBack || []).forEach(e => { const c = BOT.bf.find(y => y.u === e.u); if(!c) return;
     if(e.kind === "Unearth"){ BOT.bf.splice(BOT.bf.indexOf(c), 1); delete c.dieEx; c.tkw = (c.tkw || []).filter(k => k !== "Haste"); BOT.ex.push(c); botLog(`${c.n} wird verbannt (Unearth)`); return; }
@@ -3150,6 +3175,8 @@ function heurMain2(){
   botActivate(reserve);
   botCycle(reserve); // KI verbessern (01.12.2026)
   botScavenge(reserve); // KI verbessern (06.12.2026)
+  botFlashback(reserve); // KI verbessern (06.12.2026)
+  botEmbalm(reserve); // KI verbessern (06.12.2026)
 }
 function delneyFor(c){
   if(S.bf.includes(c)) return S.bf.some(x => !x.fd && /Creatures you control with power 2 or less can't be blocked by creatures with power 3 or greater/i.test(x.o || ""));
@@ -15698,7 +15725,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.06-6";
+const APP_VERSION = "2026.12.06-8";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
