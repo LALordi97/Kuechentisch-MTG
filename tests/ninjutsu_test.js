@@ -77,5 +77,11 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(tg.length === 2 && tks.length === 2 && tks.every(t => t.tap && w.__ch.get(t.u) === other), `Myriad: 2 Token greifen die andere KI an (${tg.join(',')}; ${tks.length})`);
     check(ev('S.delayed').filter(x => x.action === 'exile' && /Myriad/.test(x.src)).length === 2, 'Myriad: Token werden am Zugende verbannt'); }
 
+  // Fern-Kampf: combatInfo schickt wirksame Stärke (Pump, Aura) und verliehene Schlüsselwörter
+  await reset(); { const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); be.c = 1; be.pump = {p:2, t:0}; const au = N('Flügel', 'Enchantment — Aura', 'Enchant creature\nEnchanted creature gets +1/+1 and has flying.'); au.eq = be.u; put(be, au);
+    w.__be = be; const ci = ev('combatInfo(window.__be)'); w.__ci = ev('cleanInfo')({...ci, u:'fremd1'});
+    check(ci.pw === 5 && ci.tg === 3 && ci.c === 1 && ci.kw.includes('Flying'), `combatInfo: 5/3 ohne Marken + 1 Marke, Fliegen (${ci.pw}/${ci.tg}, c ${ci.c}, ${ci.kw.join(',')})`);
+    check(ev('power(window.__ci)') === 6 && ev('tough(window.__ci)') === 4, `Empfänger rechnet 6/4 wie beim Besitzer (${ev('power(window.__ci)')}/${ev('tough(window.__ci)')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

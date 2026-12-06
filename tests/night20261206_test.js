@@ -225,5 +225,13 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     ev('moveCard(window.__ad.u, "gy"); commit()'); await wait(300); await drain();
     check(!S().bf.some(x => x.n === 'Grosser Drache'), 'Animate Dead weg: Drache geopfert'); }
 
+  // Innkeeper's Talent: Level 2 Ward {1} für Karten mit Marken (KI zahlt), Level 3 doppelte Marken
+  isAuto("Innkeeper's Talent");
+  await reset(); { const it = C("Innkeeper's Talent"); put(it); w.__it = it; ev('window.__it.level = 1; classApply(window.__it)'); const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); be.c = 1; put(be); w.__be = be;
+    check(ev('myWard(window.__be)') === 0 && ev('plusCtrN(window.__be, 1)') === 1, 'Innkeeper Level 1: kein Ward, keine Verdopplung');
+    ev('window.__it.level = 3; classApply(window.__it); commit()');
+    check(ev('myWard(window.__be)') === 1 && ev('plusCtrN(window.__be, 1)') === 2, `Innkeeper Level 3: Ward 1 und doppelte Marken (${ev('myWard(window.__be)')}, ${ev('plusCtrN(window.__be, 1)')})`);
+    be.c = 0; check(ev('myWard(window.__be)') === 0, 'Innkeeper: ohne Marken kein Ward'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
