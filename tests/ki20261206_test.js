@@ -48,5 +48,20 @@ const T5 = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     w.__s = ev('newCard')({n:'Krushok', type:'Creature — Beast', o:'Scavenge {5}{G}{G}', pw:4, tg:4, mc:'{3}{G}', cmc:4, img:null}); ev('BOT.gy.push(window.__s); botChanged()');
     ev('withBot("bot", () => botScavenge(0))'); check(w.__f2.c === 4 && ev('BOT.ex').includes(w.__s), `Scavenge: 4 Marken auf den Flieger (${w.__f2.c}, ${w.__b2.c || 0})`); }
 
+  // 7: Flashback – Ziehzauber aus dem Friedhof mit Restmana, danach im Exil
+  reset(); { for(let i = 0; i < 4; i++){ w.__l = ev('newCard')({n:'Island', type:'Basic Land — Island', o:'', img:null}); ev('BOT.bf.push(window.__l)'); }
+    ev('BOT.library = Array(10).fill(0).map(() => newCard({n:"Island", type:"Basic Land — Island", o:""}))');
+    w.__fb = ev('newCard')({n:'Tiefe Analyse', type:'Sorcery', o:'Target player draws two cards.\nFlashback—{1}{U}, Pay 3 life.', mc:'{3}{U}', cmc:4, img:null});
+    w.__fb2 = ev('newCard')({n:'Gedankenblitz', type:'Sorcery', o:'Draw two cards.\nFlashback {3}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)', mc:'{2}{U}', cmc:3, img:null});
+    ev('BOT.gy.push(window.__fb, window.__fb2); botChanged()'); const h0 = ev('BOT.hand.length');
+    ev('withBot("bot", () => botFlashback(0))');
+    check(ev('BOT.ex').includes(w.__fb2) && ev('BOT.hand.length') === h0 + 2, `Flashback: Gedankenblitz aus dem Friedhof, 2 Karten, danach im Exil (${ev('BOT.hand.length') - h0})`);
+    check(ev('BOT.gy').includes(w.__fb), 'Flashback mit Zusatzkosten (Leben): nicht automatisch'); }
+  // 8: Eternalize – 4/4-Zombie-Token
+  reset(); { for(let i = 0; i < 6; i++){ w.__l = ev('newCard')({n:'Swamp', type:'Basic Land — Swamp', o:'', img:null}); ev('BOT.bf.push(window.__l)'); }
+    w.__et = ev('newCard')({n:'Ewiger', type:'Creature — Human Warrior', o:'Eternalize {4}{B}{B}', pw:2, tg:1, mc:'{1}{B}', cmc:2, img:null}); ev('BOT.gy.push(window.__et); botChanged()');
+    ev('withBot("bot", () => botEmbalm(0))'); const t = ev('BOT.bf').find(x => x.tok && x.n === 'Ewiger');
+    check(t && ev('power')(t) === 4 && /Zombie/.test(t.type) && ev('BOT.ex').includes(w.__et), `Eternalize: 4/4-Zombie-Token (${t && t.type})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
