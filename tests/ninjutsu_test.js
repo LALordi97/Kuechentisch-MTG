@@ -1,0 +1,64 @@
+// Nacht 05.12.2026: offene Karten aus früheren Prüfdateien – Text aus night20261206_cards.json (Scryfall)
+const {JSDOM} = require('jsdom'); const fs = require('fs');
+let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
+const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
+const w = dom.window, d = w.document, $ = s => d.querySelector(s), ev = c => w.eval(c);
+w.addEventListener('error', e => console.log('ERR', e.message));
+let fails = 0; const check = (ok, msg) => { console.log((ok ? 'OK     ' : 'FEHLER ') + msg); if(!ok) fails++; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const T = Object.fromEntries([...JSON.parse(fs.readFileSync(require('path').join(__dirname, 'night20261206_cards.json'), 'utf8')), ...JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).filter(c => /^(Ingenious Infiltrator|Fallen Shinobi)$/.test(c[0]))].map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+const C = (n, x = {}) => { if(!T[n]) throw new Error('Karte fehlt: ' + n); return ev('newCard')({...T[n], img:null, ...x}); };
+const N = (n, type, o = '', x = {}) => ev('newCard')({n, type, o, img:null, ...x});
+const open = () => !$('#modal').hidden;
+const click = async t => { const b = [...d.querySelectorAll('#modalBox button')].find(b => b.textContent.trim().startsWith(t)); if(b){ b.click(); await wait(40); } return !!b; };
+const clickCard = async t => { const el = [...d.querySelectorAll('#modalBox .card')].find(e => e.textContent.includes(t)); if(el){ el.click(); await wait(40); } return !!el; };
+const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.textContent);
+(async () => {
+  $('#lName').value = 'Lukas'; $('#lSolo').click(); await wait(30); ev('closeModal()'); ev('LOOK.autoPay = false');
+  ev('startBot("Test", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})))'); ev('injectBot(); commit()'); await wait(30);
+  const S = () => ev('S');
+  const drain = async () => { for(let i = 0; i < 8 && open(); i++){ if(!(await click('Abbrechen')) && !(await click('Kein')) && !(await click('Nein')) && !(await click('Erledigt'))) break; await wait(40); } };
+  const reset0 = () => ev('S.bf = []; S.hand = []; S.gy = []; S.ex = []; S.cz = []; S.delayed = []; S.library = Array(10).fill(0).map(() => newCard({n:"Swamp", type:"Basic Land — Swamp", o:""})); S.pool = emptyPoolObj(); S.attacking = []; S.life = 20; BOT.bf = []; BOT.gy = []; BOT.ex = []; BOT.life = 20; BOT.library = Array(20).fill(0).map(() => newCard({n:"Island", type:"Basic Land — Island", o:""})); botChanged(); TURN = {active:me.id, n:20, starter:me.id, phase:2}; commit()');
+  const reset = async () => { await wait(80); await drain(); reset0(); ev('S.fogs = []; S.fogMeKey = null'); await wait(20); };
+  const put = (...c) => { S().bf.push(...c); ev('commit()'); };
+  const opp = (n, x = {}) => { w.__o = N(n, 'Creature — Bear', '', {pw:2, tg:2, ...x}); ev('BOT.bf.push(window.__o); botChanged(); commit()'); return w.__o; };
+  const abil = (c, re) => ev('parseAbilities')(c).find(a => re.test((a.line || '') + ' ' + (a.text || '')));
+  const run = async (c, re, ctx = {}) => { const a = abil(c, re); if(!a) throw new Error('Fähigkeit fehlt: ' + c.n + ' ' + re); const pr = ev('runAbility')(c, a, ctx); await wait(150); return pr; };
+  const pt = c => `${ev('power')(c)}/${ev('tough')(c)}`;
+  const kw = (c, k) => ev('kwHas')(c, k);
+  const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
+
+  const BID = ev('BOT_ID');
+  const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
+  const botAtk = (blocks = {}) => { ev('OPP_ATK = {key:turnKey(), cards:BOT.bf.filter(c => isCreature(c))}'); ev('window.__bl = new Map()'); for(const [a, b] of Object.entries(blocks)){ w.__a = a; w.__b = b; ev('window.__bl.set(window.__a, window.__b)'); } return ev('resolveCombat(OPP_ATK.cards, window.__bl, true)'); };
+  const isAuto = n => { w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); };
+  ["Thousand-Faced Shadow", "Leonardo, Big Brother"].forEach(isAuto);
+  if(!T['Ingenious Infiltrator']) throw new Error('Ingenious Infiltrator fehlt in oracle_decks.json');
+  const win = (atk, bl = new Map()) => { w.__atk = atk; w.__bl = bl; return ev('ninjutsuWindow(window.__atk, window.__bl, BOT_ID)'); };
+
+  // Ninjutsu: ungeblockter Angreifer zurück auf die Hand, Ninja getappt und angreifend
+  await reset(); { const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); be.tap = true; put(be); ev('S.attacking = [' + JSON.stringify(be.u) + ']');
+    const nj = C('Ingenious Infiltrator', {pw:2, tg:3}); w.__nj = nj; ev('S.hand.push(window.__nj); S.pool = {...emptyPoolObj(), U:1, B:1, C:2}; commit()');
+    const atk = [be]; const pr = win(atk); await wait(250); await click('Ninjutsu'); await wait(250); await clickCard('Bär'); await wait(250); await click('Bezahlen'); await wait(400); await click('Weiter'); await wait(200); await pr; await drain();
+    check(S().hand.includes(be) && S().bf.includes(nj) && nj.tap && atk.includes(nj) && !atk.includes(be) && ev('S.attacking').includes(nj.u), `Ninjutsu: Bär auf der Hand, Ingenious Infiltrator greift an (${S().hand.includes(be)}, ${S().bf.includes(nj)}, ${atk.map(x => x.n)})`);
+    const l0 = ev('BOT.life'); w.__a = atk; ev('resolveCombat(window.__a.filter(a => S.bf.includes(a)), new Map(), false)'); await wait(300); await drain();
+    check(ev('BOT.life') === l0 - 2, `Ninjutsu: Ninja macht Kampfschaden (${ev('BOT.life') - l0})`); }
+  // Geblockte Angreifer zählen nicht, ohne Ninja kein Fenster
+  await reset(); { const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(be); const bl = opp('Wand', {pw:0, tg:4}); w.__be = be; w.__bl0 = bl;
+    const nj = C('Ingenious Infiltrator', {pw:2, tg:3}); w.__nj = nj; ev('S.hand.push(window.__nj); commit()');
+    check(ev('ninjaCands([window.__be], new Map([[window.__be.u, window.__bl0]]))') === false, 'Ninjutsu: nur ungeblockte Angreifer');
+    ev('S.hand = []; commit()'); check(ev('ninjaCands([window.__be], new Map())') === false, 'Ninjutsu: ohne Ninja auf der Hand kein Fenster'); }
+  // Thousand-Faced Shadow: Ninjutsu, Token-Kopie eines anderen Angreifers greift mit an
+  await reset(); { const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}), ri = N('Riese', 'Creature — Giant', '', {pw:5, tg:5}); be.tap = true; ri.tap = true; put(be, ri); ev('S.attacking = [' + JSON.stringify(be.u) + ',' + JSON.stringify(ri.u) + ']');
+    const sh = C('Thousand-Faced Shadow', {pw:1, tg:1}); w.__sh = sh; ev('S.hand.push(window.__sh); S.pool = {...emptyPoolObj(), U:2, C:2}; commit()');
+    const atk = [be, ri]; const pr = win(atk); await wait(250); await click('Ninjutsu'); await wait(250); await clickCard('Bär'); await wait(250); await click('Bezahlen'); await wait(500); await clickCard('Riese'); await wait(400); await click('Weiter'); await wait(200); await pr; await drain();
+    const tk = S().bf.filter(x => x.n === 'Riese' && x !== ri);
+    check(S().bf.includes(sh) && tk.length === 1 && tk[0].tap && atk.includes(tk[0]) && atk.length === 3, `Thousand-Faced Shadow: Token-Kopie vom Riesen greift mit an (${tk.length}, ${atk.map(x => x.n)})`); }
+  // Sneak (Leonardo): für {W} wirken, getappt und angreifend
+  await reset(); { const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); be.tap = true; put(be); ev('S.attacking = [' + JSON.stringify(be.u) + ']');
+    const le = C('Leonardo, Big Brother', {pw:2, tg:3}); w.__le = le; ev('S.hand.push(window.__le); S.pool = {...emptyPoolObj(), W:1}; commit()');
+    const atk = [be]; const pr = win(atk); await wait(250); await click('Sneak'); await wait(250); await clickCard('Bär'); await wait(400); await click('Bezahlen'); await wait(500); await drain(); await wait(200); await click('Weiter'); await wait(200); await pr; await drain();
+    check(S().bf.includes(le) && le.tap && atk.includes(le) && S().hand.includes(be), `Sneak: Leonardo greift an, Bär auf der Hand (${S().bf.includes(le)}, ${le.tap}, ${atk.map(x => x.n)})`); }
+
+  console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
+})();

@@ -3779,6 +3779,7 @@ function openAttackDialog(preTarget){
         await botRun(tid, async () => {
           const blocks = await botDefend(group, false);
           blocks.forEach((b, aU) => fxSend({kind:"arrow", style:"block", from:{u:b.u}, to:{u:aU}}));
+          await ninjutsuWindow(group, blocks, tid); // Ninjutsu/Sneak (Nacht 06.12.2026)
           resolveCombat(group.filter(a => S.bf.includes(a)), blocks, false);
         });
       } else {
@@ -3808,6 +3809,10 @@ function receiveBlocks(m){
   const attackers = P.attackers.map(u => S.bf.find(c => c.u === u)).filter(Boolean);
   const blocks = new Map();
   (Array.isArray(m.blocks) ? m.blocks : []).forEach(x => { const b = cleanInfo(x && x.b); if(b && attackers.some(a => a.u === x.a) && ![...blocks.values()].some(y => y.u === b.u)) blocks.set(x.a, b); });
+  if(ninjaCands(attackers, blocks)){ queued(async () => { await ninjutsuWindow(attackers, blocks, P.target); finishBlocks(m, P, attackers.filter(a => S.bf.includes(a)), blocks); }); return; } // Ninjutsu/Sneak (Nacht 06.12.2026)
+  finishBlocks(m, P, attackers, blocks);
+}
+function finishBlocks(m, P, attackers, blocks){
   const r = computeCombat(attackers, blocks); applyLinks(r);
   S.life += r.gain;
   if(r.to1.length){ const l = Number((others[P.target] || {}).life) || 0; if(l > 1) hitOpponent(P.target, {kind:"loss", amount:l - 1, src:r.to1[0].n}); else if(l < 1) hitOpponent(P.target, {kind:"heal", amount:1 - l, src:r.to1[0].n}); } // Master of Cruelties (Nacht 05.12.2026)
@@ -3817,6 +3822,43 @@ function receiveBlocks(m){
   act(`Kampf gegen ${who}: ${r.lines.join("; ") || "keine Angreifer mehr"}${r.gain ? `. Lebensverknüpfung +${r.gain}` : ""}`);
   sendTo(P.target, {t:"cres", cid:m.cid, dmg:r.dmg, cmdDmg:r.cmdDmg, hn:(r.hits || []).filter(h => h.amount > 0).length, dead:r.deadB.map(b => b.u)});
   commit();
+}
+/* Ninjutsu, Commander ninjutsu und Sneak (Nacht 06.12.2026): nach den Blocks einen ungeblockten Angreifer auf die Hand, die Karte getappt und angreifend ins Spiel */
+let NINJA_ATK = null;
+function ninjaCost(c, fromCz){ const o = noReminder(String(c.o || "")); const m = fromCz ? o.match(/^Commander ninjutsu ((?:\{[^}]+\})+)/m) : (o.match(/^Ninjutsu ((?:\{[^}]+\})+)/m) || o.match(/^Commander ninjutsu ((?:\{[^}]+\})+)/m)); if(m) return {kind:"Ninjutsu", cost:m[1]}; const sn = !fromCz && o.match(/^Sneak ((?:\{[^}]+\})+)/m); return sn ? {kind:"Sneak", cost:sn[1]} : null; }
+function ninjaCands(attackers, blocks){ if(!abilAuto()) return false; const unbl = attackers.filter(a => S.bf.includes(a) && !blocks.has(a.u)); if(!unbl.length) return false; return S.hand.some(c => ninjaCost(c, false)) || (S.cz || []).some(c => ninjaCost(c, true)); }
+async function ninjutsuWindow(attackers, blocks, defPid){
+  for(let guard = 0; guard < 6 && ninjaCands(attackers, blocks); guard++){
+    const unbl = attackers.filter(a => S.bf.includes(a) && !blocks.has(a.u));
+    const list = [...S.hand.map(c => ({c, m:ninjaCost(c, false)})), ...(S.cz || []).map(c => ({c, m:ninjaCost(c, true)}))].filter(x => x.m);
+    const pick = await abilModal("Nach den Blocks", (box, done) => {
+      box.append(Object.assign(document.createElement("p"), {textContent:`Ungeblockt: ${unbl.map(a => a.n).join(", ")}`}));
+      const r = document.createElement("div"); r.className = "row";
+      list.forEach(x => r.append(btn(`${x.m.kind}: ${x.c.n} (${x.m.cost})`, () => done(x), "primary")));
+      r.append(btn("Weiter zum Kampfschaden", () => done(null), "small")); box.append(r);
+    });
+    if(!pick) return;
+    const back = (await pickCards(`${pick.c.n}: welchen ungeblockten Angreifer auf die Hand?`, unbl, 1, {none:"Abbrechen"})) || []; const old = back[0]; if(!old || !S.bf.includes(old)) continue;
+    const c = pick.c, fromCz = (S.cz || []).includes(c);
+    if(pick.m.kind === "Sneak"){
+      c.payMc = pick.m.cost; c.sneakAtk = true; S.attacking = [...(S.attacking || []), c.u];
+      await play(c.u); if(usesStack()) await queued(() => {});
+      delete c.payMc;
+      if(!S.bf.includes(c)){ S.attacking = (S.attacking || []).filter(u => u !== c.u); delete c.sneakAtk; continue; }
+    } else {
+      if(!(await payFor({n:`${pick.m.kind} ${c.n}`, mc:pick.m.cost, cmc:0, type:"Ability", o:""}))) continue;
+      const f = findCard(c.u); if(!f || (f.z !== "hand" && f.z !== "cz")) continue;
+      S.attacking = [...(S.attacking || []), c.u];
+    }
+    const i = attackers.indexOf(old);
+    moveCard(old.u, "hand"); S.attacking = (S.attacking || []).filter(u => u !== old.u); if(S.atkTo) delete S.atkTo[old.u];
+    NINJA_ATK = {attackers, blocks, defPid};
+    if(pick.m.kind !== "Sneak"){ c.fromHandKey = turnKey(); moveCard(c.u, "bf"); }
+    if(!S.bf.includes(c)){ S.attacking = (S.attacking || []).filter(u => u !== c.u); continue; }
+    c.tap = true; delete c.sneakAtk; if(i >= 0) attackers.splice(i, 1, c); else attackers.push(c); S.atkTo = {...(S.atkTo || {}), [c.u]:defPid};
+    act(`${pick.m.kind}: ${old.n} zurück auf die Hand, ${c.n} kommt getappt und angreifend ins Spiel${fromCz ? " (aus der Kommandozone)" : ""}`); commit();
+    await queued(() => {});
+  }
 }
 function receiveCombatResult(m){
   const fogAll = fogAllCombat(); if(fogAll && ((parseInt(m.dmg, 10) || 0) > 0 || (Array.isArray(m.dead) && m.dead.length))) act("Aller Kampfschaden wird diesen Zug verhindert"); // Nacht 05.12.2026 (Fog u. ä.)
@@ -6972,7 +7014,9 @@ function matchStep2(p, src, full, SELF){
   if(/^prevent all damage that would be dealt to those permanents this turn$/i.test(p) && /^Permanents you control with counters on them gain hexproof and indestructible until end of turn/im.test(full || "")) return [{t:"skip"}];
   if(new RegExp(`^it loses all abilities for as long as (?:${SELF}|this creature|this permanent) remains on the battlefield$`, "i").test(p)) return [{t:"loseWhile"}]; // The Wondrous Wasp
   if(/^remove enchanted creature from combat$/i.test(p)) return [{t:"removeEnchCombat"}]; // Observed Stasis
-  if(/^they draw a card if none of those creatures attacked you$/i.test(p)) return [{t:"skip"}]; // Firemane Commando: bei mir lösen nur Angriffe auf mich aus; KI gegen KI in botVsBotCombat
+  if(/^they draw a card if none of those creatures attacked you$/i.test(p)) return [{t:"skip"}];
+  if(/^create a token that's a copy of another target attacking creature$/i.test(p)) return [{t:"atkCopy", tapAtk:/The token enters tapped and attacking/i.test(full || "")}]; // Thousand-Faced Shadow
+  if(/^the token enters tapped and attacking$/i.test(p) && /create a token that's a copy of another target attacking creature/i.test(full || "")) return [{t:"skip"}]; // Firemane Commando: bei mir lösen nur Angriffe auf mich aus; KI gegen KI in botVsBotCombat
   if(ANIMATE_RE.test((src && src.o) || "") && (/^it loses "enchant creature card in a graveyard"/i.test(p) || /^return enchanted creature card to the battlefield under your control and attach this aura to it$/i.test(p) || /^when this aura leaves the battlefield, that creature's controller sacrifices it$/i.test(p))) return [{t:"skip"}]; // Animate Dead: läuft in animateDead()
   if(/^reveal the top card of your library$/i.test(p) && /^\+1: Reveal the top card of your library\. If it's a creature or planeswalker card, put it into your hand\. Otherwise, you may put it on the bottom of your library/im.test((src && src.o) || full || "")) return [{t:"ajaniTop"}]; // Ajani, Sleeper Agent
   if((/^if it's a creature or planeswalker card, put it into your hand$/i.test(p) || /^otherwise, you may put it on the bottom of your library$/i.test(p)) && /If it's a creature or planeswalker card, put it into your hand\. Otherwise, you may put it on the bottom of your library/i.test((src && src.o) || full || "")) return [{t:"skip"}];
@@ -10822,6 +10866,14 @@ async function runSteps(steps, src, ctx = {}){
         l.forEach(c => { c.tkw = [...(c.tkw || []), "Hexproof", "Indestructible"]; c.shieldKey = turnKey(); });
         act(`${src.n}: ${l.length ? l.map(c => c.n).join(", ") : "keine bleibende Karte"} – Fluchsicherheit, unzerstörbar, Schaden verhindert bis Ende des Zuges`); break;
       }
+      case "atkCopy": { // Thousand-Faced Shadow (Nacht 06.12.2026)
+        const atk = S.bf.filter(x => x !== src && !x.fd && isCreature(x) && (S.attacking || []).includes(x.u)); if(!atk.length){ act(`${src.n}: kein anderer Angreifer`); break; }
+        const p = (await pickCards(`${src.n}: Token-Kopie von welchem Angreifer?`, atk, 1, {none:"Keine"})) || []; if(!p[0]) break;
+        const before = new Set(S.bf); await runSteps([{t:"tokenCopy", n:"a", who:"it"}], src, {last:p[0]});
+        const tk = S.bf.filter(x => !before.has(x));
+        if(st.tapAtk) tk.forEach(t => { t.tap = true; S.attacking = [...(S.attacking || []), t.u]; if(NINJA_ATK && NINJA_ATK.attackers && !NINJA_ATK.attackers.includes(t)){ NINJA_ATK.attackers.push(t); S.atkTo = {...(S.atkTo || {}), [t.u]:NINJA_ATK.defPid}; } });
+        if(tk.length) act(`${src.n}: Token-Kopie von ${p[0].n}${st.tapAtk ? " greift getappt mit an" : ""}`); break;
+      }
       case "carnageGrant": { // Carnage (Nacht 06.12.2026): Text bis zum Verlassen des Spiels ergänzen (wie Station über _stO)
         const c = ctx.last || (ctx.lastMany || [])[0]; if(!c || !S.bf.includes(c)) break;
         if(c._stO == null) c._stO = c.o || ""; c.o = (c.o ? c.o + "\n" : "") + "This creature attacks each combat if able.\nWhen this creature deals combat damage to a player, sacrifice it."; delete c._ab; delete c._abO;
@@ -13484,6 +13536,7 @@ function interveningIf(text, src, opts){
   else if((k = c.match(/^an opponent lost (\d+|one|two|three|four|five) or more life this turn$/))) ok = liveOpps().some(o => lifeLostThisTurn(o.id) >= (nWord(k[1]) || +k[1])); // Bloodchief Ascension (Nacht 06.12.2026)
   else if((k = c.match(/^(?:this (?:creature|enchantment|artifact|land|permanent)|it) has (\w+) or more ([a-z+/1-]+) counters on it$/))){ const n = nWord(k[1]) || +k[1] || 0, kind = k[2]; ok = !!src && S.bf.includes(src) && (SEP_CTR.includes(kind) ? (src[kind] || 0) : (kind === "+1/+1" ? (!src.cn || src.cn === "+1/+1") : (!src.cn || src.cn === kind)) ? (src.c || 0) : 0) >= n; } // Bloodchief Ascension, Simic Ascendancy (Nacht 06.12.2026)
   else if(/^it's on the battlefield$/.test(c)) ok = !!src && S.bf.includes(src); // Animate Dead (Nacht 06.12.2026)
+  else if(/^it's attacking$/.test(c)) ok = !!src && S.bf.includes(src) && (S.attacking || []).includes(src.u); // Thousand-Faced Shadow (Nacht 06.12.2026)
   else if((k = c.match(/^creatures you control have total power (\d+) or greater$/))) ok = S.bf.filter(x => !x.fd && isCreature(x)).reduce((a, x) => a + Math.max(0, power(x)), 0) >= +k[1]; // Hideaway (Nacht 06.12.2026)
   else if(/^that player controls more lands than you$/.test(c)){ const pid = (opts && opts.pid) || (opts && opts.ev && opts.ev.pid); const bfo = !pid ? null : isBotId(pid) ? botOf(pid).bf : ((others[pid] || {}).bf || []); ok = !!bfo && bfo.filter(x => x && isLand(x)).length > S.bf.filter(x => !x.fd && isLand(x)).length; } // Archaeomancer's Map (Nacht 06.12.2026)
   else if(/^one or more players being attacked are poisoned$/.test(c)){ const e = opts && opts.ev; ok = !!e && (e.kind === "attackedYou" ? (S.poison || 0) > 0 : Object.values(S.atkTo || {}).some(pid => pid && pid !== me.id && oppPoison(pid) > 0)); } // Norn's Decree (Nacht 05.12.2026)
@@ -14398,7 +14451,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026
+  VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, /^Sneak (?:\{[^}]+\})+$/, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026
   NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, TEMPLE_RE, GOLDSPAN_RE, TITHES_ATK_RE, TITHES_BLK_RE, UMBRA_RE, /^Enchanted creature gets \+1\/\+1 and has "Whenever this creature deals damage to an opponent, you may draw a card\."\.?$/, // Nacht 05.12.2026 (Snake Umbra: Bonus über attachBoost, Auslöser über die verliehenen Auslöser in abilEvent)
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
   /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
@@ -15549,7 +15602,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.06-3";
+const APP_VERSION = "2026.12.06-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
