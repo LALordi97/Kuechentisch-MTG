@@ -100,5 +100,75 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     be.c = ev('plusCtrN')(be, 1); w.__be = be; ev('abilEvent({kind:"countersOn", c:window.__be})'); await wait(200); be.c += ev('plusCtrN')(be, 1); ev('abilEvent({kind:"countersOn", c:window.__be})'); await wait(200); await drain();
     check(S().hand.length === h0 + 1, `Danny Pink: nur einmal pro Zug gezogen (${S().hand.length - h0})`); }
 
+  // ---- Paket 2 ----
+  ["Mesmeric Orb", "Ghostly Pilferer", "Helm of the Ghastlord", "Angelic Arbiter", "The Wondrous Wasp", "Observed Stasis"].forEach(isAuto);
+
+  // Mesmeric Orb: zwei getappte Länder enttappen im Enttappschritt → ich mahle 2
+  await reset(); { const orb = C('Mesmeric Orb'); const l1 = N('Forest', 'Basic Land — Forest', ''), l2 = N('Forest', 'Basic Land — Forest', ''); l1.tap = true; l2.tap = true; put(orb, l1, l2);
+    const g0 = S().gy.length, lib0 = S().library.length; ev('TURN = {active:me.id, n:22, starter:me.id, phase:0}; onMyTurnStart()'); await wait(400); await drain(); await wait(200); await drain();
+    check(!l1.tap && !l2.tap && S().gy.length - g0 === 2, `Mesmeric Orb: 2 Länder enttappt → 2 Karten gemahlen (${S().gy.length - g0}, Bibliothek ${lib0 - S().library.length})`); }
+  // Ghostly Pilferer: Auslöser «becomes untapped»
+  await reset(); { const gp = C('Ghostly Pilferer', {pw:2, tg:1}); put(gp); w.__gp = gp; w.__ab = abil(gp, /becomes untapped/);
+    check(ev('trigMatches(window.__ab, window.__gp, {kind:"untapped", c:window.__gp})') === true && ev('trigMatches(window.__ab, window.__gp, {kind:"untapped", c:{}})') === false, 'Ghostly Pilferer: löst nur beim eigenen Enttappen aus'); }
+
+  // Helm of the Ghastlord: blau → +1/+1 und Ziehen bei Schaden; schwarz → +1/+1 und Abwerfen; farblos → nichts
+  await reset(); { const bl = N('Blauer', 'Creature — Wizard', '', {pw:2, tg:2, mc:'{1}{U}'}); const hm = C('Helm of the Ghastlord'); hm.eq = bl.u; put(bl, hm);
+    check(pt(bl) === '3/3', `Helm: blaue Kreatur 3/3 (${pt(bl)})`); const h0 = S().hand.length;
+    w.__bl = bl; ev('abilEvent({kind:"combatDamage", c:window.__bl, pid:BOT_ID, much:3, first:true}, [window.__bl])'); await wait(300); await drain();
+    check(S().hand.length === h0 + 1, `Helm: blaue Kreatur trifft den Gegner → ich ziehe (${S().hand.length - h0})`);
+    const gr = N('Grüner', 'Creature — Bear', '', {pw:2, tg:2, mc:'{1}{G}'}); const hm2 = C('Helm of the Ghastlord'); hm2.eq = gr.u; put(gr, hm2);
+    check(pt(gr) === '2/2', `Helm: grüne Kreatur kein Bonus (${pt(gr)})`); const h1 = S().hand.length;
+    w.__gr = gr; ev('abilEvent({kind:"combatDamage", c:window.__gr, pid:BOT_ID, much:2, first:true}, [window.__gr])'); await wait(300); await drain();
+    check(S().hand.length === h1, `Helm: grüne Kreatur – kein Ziehen (${S().hand.length - h1})`);
+    const bk = N('Schwarzer', 'Creature — Zombie', '', {pw:2, tg:2, mc:'{1}{B}'}); const hm3 = C('Helm of the Ghastlord'); hm3.eq = bk.u; put(bk, hm3);
+    ev('BOT.hand = [newCard({n:"KI-Karte", type:"Instant", o:""}), newCard({n:"KI-Karte 2", type:"Instant", o:""})]; botChanged(); commit()');
+    w.__bk = bk; ev('abilEvent({kind:"combatDamage", c:window.__bk, pid:BOT_ID, much:3, first:true}, [window.__bk])'); await wait(400); await drain();
+    check(pt(bk) === '3/3' && ev('BOT.hand.length') === 1, `Helm: schwarze Kreatur 3/3, KI wirft ab (${pt(bk)}, Hand ${ev('BOT.hand.length')})`); }
+
+  // Angelic Arbiter: KI hat gezaubert → kein Angriff; KI hat angegriffen → kein Zauber
+  await reset(); { const aa = C('Angelic Arbiter', {pw:5, tg:6}); put(aa);
+    check(!ev('botAttackLocked()'), 'Angelic Arbiter: KI ohne Zauber darf angreifen');
+    ev('OPP_COUNT[`oppCast|${BOT_ID}|${turnKey()}`] = 1'); check(!!ev('botAttackLocked()'), 'Angelic Arbiter: KI hat gezaubert → darf nicht angreifen');
+    w.__sp = N('Schock', 'Instant', 'Shock deals 2 damage to any target.'); check(!ev('botCastLocked(window.__sp)'), 'Angelic Arbiter: KI ohne Angriff darf zaubern');
+    ev('BOT.atkKey = turnKey()'); check(!!ev('botCastLocked(window.__sp)'), 'Angelic Arbiter: KI hat angegriffen → darf nicht zaubern');
+    ev('delete BOT.atkKey; delete OPP_COUNT[`oppCast|${BOT_ID}|${turnKey()}`]'); }
+
+  // The Wondrous Wasp: Ziel tappen, verliert Fähigkeiten, bis die Wespe das Spiel verlässt
+  await reset(); { const o = opp('Flieger', {pw:3, tg:3, kw:['Flying']}); const wa = C('The Wondrous Wasp', {pw:1, tg:3}); put(wa);
+    const pr = run(wa, /tap up to one target creature/); await wait(250); await clickCard('Flieger'); await wait(200); await pr; await drain(); await wait(100);
+    const o2 = ev('BOT.bf').find(x => x.u === o.u);
+    check(o2 && o2.tap && !ev('kwHas')(o2, 'flying'), `Wondrous Wasp: Ziel getappt und ohne Fliegen (${o2 && o2.tap}, ${o2 && ev('kwHas')(o2, 'flying')})`);
+    w.__wa = wa; ev('moveCard(window.__wa.u, "gy"); commit()'); await wait(300);
+    const o3 = ev('BOT.bf').find(x => x.u === o.u); check(o3 && ev('kwHas')(o3, 'flying'), 'Wondrous Wasp weg: Ziel fliegt wieder'); }
+
+  // Observed Stasis: KI-Angreifer aus dem Kampf, ziehen je getappte KI-Kreatur, kann nicht mehr angreifen/blocken
+  await reset(); { const a1 = opp('Angreifer', {pw:4, tg:4, tap:true}), a2 = opp('Angreifer 2', {pw:2, tg:2, tap:true}); opp('Wache', {pw:1, tg:1}); a1.tap = true; a2.tap = true;
+    ev('OPP_ATK = {key:turnKey(), cards:BOT.bf.filter(c => c.tap)}');
+    const os = C('Observed Stasis'); os.eq = a1.u; put(os); const h0 = S().hand.length;
+    await run(os, /remove enchanted creature from combat/); await drain(); await wait(100);
+    check(!ev('OPP_ATK.cards').some(x => x.u === a1.u) && ev('OPP_ATK.cards').length === 1, `Observed Stasis: aus dem Kampf genommen (${ev('OPP_ATK.cards').length} Angreifer)`);
+    check(S().hand.length === h0 + 2, `Observed Stasis: 2 getappte KI-Kreaturen → 2 Karten (${S().hand.length - h0})`);
+    const b1 = ev('BOT.bf').find(x => x.u === a1.u); w.__b1 = b1; check(ev('auraNoAttack(window.__b1)') && ev('auraNoBlock(window.__b1)'), 'Observed Stasis: kann nicht angreifen oder blocken'); }
+
+  ["Strong, the Brutish Thespian", "Morophon, the Boundless", "Mutational Advantage"].forEach(isAuto);
+  // Strahlung: 3 Marken, 2 Nichtland-Karten oben → 3 gemahlen, −2 Leben, 1 Marke bleibt; mit Strong +2 Leben
+  await reset(); { ev('S.library = [newCard({n:"Bolt", type:"Instant", o:""}), newCard({n:"Swamp", type:"Basic Land — Swamp", o:""}), newCard({n:"Bear", type:"Creature — Bear", o:""}), ...S.library]; S.marks = {E:0, XP:0, RAD:3}; S.radKey = null; commit()');
+    const l0 = S().life; ev('myRadiation()'); check(S().life === l0 - 2 && ev('S.marks.RAD') === 1, `Strahlung: −2 Leben, 1 Marke bleibt (${S().life - l0}, ${ev('S.marks.RAD')})`);
+    put(C('Strong, the Brutish Thespian', {pw:7, tg:7})); ev('S.library = [newCard({n:"Bolt", type:"Instant", o:""}), ...S.library]; commit()'); const l1 = S().life; ev('myRadiation()');
+    check(S().life === l1 + 1 && ev('S.marks.RAD') === 0, `Strong: Leben statt Verlust (${S().life - l1}, ${ev('S.marks.RAD')})`);
+    ev('BOT.rad = 2; BOT.library = [newCard({n:"Bolt", type:"Instant", o:""}), newCard({n:"Island", type:"Basic Land — Island", o:""}), ...BOT.library]'); const b0 = ev('BOT.life'); ev('botRadiation()');
+    check(ev('BOT.life') === b0 - 1 && ev('BOT.rad') === 1, `Strahlung der KI: −1 Leben, 1 Marke bleibt (${ev('BOT.life') - b0}, ${ev('BOT.rad')})`); }
+  // Morophon: Elf-Zauber kostet WUBRG weniger (nur farbig)
+  await reset(); { const mo = C('Morophon, the Boundless', {pw:6, tg:6}); mo.chosen = 'Elf'; put(mo);
+    w.__sp = N('Elfenkrieger', 'Creature — Elf Warrior', '', {mc:'{2}{G}{G}', cmc:4}); const r = ev('costMods(window.__sp)');
+    check((r.lessCol || []).length === 5 && r.less === 0, `Morophon: 5 farbige Mana weniger für Elfen (${(r.lessCol || []).join('')})`);
+    ev('S.pool = {...emptyPoolObj(), C:2, G:1}'); const plan = ev('playerPayPlan(window.__sp, 0)'); check(!plan.missing || !plan.missing.length, `Morophon: {2}{G}{G} mit {C}{C}{G} bezahlbar (${JSON.stringify(plan.missing || [])})`);
+    w.__sp2 = N('Bär', 'Creature — Bear', '', {mc:'{1}{G}', cmc:2}); check(!(ev('costMods(window.__sp2)').lessCol || []).length, 'Morophon: Bär nicht verbilligt'); }
+  // Mutational Advantage: nur Karten mit Marken werden geschützt
+  await reset(); { const a = N('Mit Marke', 'Creature — Bear', '', {pw:2, tg:2}); a.c = 1; const b = N('Ohne Marke', 'Creature — Bear', '', {pw:2, tg:2}); put(a, b);
+    const prm = spell('Mutational Advantage'); await wait(300); await drain(); await prm; await drain();
+    check(kw(a, 'hexproof') && kw(a, 'indestructible') && !kw(b, 'indestructible'), 'Mutational Advantage: nur die Kreatur mit Marke ist geschützt');
+    w.__a = a; w.__b = b; check(ev('myCreaturesShielded(window.__a)') && !ev('myCreaturesShielded(window.__b)'), 'Mutational Advantage: Schaden nur bei der Kreatur mit Marke verhindert'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
