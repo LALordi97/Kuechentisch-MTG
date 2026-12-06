@@ -170,5 +170,60 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(kw(a, 'hexproof') && kw(a, 'indestructible') && !kw(b, 'indestructible'), 'Mutational Advantage: nur die Kreatur mit Marke ist geschützt');
     w.__a = a; w.__b = b; check(ev('myCreaturesShielded(window.__a)') && !ev('myCreaturesShielded(window.__b)'), 'Mutational Advantage: Schaden nur bei der Kreatur mit Marke verhindert'); }
 
+  // ---- Paket 3 ----
+  ["Bannerhide Krushok", "Mosswort Bridge", "Carnage, Crimson Chaos", "Ajani, Sleeper Agent", "Thornbite Staff"].forEach(isAuto);
+  const menu = (c, zone) => ev('abilMenuItems')(c, zone).map(x => x.l);
+  const menuRun = async (c, zone, re) => { const it = ev('abilMenuItems')(c, zone).find(x => re.test(x.l)); if(!it) return false; it.f(); await wait(300); return true; };
+  // Bannerhide Krushok: Reinforce aus der Hand, Scavenge aus dem Friedhof
+  await reset(); { const bk = C('Bannerhide Krushok', {pw:4, tg:4}); const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(be); ev('S.hand.push(window.__bk = arguments[0])'.replace('arguments[0]', 'newCard({n:"x"})')); ev('S.hand.pop()');
+    w.__bk = bk; ev('S.hand.push(window.__bk); S.pool = {...emptyPoolObj(), G:2, C:5}; commit()');
+    check(menu(bk, 'hand').some(l => /^Reinforce 2/.test(l)), 'Bannerhide Krushok: Reinforce im Handmenü');
+    await menuRun(bk, 'hand', /^Reinforce/); await wait(200); await click('Bezahlen'); await wait(200); await clickCard('Bär'); await wait(300); await drain();
+    check(be.c === 2 && S().gy.includes(bk), `Reinforce: 2 Marken auf den Bären, Krushok im Friedhof (${be.c}, ${S().gy.includes(bk)})`);
+    ev('S.pool = {...emptyPoolObj(), G:2, C:5}; commit()'); check(menu(bk, 'gy').some(l => /^Scavenge/.test(l)), 'Bannerhide Krushok: Scavenge im Friedhofsmenü');
+    await menuRun(bk, 'gy', /^Scavenge/); await wait(200); await click('Bezahlen'); await wait(200); await clickCard('Bär'); await wait(300); await drain();
+    check(be.c === 6 && S().ex.includes(bk), `Scavenge: 4 weitere Marken, Krushok im Exil (${be.c}, ${S().ex.includes(bk)})`); }
+  // Mosswort Bridge: Hideaway, gratis spielen nur mit Stärke 10
+  await reset(); { ev('S.library = [newCard({n:"Riese", type:"Creature — Giant", o:"", mc:"{5}{G}", cmc:6, pw:6, tg:6}), ...Array(5).fill(0).map(() => newCard({n:"Forest", type:"Basic Land — Forest", o:""}))]; commit()');
+    const mb = C('Mosswort Bridge'); ev('S.hand.push(window.__mb = arguments)'.replace('arguments', 'null')); ev('S.hand.pop()'); w.__mb = mb; ev('S.hand.push(window.__mb); commit()');
+    ev('moveCard(window.__mb.u, "bf"); commit()'); await wait(300); await clickCard('Riese'); await wait(300); await drain();
+    const hid = S().ex.find(x => x.exWith === mb.u);
+    check(hid && hid.n === 'Riese' && hid.fd && S().library.length === 5, `Mosswort Bridge: Riese verdeckt im Exil (${hid && hid.n}, Bibliothek ${S().library.length})`);
+    const pr = run(mb, /play the exiled card/); await wait(300); await drain(); await pr;
+    check(S().ex.includes(hid), 'Mosswort Bridge: Stärke unter 10 – Karte bleibt im Exil');
+    put(N('Titan', 'Creature — Giant', '', {pw:10, tg:10})); const pr2 = run(mb, /play the exiled card/); await wait(300); await click('Ja'); await wait(400); await drain(); await pr2; await wait(200); await drain();
+    check(S().bf.some(x => x.n === 'Riese'), 'Mosswort Bridge: mit Stärke 10 gratis gespielt'); }
+  // Carnage: Mayhem nach dem Abwerfen; zurückgeholte Kreatur muss angreifen und wird nach Kampfschaden geopfert
+  await reset(); { const ca = C('Carnage, Crimson Chaos', {pw:4, tg:3}); w.__ca = ca; ev('S.gy.push(window.__ca); commit()');
+    check(!menu(ca, 'gy').some(l => /Mayhem/.test(l)), 'Carnage: ohne Abwerfen kein Mayhem');
+    ev('abilEvent({kind:"youDiscard", c:window.__ca})'); await wait(100); await drain(); check(menu(ca, 'gy').some(l => /Mayhem.*\{B\}\{R\}/.test(l)), 'Carnage: nach dem Abwerfen Mayhem im Friedhofsmenü');
+    const sm = N('Kleiner', 'Creature — Goblin', '', {pw:2, tg:2, cmc:2, mc:'{1}{R}'}); w.__sm = sm; ev('S.gy.push(window.__sm); S.gy.splice(S.gy.indexOf(window.__ca), 1); commit()');
+    const prc = run(ca, /return target creature card with mana value 3/); await wait(300); await clickCard('Kleiner'); await wait(400); await drain(); await prc; await drain();
+    check(S().bf.includes(sm) && ev('mustAttack')(sm), `Carnage: Kleiner zurück und muss angreifen (${S().bf.includes(sm)}, ${ev('mustAttack')(sm)})`);
+    w.__sm = sm; ev('abilEvent({kind:"combatDamage", c:window.__sm, pid:BOT_ID, much:2, first:true})'); await wait(400); await drain();
+    check(!S().bf.includes(sm) && S().gy.includes(sm), 'Carnage: nach Kampfschaden geopfert');
+    check(!/attacks each combat/.test(sm.o || ''), 'Carnage: Zusatztext im Friedhof wieder weg'); }
+  // Ajani, Sleeper Agent: +1 Kreatur auf die Hand; −3 Marken verteilen und Wachsamkeit
+  await reset(); { const aj = C('Ajani, Sleeper Agent', {loy:4}); aj.c = 4; aj.cn = 'loyalty'; put(aj); ev('S.library = [newCard({n:"Bär", type:"Creature — Bear", o:""}), newCard({n:"Insel", type:"Basic Land — Island", o:""}), ...S.library]; commit()');
+    const h0 = S().hand.length; await run(aj, /^\+1/); await drain(); check(S().hand.length === h0 + 1 && S().hand.some(x => x.n === 'Bär'), 'Ajani +1: Kreatur auf die Hand');
+    const pr = run(aj, /^\+1/); await wait(250); await click('Ja'); await pr; await drain(); check(S().library[S().library.length - 1].n === 'Insel', 'Ajani +1: Land unter die Bibliothek');
+    const a = N('Alpha', 'Creature — Bear', '', {pw:2, tg:2}), b = N('Omega', 'Creature — Bear', '', {pw:2, tg:2}); put(a, b);
+    const pr3 = run(aj, /Distribute three/); await wait(250); await clickCard('Alpha'); await wait(250); await clickCard('Alpha'); await wait(250); await clickCard('Omega'); await wait(300); await pr3; await drain();
+    check(a.c === 2 && b.c === 1 && kw(a, 'vigilance') && kw(b, 'vigilance'), `Ajani −3: 2 + 1 Marken, Wachsamkeit (${a.c}, ${b.c})`); }
+  // Thornbite Staff: verliehener Schaden und Enttappen, wenn eine Kreatur stirbt
+  await reset(); { const sh = N('Schamane', 'Creature — Human Shaman', '', {pw:1, tg:1}); const ts = C('Thornbite Staff'); ts.eq = sh.u; put(sh, ts); sh.tap = true;
+    w.__sh = sh; const g = ev('grantedActs(window.__sh)'); check(g.some(x => /deals 1 damage to any target/.test(x.text)), 'Thornbite Staff: Schamane hat die Schadensfähigkeit');
+    const dd = N('Opfer', 'Creature — Bear', '', {pw:1, tg:1}); put(dd); w.__dd = dd; ev('moveCard(window.__dd.u, "gy"); abilEvent({kind:"die", c:window.__dd}); commit()'); await wait(300); await drain();
+    check(!sh.tap, 'Thornbite Staff: Kreatur stirbt → Schamane enttappt'); }
+
+  // Animate Dead: Kreatur aus dem KI-Friedhof unter meine Kontrolle, -1/-0; Aura weg → Kreatur geopfert
+  isAuto('Animate Dead'); isAuto('Firemane Commando');
+  await reset(); { ev('BOT.gy.push(newCard({n:"Grosser Drache", type:"Creature — Dragon", o:"Flying", pw:6, tg:6, mc:"{5}{R}", cmc:6})); botChanged(); commit()');
+    const ad = C('Animate Dead'); w.__ad = ad; ev('S.hand.push(window.__ad); commit()'); ev('moveCard(window.__ad.u, "bf"); commit()'); await wait(300); await clickCard('Grosser Drache'); await wait(400); await drain();
+    const dr = S().bf.find(x => x.n === 'Grosser Drache');
+    check(dr && ad.eq === dr.u && pt(dr) === '5/6' && !ev('BOT.gy').some(x => x.n === 'Grosser Drache'), `Animate Dead: Drache aus dem KI-Friedhof bei mir, 5/6 (${dr && pt(dr)})`);
+    ev('moveCard(window.__ad.u, "gy"); commit()'); await wait(300); await drain();
+    check(!S().bf.some(x => x.n === 'Grosser Drache'), 'Animate Dead weg: Drache geopfert'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
