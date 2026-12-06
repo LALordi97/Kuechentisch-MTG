@@ -727,6 +727,7 @@ function draw(n=1){
   for(let i=0;i<n;i++){ if(!S.library.length) break; S.hand.push(S.library.shift()); k++; }
   for(let i = 0; i < k; i++) if(typeof abilEvent === "function") abilEvent({kind:"youDraw"});
   if(k) act(`zieht ${k} Karte${k>1?"n":""}`); else act("versucht zu ziehen, aber die Bibliothek ist leer");
+  if(k < n && !S.bf.some(x => !x.fd && LABMAN_RE.test(x.o || ""))) S.decked = true;
   if(k < n && S.bf.some(x => !x.fd && LABMAN_RE.test(x.o || ""))){ const lm = S.bf.find(x => !x.fd && LABMAN_RE.test(x.o || "")); act(`${lm.n}: Ziehen aus der leeren Bibliothek – du gewinnst das Spiel!`); toast(`<b>${esc(lm.n)}: Du gewinnst das Spiel!</b>`, 15000); } // Nacht 26.11.2026
   commit();
 }
@@ -734,7 +735,7 @@ function startGame(){
   const lib = [], cz = [], attr = [];
   const comps = companionCandidates();
   S.deck.forEach(t => { if(t.sb || comps.includes(t)) return; if(t.attr || /\bAttraction\b/.test(t.type || "")){ const a = newCard(t); a.lights = t.lights; attr.push(a); return; } (t.cmdr ? cz : lib).push(newCard(t)); });
-  S.wished = []; S.gameSpells = 0; S.blessing = false; S.lostAnnounced = false;
+  S.wished = []; S.gameSpells = 0; S.blessing = false; S.lostAnnounced = false; S.decked = false;
   Object.assign(S, {library:shuffle(lib), hand:[], bf:[], gy:[], ex:[], cz, st:[], poison:0, cmd:{}, turn:0, speed:0, speedKey:null, rebound:[], fogs:[], tamiyoU:null, life: cz.length ? 40 : 20, startLife: cz.length ? 40 : 20, pool:emptyPoolObj(), marks:{E:0, XP:0, RAD:0}, pregameDone:false, pregameRev:[], emblems:[], attrDeck:shuffle(attr), compUsed:false, lifeLock:null, protect:null, delayed:[], locks:[]});
   lifeLogReset();
   pickCompanion(comps[0] || null, false);
@@ -2214,7 +2215,7 @@ function botDraw(n = 1){
     const ok = Math.max(0, Math.min(n, 1 - BOT._dlN)); BOT._dlN += ok; if(ok < n) botLog("darf nur eine Karte pro Zug ziehen"); n = ok; if(!n) return true;
   }
   for(let i = 0; i < n; i++){
-    if(!BOT.library.length){ botLog("kann nicht mehr ziehen und verliert das Spiel"); return false; }
+    if(!BOT.library.length){ if(BOT.life > 0 || !BOT.decked){ BOT.decked = true; BOT.life = Math.min(BOT.life, 0); botLog("muss aus der leeren Bibliothek ziehen und verliert das Spiel"); try{ botChanged(); }catch(e){} } return false; }
     BOT.hand.push(BOT.library.shift());
   }
   return true;
@@ -3578,7 +3579,7 @@ async function botTurn(){
       if(!jail && !auraNoUntap(c)) c.tap = false; else if(c.tap && auraNoUntap(c)) botLog(`${c.n} bleibt getappt (Aura)`); c.sick = false; delete c.tkwOff; delete c.phased; delete c.pump; });
     { const orbs = S.bf.filter(x => !x.fd && !x.noAb && ORB_RE.test(x.o || "")).length, k = botWasTapped.filter(c => !c.tap && BOT.bf.includes(c)).length * orbs; if(k){ const m2 = BOT.library.splice(0, k); BOT.gy.push(...m2); botLog(`mahlt ${m2.length} (Mesmeric Orb: ${k / orbs} bleibende Karte(n) enttappt)`); } }
     botLog(`beginnt Zug ${BOT.turn}`);
-    if(!(BOT.turn === 1 && BOT.onPlay)) { if(!botDraw(1)) return; { const fd = fontDraws(); if(fd){ botDraw(fd); botLog(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); } } for(let i = puzzleBoxes(); i > 0; i--){ const n = BOT.hand.length; BOT.library.push(...BOT.hand.splice(0)); botDraw(n); botLog(`Teferi's Puzzle Box: legt ${n} Handkarten unter die Bibliothek und zieht ${n}`); } }
+    if(!(BOT.turn === 1 && BOT.onPlay)) { if(!botDraw(1)){ const id0 = BOT_ID; setTimeout(() => { if(TURN.active === id0) advanceTurn(); }, 400); return; } { const fd = fontDraws(); if(fd){ botDraw(fd); botLog(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); } } for(let i = puzzleBoxes(); i > 0; i--){ const n = BOT.hand.length; BOT.library.push(...BOT.hand.splice(0)); botDraw(n); botLog(`Teferi's Puzzle Box: legt ${n} Handkarten unter die Bibliothek und zieht ${n}`); } }
     botRadiation(); // Nacht 06.12.2026
     let plan = null;
     if(claudeOn()){
@@ -4714,13 +4715,15 @@ function openArchDialog(){
 }
 /* Wer auf 0 oder weniger Leben fällt (oder 10 Gift hat), verliert – sofort, nicht erst beim nächsten KI-Zug */
 function lostCheck(){
-  if(!S || S.lostAnnounced || typeof botIds !== "function" || !botIds().length) return;
+  if(!S || S.lostAnnounced || typeof botIds !== "function") return;
+  if(!botIds().length && !liveOpps().length) return; // allein am Tisch: kein Spiel zu verlieren
   const cantLose = S.bf.some(c => !c.fd && /You can't lose the game/i.test(c.o || "")) || S.graceKey === turnKey() || ((S.poison || 0) < 10 && S.bf.some(c => !c.fd && GEORGIOU_RE.test(c.o || ""))); // Georgiou (Nacht 24.11.2026)
   if(cantLose) return;
-  if(S.life <= 0 || (S.poison || 0) >= 10){
+  if(S.life <= 0 || (S.poison || 0) >= 10 || S.decked){
     S.lostAnnounced = true;
-    act(S.life <= 0 ? `hat ${S.life} Leben und verliert das Spiel` : "hat 10 Giftmarken und verliert das Spiel");
-    toast(`<b>Spiel verloren</b> (${S.life <= 0 ? `${S.life} Leben` : "10 Giftmarken"}). Mit «Neues Spiel» startest du mit den KI-Gegnern neu.`, 12000);
+    const why = S.decked ? "musste aus der leeren Bibliothek ziehen" : S.life <= 0 ? `${S.life} Leben` : "10 Giftmarken";
+    act(S.decked ? "musste aus der leeren Bibliothek ziehen und verliert das Spiel" : S.life <= 0 ? `hat ${S.life} Leben und verliert das Spiel` : "hat 10 Giftmarken und verliert das Spiel");
+    toast(`<b>Spiel verloren</b> (${why}).${botIds().length ? " Mit «Neues Spiel» startest du mit den KI-Gegnern neu." : ""}`, 12000);
   }
 }
 /* Mahlen für beliebige Spieler (Bericht CEDH Zirda Fox, 06.12.2026). spec: {n} | {half} | {gy} (so viele wie Karten im Friedhof) | {hand} */
@@ -15206,7 +15209,7 @@ function botReq(m){
   if(q.kind === "exileNamed"){
     const us = Array.isArray(q.us) ? q.us : []; let drew = 0;
     us.forEach(u => { for(const z of ["gy", "hand", "library"]){ const i = BOT[z].findIndex(c => c.u === u); if(i >= 0){ if(z === "hand") drew++; BOT.ex.push(BOT[z].splice(i, 1)[0]); break; } } });
-    BOT.library = shuffle(BOT.library); for(let i = 0; i < drew && BOT.library.length; i++) BOT.hand.push(BOT.library.shift());
+    BOT.library = shuffle(BOT.library); if(drew) botDraw(drew);
     botLog(`verliert ${us.length} Karte(n) (${q.src || ""})`); botChanged(); reply({drew}); return;
   }
   if(q.kind === "exileOwn"){
@@ -15794,7 +15797,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.06-10";
+const APP_VERSION = "2026.12.06-11";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
