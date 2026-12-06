@@ -6,7 +6,7 @@ const w = dom.window, d = w.document, $ = s => d.querySelector(s), ev = c => w.e
 w.addEventListener('error', e => console.log('ERR', e.message));
 let fails = 0; const check = (ok, msg) => { console.log((ok ? 'OK     ' : 'FEHLER ') + msg); if(!ok) fails++; };
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const T = Object.fromEntries([...JSON.parse(fs.readFileSync(require('path').join(__dirname, 'night20261206_cards.json'), 'utf8')), ...JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).filter(c => /^(Ingenious Infiltrator|Fallen Shinobi)$/.test(c[0]))].map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+const T = Object.fromEntries([...JSON.parse(fs.readFileSync(require('path').join(__dirname, 'night20261206_cards.json'), 'utf8')), ...JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).filter(c => /^(Ingenious Infiltrator|Fallen Shinobi|Scurry of Squirrels)$/.test(c[0]))].map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
 const C = (n, x = {}) => { if(!T[n]) throw new Error('Karte fehlt: ' + n); return ev('newCard')({...T[n], img:null, ...x}); };
 const N = (n, type, o = '', x = {}) => ev('newCard')({n, type, o, img:null, ...x});
 const open = () => !$('#modal').hidden;
@@ -59,6 +59,23 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const le = C('Leonardo, Big Brother', {pw:2, tg:3}); w.__le = le; ev('S.hand.push(window.__le); S.pool = {...emptyPoolObj(), W:1}; commit()');
     const atk = [be]; const pr = win(atk); await wait(250); await click('Sneak'); await wait(250); await clickCard('Bär'); await wait(400); await click('Bezahlen'); await wait(500); await drain(); await wait(200); await click('Weiter'); await wait(200); await pr; await drain();
     check(S().bf.includes(le) && le.tap && atk.includes(le) && S().hand.includes(be), `Sneak: Leonardo greift an, Bär auf der Hand (${S().bf.includes(le)}, ${le.tap}, ${atk.map(x => x.n)})`); }
+
+  // KI-Ninjutsu: schwacher ungeblockter Angreifer zurück, Ninja greift an; geblockt → nichts
+  await reset(); { for(let i = 0; i < 2; i++) ev('BOT.bf.push(newCard({n:"Island", type:"Basic Land — Island", o:""}), newCard({n:"Swamp", type:"Basic Land — Swamp", o:""}))'); const wi = opp('Wicht', {pw:1, tg:1}); wi.tap = true;
+    w.__nj = ev('newCard')({...T['Ingenious Infiltrator'], pw:2, tg:3, img:null}); ev('BOT.hand.push(window.__nj); botChanged()'); w.__atk = [wi];
+    ev('withBot("bot", () => botNinjutsu(window.__atk, new Map()))'); const atk = w.__atk;
+    check(atk.length === 1 && atk[0].n === 'Ingenious Infiltrator' && ev('BOT.hand').some(x => x.n === 'Wicht') && ev('BOT.bf').some(x => x.n === 'Ingenious Infiltrator' && x.tap), `KI-Ninjutsu: Wicht zurück, Infiltrator greift an (${atk.map(x => x.n)})`); }
+  await reset(); { for(let i = 0; i < 4; i++) ev('BOT.bf.push(newCard({n:"Island", type:"Basic Land — Island", o:""}))'); const wi = opp('Wicht', {pw:1, tg:1}); wi.tap = true; const bl = N('Wand', 'Creature — Wall', '', {pw:0, tg:4}); put(bl);
+    w.__nj = ev('newCard')({...T['Ingenious Infiltrator'], pw:2, tg:3, img:null}); ev('BOT.hand.push(window.__nj); botChanged()'); w.__atk = [wi]; w.__wi = wi; w.__bl = bl;
+    ev('withBot("bot", () => botNinjutsu(window.__atk, new Map([[window.__wi.u, window.__bl]])))'); check(w.__atk[0].n === 'Wicht', 'KI-Ninjutsu: geblockter Angreifer bleibt'); }
+
+  // Myriad (Scurry of Squirrels: «Myriad, myriad»): mit zwei KI-Gegnern je zwei Token-Kopien gegen die andere KI
+  await reset(); { ev('startBot("Zwei", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})), "bot2"); useBot("bot"); injectBot(); botChanged(); commit()'); await wait(100);
+    const tg = ev('attackTargets()'); const sq = C('Scurry of Squirrels', {pw:1, tg:1}); put(sq); w.__sq = sq; w.__ch = new w.Map([[sq.u, tg[0]]]); w.__atk = [sq];
+    await ev('myriad(window.__atk, window.__ch)'); await wait(200); await drain();
+    const tks = w.__atk.filter(x => x !== sq); const other = tg.find(x => x !== tg[0]);
+    check(tg.length === 2 && tks.length === 2 && tks.every(t => t.tap && w.__ch.get(t.u) === other), `Myriad: 2 Token greifen die andere KI an (${tg.join(',')}; ${tks.length})`);
+    check(ev('S.delayed').filter(x => x.action === 'exile' && /Myriad/.test(x.src)).length === 2, 'Myriad: Token werden am Zugende verbannt'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

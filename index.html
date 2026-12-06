@@ -3533,6 +3533,7 @@ async function botTurn(){
       } else {
         OPP_ATK = {key:turnKey(), cards:attackers}; // Nacht 05.12.2026: «the number of attacking creatures» während des Block-Fensters
         const blocks = await openBlockDialog(attackers);
+        botNinjutsu(attackers, blocks); // KI verbessern (06.12.2026, Zweig)
         const trk = botAttackTrick(attackers.filter(a => BOT.bf.includes(a)), blocks, S.life);
         resolveCombat(attackers, blocks, true);
         abilEvent({kind:"attackedYou", n:attackers.length, pid:BOT_ID, opp:true}); // Nacht 05.12.2026: auch KI-Angriffe (Mangara, Norn's Decree); erst nach dem Block-Fenster
@@ -3641,6 +3642,25 @@ function resolveCombat(attackers, blocks, attackerIsBot){
 /* Kampf zwischen zwei KI: die handelnde KI greift defId an */
 /* KI gegen KI: Blocks, Kampftricks (KI verbessern 24.11.2026: zuerst der Angreifer, dann der Verteidiger), Kampf */
 const FIREMANE_RE = /^Whenever another player attacks with two or more creatures, they draw a card if none of those creatures attacked you\.?$/m; // Firemane Commando (Nacht 06.12.2026)
+/* KI verbessern (06.12.2026, Zweig): Ninjutsu der KI nach meinen Blocks – schwächster ungeblockter Angreifer zurück auf die Hand,
+   Ninja (Hand oder Commander ninjutsu aus der Kommandozone) getappt und angreifend; nur wenn der Ninja mindestens so stark ist oder einen Kampfschaden-Auslöser hat */
+function botNinjutsu(attackers, blocks){
+  for(let guard = 0; guard < 3; guard++){
+    const unbl = attackers.filter(a => BOT.bf.includes(a) && !blocks.has(a.u)); if(!unbl.length) return;
+    const ninjas = [...BOT.hand.map(c => ({c, cz:false})), ...BOT.cz.map(c => ({c, cz:true}))].map(x => ({...x, m:ninjaCost(x.c, x.cz)})).filter(x => x.m && x.m.kind === "Ninjutsu").map(x => ({...x, plan:planPayment(x.m.cost, 0)})).filter(x => x.plan);
+    if(!ninjas.length) return;
+    const val = c => power(c) + (/deals combat damage to a player/i.test(c.o || "") ? 3 : 0);
+    const old = [...unbl].sort((a, b) => val(a) - val(b))[0];
+    const best = ninjas.sort((a, b) => val(b.c) - val(a.c))[0];
+    if(val(best.c) < val(old) || (val(best.c) === val(old) && !/deals combat damage to a player/i.test(best.c.o || ""))) return;
+    payPlan(best.plan);
+    BOT.bf.splice(BOT.bf.indexOf(old), 1); old.tap = false; delete old.pump; old.tkw = []; BOT.hand.push(old);
+    if(best.cz){ BOT.cz.splice(BOT.cz.indexOf(best.c), 1); best.c.cmdr = true; } else BOT.hand.splice(BOT.hand.indexOf(best.c), 1);
+    best.c.tap = true; best.c.sick = false; BOT.bf.push(best.c); botEnterState(best.c);
+    attackers.splice(attackers.indexOf(old), 1, best.c);
+    botLog(`Ninjutsu: ${old.n} zurück auf die Hand, ${best.c.n} greift getappt an`); fxSend({kind:"arrow", style:"attack", from:{u:best.c.u}, to:{pid:me.id}}); botChanged();
+  }
+}
 function botVsBotCombat(attackers, defId){
   if(attackers.length >= 2){ const fm = S.bf.filter(x => !x.fd && !x.noAb && FIREMANE_RE.test(x.o || "")).length; if(fm){ botDraw(fm); botLog(`zieht ${fm} (Firemane Commando: greift mit ${attackers.length} Kreaturen jemand anderen an)`); } }
   const blocks = withBot(defId, () => botChooseBlocks(attackers));
@@ -3764,6 +3784,7 @@ function openAttackDialog(preTarget){
     atkKeywords(attackers, true, def); // Exalted, Dethrone, Mentor (Nacht 05.12.2026)
     { const k = new Set([...chosen.values()].filter(pid => pid && pid !== me.id)).size; attackers.filter(c => /^Melee\b/im.test(c.o || "")).forEach(c => { c.pump = {p:((c.pump && c.pump.p) || 0) + k, t:((c.pump && c.pump.t) || 0) + k}; act(`${c.n}: Melee +${k}/+${k}`); }); } // Tifa (Nacht 02.12.2026)
     mobilize(attackers, chosen);
+    await myriad(attackers, chosen); // Nacht 06.12.2026 (Zweig)
     if(abilAuto() && [...S.bf, ...archActive()].some(x => !x.fd && ATK_JOIN_RE.some(r => r.test(x.o || "")))){ S.atkJoin = []; await queued(() => {}); joinAttack(attackers, chosen, def); }
     curseOnAttack(new Set([...chosen.values()]));
     new Set([...chosen.values()]).forEach(pid => { if(pid && pid !== me.id) abilEvent({kind:"playerAttacked", pid}); });
@@ -9081,6 +9102,18 @@ function joinAttack(attackers, chosen, def){
     S.attacking = [...(S.attacking || []), c.u];
   });
   if(list.length) commit();
+}
+/* Myriad (Nacht 06.12.2026, Zweig): je anderem Gegner eine Token-Kopie, getappt und angreifend gegen diesen Gegner; am Zugende verbannt (statt am Ende des Kampfes) */
+async function myriad(attackers, chosen){
+  for(const c of attackers.slice()){
+    if(c.tok || !(/^Myriad\b/m.test(noReminder(c.o || "")) || (c.kw || []).some(k => /^myriad$/i.test(k)))) continue;
+    const def = chosen.get(c.u), others0 = attackTargets().filter(pid => pid !== def);
+    const ml = noReminder(c.o || "").split("\n").find(l => /^Myriad\b/i.test(l.trim())) || "Myriad"; const times = Math.max(1, (ml.match(/\bmyriad\b/gi) || []).length); // «Myriad, myriad» (Scurry of Squirrels)
+    for(const pid of others0) for(let k = 0; k < times; k++){
+      const before = new Set(S.bf); await runSteps([{t:"tokenCopy", n:"a", who:"it"}], c, {last:c});
+      S.bf.filter(x => !before.has(x)).forEach(t => { t.tap = true; chosen.set(t.u, pid); attackers.push(t); S.attacking = [...(S.attacking || []), t.u]; S.delayed = [...(S.delayed || []), {when:"end", action:"exile", u:t.u, n:t.n, src:`${c.n} (Myriad)`}]; act(`${c.n}: Myriad – Token-Kopie greift ${displayName(pid)} an`); });
+    }
+  }
 }
 function mobilize(attackers, chosen){
   const add = [];
