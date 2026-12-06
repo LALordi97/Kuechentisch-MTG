@@ -2407,7 +2407,7 @@ function castFromHand(c, plan, extra){
   const fromCz = BOT.cz.includes(c);
   if(fromCz){ BOT.cz.splice(BOT.cz.indexOf(c), 1); BOT.cmdCasts++; c.cmdr = true; }
   else BOT.hand.splice(BOT.hand.indexOf(c), 1);
-  if(isPermanentType(c)){ c.sick = true; c.tap = false; BOT.bf.push(c); if(/\bPlaneswalker\b/.test(c.type || "") && c.loy != null && !(c.c > 0)){ c.c = parseInt(c.loy, 10) || 0; c.cn = "loyalty"; } botEnterState(c); botAuraAttach(c); } // Loyalität, Auren (Nacht 29.11.2026)
+  if(isPermanentType(c)){ c.sick = true; c.tap = false; BOT.bf.push(c); if(/\bPlaneswalker\b/.test(c.type || "") && c.loy != null && !(c.c > 0)){ c.c = oppCtrHalf(parseInt(c.loy, 10) || 0, c); c.cn = "loyalty"; } botEnterState(c); botAuraAttach(c); } // Loyalität, Auren (Nacht 29.11.2026)
 }
 /* KI verbessern (29.11.2026): Auren und Ausrüstung der KI wirken auf ihre Kreaturen (und KI-Auren auf meine) */
 function attachPool(){
@@ -2513,7 +2513,7 @@ function botPlaneswalkers(){
     const minusRem = abs.filter(a => a.cost < 0 && a.fx.rem && p.c + a.cost > 0 && (a.fx.remT ? threatScore(a.fx.remT) >= 2.5 : true)).sort((a, b) => a.cost - b.cost)[0];
     const plus = abs.filter(a => a.cost >= 0).sort((a, b) => (known(b) - known(a)) || (b.cost - a.cost))[0];
     const ab = lethalBurn || minusRem || plus; if(!ab) return;
-    p.c += ab.cost; p.loyKey = turnKey();
+    p.c += ab.cost > 0 ? oppCtrHalf(ab.cost, p) : ab.cost; p.loyKey = turnKey();
     botLog(`${p.n}: ${ab.cost > 0 ? "+" : ""}${ab.cost} – ${ab.text.slice(0, 140)} (Loyalität ${p.c})`);
     const fx = ab.fx;
     if(fx.rem && fx.rem.kind === "edict"){ const t = myCreatures().sort((a, b) => threatScore(a) - threatScore(b))[0]; if(t){ botLog(`${p.n}: du opferst ${t.n}`); moveCard(t.u, "gy"); } }
@@ -2671,7 +2671,7 @@ function botEnterState(c){
   const SELF = selfPat(c), t = noReminder(String(c.o || ""));
   if(new RegExp(`^(?:${SELF}|this (?:creature|artifact|enchantment|permanent|vehicle)) enters tapped\\.?$`, "im").test(t)){ c.tap = true; botLog(`${c.n} kommt getappt ins Spiel`); }
   const m = t.match(new RegExp(`^(?:${SELF}|this (?:creature|artifact|permanent|vehicle)) enters (?:the battlefield )?with (an?|one|two|three|four|five|six|\\d+) \\+1\\/\\+1 counters? on it\\.?$`, "im"));
-  if(m && isCreature(c)){ const n = nWord(m[1]) || +m[1] || 0; if(n){ c.c = (c.c || 0) + n; botLog(`${c.n} kommt mit ${n} +1/+1-Marke(n)`); } }
+  if(m && isCreature(c)){ const n = oppCtrHalf(nWord(m[1]) || +m[1] || 0, c); if(n){ c.c = (c.c || 0) + n; botLog(`${c.n} kommt mit ${n} +1/+1-Marke(n)`); } }
 }
 /* KI verbessern (01.12.2026): Länder der KI, die getappt ins Spiel kommen (wie enterTapped bei mir) */
 function botLandTapped(c){
@@ -3550,6 +3550,9 @@ async function botTurn(){
   }
 }
 /* --- Kampf (gegen KI und Mitspieler) --- */
+/* Sting, the Glinting Dagger: Erstschlag, solange die ausgerüstete Kreatur einen Goblin oder Ork blockt oder von ihm geblockt wird (Nacht 06.12.2026) */
+const STING_RE = /^Equipped creature has first strike as long as it's blocking or blocked by a Goblin or Orc\.?$/m;
+function stingFS(x, y){ if(!x || !y || !(typeMatch(y, "Goblin") || typeMatch(y, "Orc"))) return false; const all = [...(S.bf || []), ...((typeof BOT !== "undefined" && BOT && BOT.bf) || [])]; return all.some(e => e && !e.fd && e.eq === x.u && STING_RE.test(e.o || "")); }
 function computeCombat(attackers, blocks){
   const lines = []; let dmg = 0, gain = 0, cmdDmg = 0;
   const deadA = [], deadB = [], hits = [], links = [], dealt = [], to1 = []; // links: Spirit Link, Armadillo Cloak; dealt: Enrage (Nacht 05.12.2026)
@@ -3561,7 +3564,7 @@ function computeCombat(attackers, blocks){
     if(!b && MASTER_RE.test(noReminder(a.o || "")) && !a.noAb){ to1.push(a); lines.push(`${a.n}: nicht geblockt – Leben des Verteidigers wird 1, kein Kampfschaden`); return; } // Master of Cruelties (Nacht 05.12.2026)
     if(!b){ if(ap > 0) links.push({c:a, n:ap}); dmg += ap; if(a.cmdr) cmdDmg += ap; if(ap > 0) hits.push({a, amount:ap}); lines.push(fogged(a) ? `${a.n}: Kampfschaden verhindert` : `${a.n} trifft für ${ap}`); return; }
     const bp = fogged(b) ? 0 : archDmg(power(b), S.bf.includes(b)); // Nacht 05.12.2026
-    const aFirst = kwHas(a, "first strike") || kwHas(a, "double strike"), bFirst = kwHas(b, "first strike") || kwHas(b, "double strike");
+    const aFirst = kwHas(a, "first strike") || kwHas(a, "double strike") || stingFS(a, b), bFirst = kwHas(b, "first strike") || kwHas(b, "double strike") || stingFS(b, a);
     const lethalTo = (src, d, tgt) => (d = templeCap(tgt, d)) > 0 && !kwHas(tgt, "indestructible") && !(isCreature(tgt) && S.bf.includes(tgt) && myCreaturesShielded()) && (d >= tough(tgt) || kwHas(src, "deathtouch"));
     let bDies = false, aDies = false;
     if(aFirst && !bFirst){ bDies = lethalTo(a, ap, b); if(!bDies) aDies = lethalTo(b, bp, a); }
@@ -3886,7 +3889,7 @@ function botReceiveCombat(m){
 }
 /* KI blockt: Ausgang eines Einzelblocks mit Erstschlag, Doppelschlag, Todesberührung und Unzerstörbarkeit (KI verbessern, 20.11.2026) */
 function blockOutcome(a, b){
-  const fs = c => kwHas(c, "first strike") || kwHas(c, "double strike");
+  const fs = c => kwHas(c, "first strike") || kwHas(c, "double strike") || stingFS(c, c === a ? b : a);
   const dies = (src, tgt, d) => d > 0 && !kwHas(tgt, "indestructible") && (d >= tough(tgt) || kwHas(src, "deathtouch"));
   let ha = 0, hb = 0, aDead = false, bDead = false;
   const step = first => {
@@ -5064,15 +5067,24 @@ function night04Kw(c, k){
 }
 const CONSTRICTOR_RE = /^If one or more counters would be put on an artifact or creature you control, that many plus one of each of those kinds of counters are put on that permanent instead\.?$/m; // Winding Constrictor (Nacht 04.12.2026)
 const CONSTRICTOR2_RE = /^If you would get one or more counters, you get that many plus one of each of those kinds of counters instead\.?$/m; // Winding Constrictor: Spielermarken (Gift, Energie, Erfahrung, Strahlung)
-function meCtrPlus(n, kind){ n = +n || 0; if(!(n > 0) || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return n; const w = S.bf.filter(x => !x.fd && !x.noAb && CONSTRICTOR2_RE.test(x.o || "")); if(!w.length) return n; act(`${w.map(x => x.n).join(", ")}: ${n + w.length} statt ${n} ${kind || "Marken"}`); return n + w.length; }
-function plusCtrN(c, n, entering){
+const VORINCLEX_RE = /^If you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead\.?$/m; // Vorinclex, Innkeeper's Talent Level 3 (Nacht 06.12.2026)
+const DANNY_RE = /^Creatures you control have "Whenever one or more counters are put on this creature for the first time each turn, draw a card\."\.?$/m; // Danny Pink (Nacht 06.12.2026)
+const VORINCLEX_HALF_RE = /^If an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down\.?$/m;
+function vorinclexMine(){ return typeof S !== "undefined" && S && Array.isArray(S.bf) ? S.bf.filter(x => !x.fd && !x.noAb && VORINCLEX_RE.test(x.o || "")) : []; }
+/* Doubling Season und Vorinclex für beliebige Marken auf meinen bleibenden Karten (Loyalität usw.) */
+function anyCtrMult(n, c){ n = +n || 0; if(!(n > 0) || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return n; const d = S.bf.filter(x => !x.fd && x !== c && (DSEASON_RE.test(x.o || "") || (!x.noAb && VORINCLEX_RE.test(x.o || "")))); if(!d.length) return n; const r = n * 2 ** d.length; act(`${d.map(x => x.n).join(", ")}: ${r} statt ${n} Marken${c ? ` auf ${c.n}` : ""}`); return r; }
+/* Vorinclex: Gegner (KI) legen nur halb so viele Marken */
+function oppCtrHalf(n, c){ n = +n || 0; if(!(n > 0) || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return n; const v = S.bf.filter(x => !x.fd && !x.noAb && VORINCLEX_HALF_RE.test(x.o || "")); if(!v.length) return n; let r = n; v.forEach(() => { r = Math.floor(r / 2); }); if(typeof botLog === "function") botLog(`${v.map(x => x.n).join(", ")}: ${r} statt ${n} Marken${c ? ` auf ${c.n}` : ""}`); return r; }
+function meCtrPlus(n, kind){ n = +n || 0; if(!(n > 0) || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return n; const w = S.bf.filter(x => !x.fd && !x.noAb && CONSTRICTOR2_RE.test(x.o || "")); const v = vorinclexMine(); if(!w.length && !v.length) return n; const r = (n + w.length) * 2 ** v.length; act(`${[...w, ...v].map(x => x.n).join(", ")}: ${r} statt ${n} ${kind || "Marken"}`); return r; }
+function plusCtrN(c, n, entering){ const r = plusCtrN0(c, n, entering); if(c && typeof c === "object") c._lastPlus = r; return r; } // Nacht 06.12.2026: Anzahl für «that many» (Simic Ascendancy)
+function plusCtrN0(c, n, entering){
   n = +n || 0;
   if(!(n > 0) || !c || typeof S === "undefined" || !S || !Array.isArray(S.bf) || (!entering && !S.bf.includes(c))) return n;
   if(c.cn && c.cn !== "+1/+1") return n;
   if(/\bPlaneswalker\b/.test(c.type || "") && !isCreature(c)) return n;
   const cre = isCreature(c), mods = S.bf.filter(x => !x.fd && !(entering && x === c));
   const plus = mods.filter(x => { if(CONSTRICTOR_RE.test(x.o || "")) return cre || /\bArtifact\b/.test(c.type || ""); const m = String(x.o || "").match(PLUS1_RE); if(m) return cre || m[1].toLowerCase() === "permanent"; const t = String(x.o || "").match(PLUS1_TYPES_RE); return !!t && cre && t[1].split(/,\s*(?:or\s+)?|\s+or\s+/).filter(Boolean).some(ty => typeMatch(c, ty)); });
-  const dbl = mods.filter(x => (cre && TWICE_CTR_RE.test(x.o || "")) || DSEASON_RE.test(x.o || ""));
+  const dbl = mods.filter(x => (cre && TWICE_CTR_RE.test(x.o || "")) || DSEASON_RE.test(x.o || "") || (!x.noAb && VORINCLEX_RE.test(x.o || "")));
   if(!plus.length && !dbl.length) return n;
   const n0 = n; n += plus.length; n *= 2 ** dbl.length;
   act(`${[...plus, ...dbl].map(x => x.n).join(", ")}: ${n} statt ${n0} +1/+1-Marke${n0 > 1 ? "n" : ""} auf ${c.n}`);
@@ -5751,6 +5763,7 @@ function manaChoices1(c){
 function manaChoicesD(c){
   if(c && /Add one mana of the last noted type/i.test(c.o || "")) return c.noted && (c.c || 0) > 0 ? [{add:[c.noted], cost:0, sac:false, life:0, pain:0, removeCtr:1}] : [];
   { const fe = c && noReminder(c.o || "").match(/^\{T\}: Add \{([WUBRGC])\} for each (\w+) counter on this (?:artifact|creature|permanent)\.?$/m); if(fe){ const n = Math.max(0, (!c.cn || c.cn === fe[2].toLowerCase()) ? (c.c || 0) : 0); return n ? [{add:Array(n).fill(fe[1]), cost:0, sac:false, life:0, pain:0, noTap:false}] : []; } } // Everflowing Chalice (Nacht 05.12.2026)
+  { const ac = c && noReminder(c.o || "").match(/^\{T\}: Choose a color\. Add one mana of that color for each (\w+) counter on this (?:artifact|creature|permanent)\.?$/m); if(ac){ const n = Math.max(0, (!c.cn || c.cn === ac[1].toLowerCase()) ? (c.c || 0) : 0); return n ? ["W", "U", "B", "R", "G"].map(k => ({add:Array(n).fill(k), cost:0, sac:false, life:0, pain:0, noTap:false})) : []; } } // Astral Cornucopia (Nacht 06.12.2026)
   const base = manaChoices0(c);
   const grants = [];
   if(esikaFor(c)) grants.push("{T}: Add one mana of any color.");
@@ -6384,6 +6397,11 @@ function matchStep2(p, src, full, SELF){
   p = p.replace(/^you (create|search|return|exile|destroy|scry|surveil|mill|sacrifice|shuffle)\b/i, "$1");
   const repeat = /repeat this process/i.test(full || "");
   p = p.replace(/^(he|she) deals /i, "it deals ");
+  // Nacht 06.12.2026
+  if(/^each player shuffles the cards from their hand into their library$/i.test(p) && /then draws that many cards/i.test(full || "")) return [{t:"psyche"}]; // Molten Psyche
+  if(/^(?:then )?draws that many cards$/i.test(p) && /^Each player shuffles the cards from their hand into their library, then draws that many cards/im.test(full || "")) return [{t:"skip"}];
+  if(/^if you control three or more artifacts, .+ deals damage to each opponent equal to the number of cards that player has drawn this turn$/i.test(p)) return [{t:"psycheDmg"}];
+  if((m = p.match(/^you may have that player lose (\d+) life$/i))) return [{t:"evPlayerLose", n:+m[1], may:true, text:`Gegner verliert ${m[1]} Leben`}]; // Bloodchief Ascension
   // Nacht 03.12.2026
   if(/^switch target creature's power and toughness until end of turn$/i.test(p)) return [{t:"swapPT", n:1}]; // Twisted Image
   if(/^target creature an opponent controls doesn't untap during its controller's next untap step$/i.test(p)) return [{t:"freezeTgt", who:"target creature an opponent controls"}]; // Skyline Cascade
@@ -6927,6 +6945,7 @@ function matchStep2(p, src, full, SELF){
   if(/^(?:arrest — )?detain target creature an opponent controls$/i.test(p)) return [{t:"detain"}];
   if(/^you may choose new targets for the copy$/i.test(p) || /^\(a copy of a permanent spell becomes a token\.?\)$/i.test(p)) return [{t:"skip"}];
   if(/^untap that land$/i.test(p)) return [{t:"untapEv"}];
+  if(/^untap equipped creature$/i.test(p)) return [{t:"untapEquipped"}]; // Sting (Nacht 06.12.2026)
   if(/^choose an opponent with the highest life total among your opponents$/i.test(p)) return [{t:"pickHighOpp"}];
   if(/^that player loses (\d+) life$/i.test(p) && ctxHint(full)) return [{t:"evPlayerLose", n:+p.match(/(\d+)/)[1]}];
   if(/^power, or toughness equal to the chosen number$/i.test(p)) return [{t:"skip"}];
@@ -7521,7 +7540,7 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(new RegExp(`^return ${TGT_RE} (.+?) to (?:its|their) owner'?s?'? hands?$`, "i")))) return [W({t:"targetAct", act:"bounce", opt:!!m[1], who:"target " + m[2]})];
   if((m = p.match(/^return (up to (?:one|two|three) )?(?:target )?(.+?) from your graveyard to (your hand|the battlefield)( tapped)?$/i))) return [W({t:"gyReturn", totalMv:(m[2].match(/total mana value (\d+) or less/i) || [])[1] ? +m[2].match(/total mana value (\d+) or less/i)[1] : null, who:m[2].replace(/\bcards?\b/g, "").replace(/with total mana value \d+ or less/i, "").trim(), dest:/hand/i.test(m[3]) ? "hand" : "bf", tapped:!!m[4], n:m[1] ? nWord(m[1].split(" ")[2]) : 1})];
   // Marken
-  if((m = p.match(new RegExp(`^put (a|an|one|two|three|four|five|x|\\d+) (?!\\+1/\\+1)(\\S+) counters? on (?:${SELF}|this \\w+)$`, "i")))) return [W({t:"selfCounter", n:m[1]})];
+  if((m = p.match(new RegExp(`^put (a|an|one|two|three|four|five|x|\\d+|that many) (?!\\+1/\\+1)(\\S+) counters? on (?:${SELF}|this \\w+)$`, "i")))) return [W({t:"selfCounter", n:m[1] === "that many" ? "that much" : m[1]})];
   if((m = p.match(new RegExp(`^put (a|an|one|two|three|four|five|x|\\d+|that many) \\+1/\\+1 counters? on (${SELF}|this creature|him|her|it|each creature you control|${TGT_RE} .+)$`, "i")))){
     if(m[1] === "that many") m[1] = "that much";
     const w = m[2];
@@ -10685,6 +10704,19 @@ async function runSteps(steps, src, ctx = {}){
         for(const ab of parseAbilities(copy).filter(a => a.kind === "spell")) await runAbility(copy, ab, {});
         break;
       }
+      case "psyche": { // Molten Psyche (Nacht 06.12.2026)
+        const k = S.hand.length; S.library = shuffle([...S.library, ...S.hand]); S.hand = []; act(`${src.n}: mischt die Hand (${k}) in die Bibliothek`); if(k) draw(k);
+        src._psyche = {};
+        for(const o of liveOpps()){ const key = `oppDraw|${o.id}|${turnKey()}`, b0 = OPP_COUNT[key] || 0; const r = await requestOpp(o.id, {kind:"handShuffleDraw", src:src.n}); await new Promise(res => setTimeout(res, 30)); const seen = (OPP_COUNT[key] || 0) - b0, n = r && r.ok ? (+r.n || 0) : 0; src._psyche[o.id] = Math.max(0, n - seen); act(`${src.n}: ${o.name} mischt die Hand in die Bibliothek und zieht ${n}`); }
+        break;
+      }
+      case "psycheDmg": {
+        const arts = S.bf.filter(c => !c.fd && /\bArtifact\b/.test(c.type || "")).length;
+        if(arts < 3){ act(`${src.n}: Metalcraft – nur ${arts} Artefakt(e), kein Schaden`); break; }
+        for(const o of liveOpps()){ const n = (OPP_COUNT[`oppDraw|${o.id}|${turnKey()}`] || 0) + ((src._psyche || {})[o.id] || 0); if(n > 0){ hitOpponent(o.id, {kind:"damage", amount:n, src:src.n}); act(`${src.n}: ${n} Schaden an ${o.name} (diesen Zug gezogene Karten)`); } }
+        delete src._psyche; break;
+      }
+      case "untapEquipped": { const c = src.eq && S.bf.find(x => x.u === src.eq); if(c && c.tap){ c.tap = false; act(`${src.n}: enttappt ${c.n}`); } break; } // Sting (Nacht 06.12.2026)
       case "untapEv": { const c = ctx.ev && ctx.ev.c; if(c && S.bf.includes(c)){ c.tap = false; act(`${src.n}: enttappt ${c.n}`); } break; }
       case "evPlayerLose": { const pid = ctx.ev && ctx.ev.pid; if(pid && pid !== me.id){ hitOpponent(pid, {kind:"loss", amount:st.n, src:src.n}); act(`${src.n}: ${oppByPid(pid)} verliert ${st.n} Leben`); } break; }
       case "ctrTokens": { const m = String(src.o || "").match(/for each (\w+) counter on it, create (?:an?|one) (.+?) tokens?(?: with (.+?))?\.?$/im); const n = Math.max(0, src.lastC ?? src.c ?? 0); if(m && n) await makeTokens({n:String(n), desc:m[2], extra:m[3] || "", tapped:false}, src, ctx); act(`${src.n}: ${n} Token`); break; }
@@ -13218,6 +13250,7 @@ function trigMatches(ab, src, ev){
   if(/^a player or permanent becomes the target of an ability you control$/i.test(cond)) return ev.kind === "abilTarget";
   if(/^this creature becomes the target of a spell an opponent controls$/i.test(cond)) return false;
   if(/^one or more \+1\/\+1 counters are put on (?:this creature|[^ ]+)$/i.test(cond)) return ev.kind === "countersOn" && ev.c === src;
+  if(/^one or more \+1\/\+1 counters are put on a creature you control$/i.test(cond)) return ev.kind === "countersOn" && !!ev.c && S.bf.includes(ev.c) && isCreature(ev.c) && (!ev.c.cn || ev.c.cn === "+1/+1"); // Simic Ascendancy (Nacht 06.12.2026)
   if(/^an opponent attacks with creatures$/i.test(cond)) return ev.kind === "attackedYou"; // Mangara (Nacht 26.11.2026)
   if(/^a player casts their second spell each turn$/i.test(cond)) return (ev.kind === "cast" && spellsThisTurn() === 2) || (ev.kind === "oppCast" && ev.nth === 2);
   if(/^an opponent attacks you with two or more creatures$/i.test(cond) && /^draws their second card each turn, or casts their second spell each turn/i.test(ab.text || "")) return (ev.kind === "attackedYou" && (ev.n || 0) >= 2) || (ev.kind === "oppDraw" && ev.nth === 2) || (ev.kind === "oppCast" && ev.nth === 2);
@@ -13226,6 +13259,7 @@ function trigMatches(ab, src, ev){
   if(/^a land you control enters tapped$/i.test(cond)) return ev.kind === "enter" && !ev.opp && !!ev.c && isLand(ev.c) && !!ev.c.tap;
   if(/^you attack with this creature and\/or your commander$/i.test(cond)) return ev.kind === "attack" && ev.first && (S.attacking || []).some(u => u === src.u || (S.bf.find(x => x.u === u) || {}).cmdr);
   if(ev.kind === "block") return (ev.c === src && new RegExp(`^(?:this creature|${SELF}) blocks$`, "i").test(cond)) || (/^a creature you control blocks$/i.test(cond) && S.bf.includes(ev.c));
+  if(/^a card is put into an opponent's graveyard from anywhere$/i.test(cond)) return ev.kind === "oppToGy" && !!ev.pid; // Bloodchief Ascension (Nacht 06.12.2026)
   { const om = cond.match(/^an? ([a-z ]+?) an opponent controls enters( untapped)?$/i);
     if(om) return ev.kind === "enter" && !!ev.opp && om[1].split(/\s+or\s+/).some(d => new RegExp(`\\b${d}\\b`, "i").test(ev.c.type || "")) && (!om[2] || !ev.c.tap); }
   if(ev.kind === "exploit") return /^(?:a creature you control|you) exploits? a creature$/i.test(cond) || (new RegExp(`^(?:this creature|${SELF}) exploits a (?:creature|nontoken creature)$`, "i").test(cond) && ev.c === src);
@@ -13308,6 +13342,9 @@ function interveningIf(text, src, opts){
   let k;
   if((k = c.match(/^you have exactly (\w+) cards in your hand$/))) ok = S.hand.length === (nWord(k[1]) || NUMW2[k[1]] || +k[1]); // Triskaidekaphile (Nacht 02.12.2026)
   else if(/^an opponent lost life this turn$/.test(c)) ok = liveOpps().some(o => lifeLostThisTurn(o.id) > 0); // Vampire Socialite (Nacht 02.12.2026)
+  else if((k = c.match(/^an opponent lost (\d+|one|two|three|four|five) or more life this turn$/))) ok = liveOpps().some(o => lifeLostThisTurn(o.id) >= (nWord(k[1]) || +k[1])); // Bloodchief Ascension (Nacht 06.12.2026)
+  else if((k = c.match(/^(?:this (?:creature|enchantment|artifact|land|permanent)|it) has (\w+) or more ([a-z+/1-]+) counters on it$/))){ const n = nWord(k[1]) || +k[1] || 0, kind = k[2]; ok = !!src && S.bf.includes(src) && (SEP_CTR.includes(kind) ? (src[kind] || 0) : (kind === "+1/+1" ? (!src.cn || src.cn === "+1/+1") : (!src.cn || src.cn === kind)) ? (src.c || 0) : 0) >= n; } // Bloodchief Ascension, Simic Ascendancy (Nacht 06.12.2026)
+  else if(/^that player controls more lands than you$/.test(c)){ const pid = (opts && opts.pid) || (opts && opts.ev && opts.ev.pid); const bfo = !pid ? null : isBotId(pid) ? botOf(pid).bf : ((others[pid] || {}).bf || []); ok = !!bfo && bfo.filter(x => x && isLand(x)).length > S.bf.filter(x => !x.fd && isLand(x)).length; } // Archaeomancer's Map (Nacht 06.12.2026)
   else if(/^one or more players being attacked are poisoned$/.test(c)){ const e = opts && opts.ev; ok = !!e && (e.kind === "attackedYou" ? (S.poison || 0) > 0 : Object.values(S.atkTo || {}).some(pid => pid && pid !== me.id && oppPoison(pid) > 0)); } // Norn's Decree (Nacht 05.12.2026)
   else if((k = c.match(/^you have at least (\d+) life more than your starting life total$/))) ok = S.life >= (S.startLife || ((S.cz || []).length || String(S.cmdText || "").trim() || S.bf.some(x => x.cmdr) ? 40 : 20)) + +k[1]; // Angel of Destiny (Nacht 05.12.2026)
   else if(/^you have the city's blessing$/.test(c)) ok = !!S.blessing; // Twilight Prophet (Nacht 02.12.2026)
@@ -13623,6 +13660,8 @@ function abilEvent(ev, extraSrc){
   if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c) && ev.c.fireb && ev.c.fireb.key === turnKey()){ S.pool.R = (S.pool.R || 0) + ev.c.fireb.n; act(`${ev.c.n}: Firebending ${ev.c.fireb.n} – +${"{R}".repeat(ev.c.fireb.n)} bis Ende des Kampfes`); } // Fire Nation Palace
   if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c) && !ev.c.noAb){ const fb = String(ev.c.o || "").match(FIREBEND_RE); if(fb){ S.pool.R = (S.pool.R || 0) + +fb[1]; act(`${ev.c.n}: Firebending ${fb[1]} – +${"{R}".repeat(+fb[1])} bis Ende des Kampfes`); } } // Nacht 23.11.2026
   if(ev && ev.kind === "cast" && ev.c) LAST_CAST = ev.c;
+  if(ev && ev.kind === "countersOn" && ev.c && ev.much == null) ev.much = ev.c._lastPlus || 1; // Simic Ascendancy: «that many» (Nacht 06.12.2026)
+  if(ev && ev.kind === "countersOn" && ev.c && S.bf.includes(ev.c) && isCreature(ev.c) && ev.c._dannyKey !== turnKey()){ const dp = S.bf.filter(x => !x.fd && !x.noAb && DANNY_RE.test(x.o || "")); if(dp.length){ ev.c._dannyKey = turnKey(); draw(dp.length); act(`${dp.map(x => x.n).join(", ")}: erstmals Marken auf ${ev.c.n} diesen Zug – du ziehst ${dp.length}`); } } // Danny Pink (Nacht 06.12.2026)
   if(ev && ev.kind === "youDiscard" && ev.c && !ev.c.noAb && /^Madness\s*(?:\{[^}]+\})+/m.test(noReminder(ev.c.o || ""))){ const mc0 = ev.c; queued(() => madnessCast(mc0)); } // Madness (Nacht 05.12.2026)
   if(ev && ev.kind === "cast" && ev.c && typeof S !== "undefined" && S.bf && S.bf.some(y => kwInst(y, "extort"))){ const sp = ev.c; queued(() => extortOnCast(sp)); } // Extort (Nacht 05.12.2026)
   if(ev && ev.kind === "oppCast" && ev.c && /\{[^}]*U[^}]*\}/.test(ev.c.mc || "")) S.oppBlueKey = turnKey();
@@ -13916,6 +13955,7 @@ async function activateLoyalty(c, ab){
   let n;
   if(/X/.test(v)){ const x = await askNumber(`${c.n}: Wert für X`, ab.line); if(x == null) return; n = v.startsWith("-") ? -x : x; }
   else n = parseInt(v, 10);
+  if(n > 0) n = anyCtrMult(n, c); // Doubling Season, Vorinclex (Nacht 06.12.2026)
   if((c.c || 0) + n < 0){ toast(`${esc(c.n)} hat nur ${c.c || 0} Loyalität.`); return; }
   c.c = (c.c || 0) + n; c.loyUsed = turnKey();
   act(`${c.n}: ${n >= 0 ? "+" : ""}${n} (Loyalität ${c.c}): ${ab.text.slice(0, 120)}`);
@@ -14143,6 +14183,7 @@ async function pwEnter(c){
   if(l == null || !Number.isFinite(l)) l = await askNumber(`${c.n}: Startloyalität`, "Die Startloyalität steht unten rechts auf der Karte. (Lade das Deck neu, dann kennt die App sie selbst.)");
   if(l == null) return;
   if(/^Compleated\b/m.test(c.o || "") && c.phyLifeN > 0){ const l0 = l; l = Math.max(0, l - 2 * c.phyLifeN); act(`${c.n}: Compleated – Leben statt Mana bezahlt, ${l0 - l} Loyalität weniger`); } // Nacht 04.12.2026
+  l = anyCtrMult(l, c); // Doubling Season, Vorinclex (Nacht 06.12.2026)
   c.c = l; c.cn = "loyalty"; act(`${c.n} kommt mit ${l} Loyalität ins Spiel`); commit();
 }
 /* Gegner: Zauber gewirkt (Stapel) und Karten gezogen */
@@ -14161,6 +14202,15 @@ function oppLifeScan(){ // Nacht 04.12.2026: Lebensgewinn der Gegner (Wedding Ri
     if(id === me.id || !o) return; const l = Number(o.life); if(!Number.isFinite(l)) return;
     const prev = OPP_LIFE[id]; OPP_LIFE[id] = l;
     if(prev != null && l > prev) abilEvent({kind:"oppGain", opp:true, pid:id, much:l - prev});
+  });
+}
+const OPP_GY = {};
+function oppGyScan(){ // Nacht 06.12.2026: Karten, die in den Friedhof eines Gegners kommen (Bloodchief Ascension)
+  Object.entries(others).forEach(([id, o]) => {
+    if(id === me.id || !o || !Array.isArray(o.gy)) return;
+    const cur = new Set(o.gy.filter(x => x && !x.tok).map(x => x.u)), prev = OPP_GY[id]; OPP_GY[id] = cur;
+    if(!prev) return;
+    o.gy.filter(x => x && !x.tok && !prev.has(x.u)).forEach(x => abilEvent({kind:"oppToGy", opp:true, pid:id, c:x}));
   });
 }
 function oppDrawScan(){
@@ -14182,6 +14232,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
+  VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, STING_RE, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026
   NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, TEMPLE_RE, GOLDSPAN_RE, TITHES_ATK_RE, TITHES_BLK_RE, UMBRA_RE, /^Enchanted creature gets \+1\/\+1 and has "Whenever this creature deals damage to an opponent, you may draw a card\."\.?$/, // Nacht 05.12.2026 (Snake Umbra: Bonus über attachBoost, Auslöser über die verliehenen Auslöser in abilEvent)
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
   /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
@@ -14472,6 +14523,7 @@ function receiveReq(m){
     }); reply({pile: pile === "down" ? "down" : "up"}); }); return; }
   if(q.kind === "tutorHand"){ queuedNow(async () => { const ctx = {}; await searchStep({what:"a card", rest:"reveal it, put it into your hand"}, {n:`${by}: ${src}`}, ctx); const c = (ctx.searched || [])[0]; if(c) act(`zeigt ${c.n} und nimmt sie auf die Hand (${by}: ${src})`); commit(); reply({ok:true, card:c ? c.n : null}); }); return; }
   if(q.kind === "shuffleDraw"){ const n = Math.max(0, Math.min(10, parseInt(q.n, 10) || 0)); S.library = shuffle([...S.library, ...S.hand, ...S.gy]); S.hand = []; S.gy = []; act(`mischt Hand und Friedhof in die Bibliothek (${by}: ${src})`); if(n) draw(n); commit(); reply({ok:true}); return; }
+  if(q.kind === "handShuffleDraw"){ const k = S.hand.length; S.library = shuffle([...S.library, ...S.hand]); S.hand = []; if(k) draw(k); act(`mischt die Hand (${k}) in die Bibliothek und zieht ${k} (${by}: ${src})`); commit(); reply({ok:true, n:k}); return; } // Molten Psyche (Nacht 06.12.2026)
   if(q.kind === "wheel7"){ const k = S.hand.length; S.gy.push(...S.hand.splice(0)); draw(7); act(`wirft ${k} Karten ab und zieht sieben (${by}: ${src})`); commit(); reply({ok:true}); return; }
   if(q.kind === "giveExiled"){
     const c = S.ex.find(x => x.u === q.u);
@@ -14689,6 +14741,7 @@ function botReq(m){
   if(q.kind === "pickPile"){ const up = Array.isArray(q.up) ? q.up : [], dn = Math.max(0, parseInt(q.downN, 10) || 0); const val = up.reduce((a, c) => a + (/\bLand\b/.test(c.type || "") ? 1 : 1 + (Number(c.cmc) || 0) / 2), 0); const pile = val <= dn * 2 ? "up" : "down"; botLog(`gibt den ${pile === "down" ? "verdeckten" : "offenen"} Stapel`); reply({pile}); return; }
   if(q.kind === "tutorHand"){ const c = [...BOT.library].sort((a, b) => (isLand(a) - isLand(b)) || ((b.cmc || 0) - (a.cmc || 0)))[0]; if(c){ BOT.library.splice(BOT.library.indexOf(c), 1); BOT.hand.push(c); } BOT.library = shuffle(BOT.library); botLog(c ? `sucht ${c.n} und nimmt sie auf die Hand` : "findet nichts"); botChanged(); reply({ok:!!c, card:c ? c.n : null}); return; }
   if(q.kind === "shuffleDraw"){ const n = Math.max(0, parseInt(q.n, 10) || 0); BOT.library = shuffle([...BOT.library, ...BOT.hand, ...BOT.gy]); BOT.hand = []; BOT.gy = []; if(n) botDraw(n); botLog(`mischt Hand und Friedhof in die Bibliothek und zieht ${n}`); botChanged(); reply({ok:true}); return; }
+  if(q.kind === "handShuffleDraw"){ const k = BOT.hand.length; BOT.library = shuffle([...BOT.library, ...BOT.hand]); BOT.hand = []; if(k) botDraw(k); botLog(`mischt die Hand (${k}) in die Bibliothek und zieht ${k}`); botChanged(); reply({ok:true, n:k}); return; } // Molten Psyche (Nacht 06.12.2026)
   if(q.kind === "wheel7"){ BOT.gy.push(...BOT.hand.splice(0)); botDraw(7); botLog("wirft die Hand ab und zieht sieben"); botChanged(); reply({ok:true}); return; }
   if(q.kind === "giveExiled"){ const c = BOT.ex.find(x => x.u === q.u); if(c){ BOT.ex.splice(BOT.ex.indexOf(c), 1); botLog(`${c.n} wird aus dem Exil gespielt`); botChanged(); } reply(c ? {card:fullCard(c)} : null); return; }
   if(q.kind === "chooseCards"){
@@ -14905,7 +14958,7 @@ function lifeFloats(){
     } else if(!(id in lastLife)) lifeLogAdd(id, v.name, v.life);
     lastLife[id] = v.life;
   }
-  oppBoardScan(); oppStackScan(); oppDrawScan(); oppLifeScan();
+  oppBoardScan(); oppStackScan(); oppDrawScan(); oppLifeScan(); oppGyScan();
 }
 /* Ersatzeffekte beim Lebensgewinn: Rhox Faithmender, Boon Reflection, Alhammarret's Archive (doppelt),
    Angel of Vitality, Leyline of Hope (+1). Gibt zurück, wie viel Leben zusätzlich dazukommt. */
@@ -15330,7 +15383,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.05-19";
+const APP_VERSION = "2026.12.06-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
