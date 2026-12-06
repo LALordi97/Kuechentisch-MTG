@@ -487,7 +487,7 @@ function kaitoSync(){
     if(on && !c._kaitoO){ c._kaitoO = {type:c.type, pw:c.pw, tg:c.tg, kw:c.kw, o:c.o}; c.type = `${c.type.split("—")[0].trim()} Creature — ${g[2]}`; c.pw = +g[0]; c.tg = +g[1]; c.kw = [...(c.kw || []), g[3][0].toUpperCase() + g[3].slice(1)]; delete c._ab; }
     else if(!on && c._kaitoO){ Object.assign(c, c._kaitoO); delete c._kaitoO; delete c._ab; } });
 }
-function commit(){ try{ gyTrack(); }catch(e){} try{ kaitoSync(); if(!S.blessing && S.bf && S.bf.filter(x => !x.fd).length >= 10 && S.bf.some(x => !x.fd && /^Ascend\b/m.test(x.o || ""))){ S.blessing = true; act("erhält den Segen der Stadt (Ascend)"); } mycoSync(); (S.bf || []).forEach(c => { if(c._stO != null || /^\d+\+ \| /m.test(c.o || "")) stationApply(c); }); }catch(e){} try{ loopCheck(); }catch(e){ console.error(e); } try{ lostCheck(); }catch(e){} try{ const ba = $("#bArch"); if(ba){ ba.hidden = !archOn(); if(archOn()) ba.textContent = `Komplotte (${S.arch.deck.length})`; } }catch(e){} save(); undoNote(); renderAll(); schedulePush(); }
+function commit(){ try{ gyTrack(); }catch(e){} try{ dressSync(); }catch(e){ console.error(e); } try{ kaitoSync(); if(!S.blessing && S.bf && S.bf.filter(x => !x.fd).length >= 10 && S.bf.some(x => !x.fd && /^Ascend\b/m.test(x.o || ""))){ S.blessing = true; act("erhält den Segen der Stadt (Ascend)"); } mycoSync(); (S.bf || []).forEach(c => { if(c._stO != null || /^\d+\+ \| /m.test(c.o || "")) stationApply(c); }); }catch(e){} try{ loopCheck(); }catch(e){ console.error(e); } try{ lostCheck(); }catch(e){} try{ const ba = $("#bArch"); if(ba){ ba.hidden = !archOn(); if(archOn()) ba.textContent = `Komplotte (${S.arch.deck.length})`; } }catch(e){} save(); undoNote(); renderAll(); schedulePush(); }
 /* ---------- Rückgängig ---------- */
 // Vor jeder Aktion wird der eigene Spielstand gemerkt. Änderungen, die kurz hintereinander passieren, zählen als eine Aktion.
 const UNDO = {stack:[], last:null, lastT:0, restoring:false};
@@ -603,6 +603,7 @@ function manualMove(u, to, where){
 function moveCardRaw(u, to, where){
   const f = findCard(u); if(!f) return;
   const from = f.z, c = f.c;
+  if(to === "bf" && (from === "gy" || from === "library") && !isLand(c) && isPermanentType(c) && runestoneOn()){ toast(`<b>Weathered Runestone:</b> ${esc(c.n)} kann nicht aus ${from === "gy" ? "dem Friedhof" : "der Bibliothek"} ins Spiel kommen.`); act(`${c.n} bleibt im ${from === "gy" ? "Friedhof" : "Bibliothek"} (Weathered Runestone)`); return; }
   if(from === "bf" && to === "gy" && c.dieEx && c.dieEx === turnKey()){ to = "ex"; delete c.dieEx; } // Essence Burn (Nacht 23.11.2026)
   if(from === "bf" && to === "gy" && isCreature(c) && typeof oppBfCards === "function" && oppBfCards().some(x => x && !x.fd && LIESA_RE.test(x.o || ""))){ to = "ex"; act(`${c.n} wird stattdessen verbannt (Liesa)`); } // Nacht 26.11.2026
   if(to === "bf" && from !== "bf" && (from === "gy" || c._fromZone === "gy")) c.fromGyKey = turnKey(); // Kotis (Nacht 26.11.2026)
@@ -1074,6 +1075,7 @@ function renderOpps(){
 }
 
 function renderAll(){
+  try{ oppTapScan(); }catch(e){}
   const before = snapRects();
   renderMine(); renderOpps(); renderTurn(); renderStack();
   const mb = document.querySelector(".pboard.mine"); if(mb) mb.dataset.player = me.id;
@@ -2218,7 +2220,8 @@ function botDraw(n = 1){
   return true;
 }
 function botRemove(c){ const i = BOT.bf.indexOf(c); if(i >= 0) BOT.bf.splice(i, 1); }
-function botToZone(c, zone){ if(BOT.bf.includes(c)){ BOT.bf.filter(x => x !== c && x.eq === c.u).forEach(x => { delete x.eq; if(/\bAura\b/.test(x.type || "")){ botToZone(x, "gy"); botLog(`${x.n} kommt in den Friedhof (nichts mehr verzaubert)`); } }); delete c.eq; } if(zone === "gy" && c.dieEx && typeof turnKey === "function" && c.dieEx === turnKey()){ zone = "ex"; delete c.dieEx; } if(zone === "gy" && /\bCreature\b/.test(c.type || "") && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && typeof LIESA_RE !== "undefined" && LIESA_RE.test(x.o || "")) && BOT.bf.includes(c)) zone = "ex"; const reb = zone === "gy" && !c.tok && c.rebirth && typeof turnKey === "function" && c.rebirth === turnKey(); if(reb){ delete c.rebirth; botRemove(c); c.tap = true; c.c = 0; BOT.bf.push(c); return; } if(zone === "gy" && !c.tok && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && /^If a card would be put into an opponent's graveyard from anywhere, exile it instead/im.test(x.o || ""))) zone = "ex"; if(zone === "gy" && typeof S !== "undefined" && S.bf && sanctifierHits(c)) zone = "ex"; if(zone === "gy" && !c.tok && !c.noAb && BOT.bf.includes(c) && /\bCreature\b/.test(c.type || "") && typeof kwInst === "function"){ const und = kwInst(c, "undying") && !((c.c || 0) > 0), per = !und && kwInst(c, "persist") && !((c.c || 0) < 0); if(und || per){ botRemove(c); c.tap = false; c.sick = true; c.c = und ? 1 : -1; BOT.bf.push(c); botLog(`${c.n} kehrt zurück (${und ? "Undying" : "Persist"})`); return; } } /* KI: Undying, Persist (Nacht 05.12.2026) */ botRemove(c); c.tap = false; c.sick = false; c.c = 0; if(c.tok) return; if(zone === "gy" && typeof dauthiMine === "function" && dauthiMine()){ zone = "ex"; c.void = true; } (zone === "hand" ? BOT.hand : zone === "ex" ? BOT.ex : BOT.gy).push(c); }
+function botToZone(c, zone){
+  if(zone === "bf" && (BOT.gy.includes(c) || BOT.library.includes(c)) && !isLand(c) && isPermanentType(c) && typeof runestoneOn === "function" && runestoneOn()){ botLog(`${c.n} kann nicht ins Spiel kommen (Weathered Runestone)`); return; } if(BOT.bf.includes(c)){ BOT.bf.filter(x => x !== c && x.eq === c.u).forEach(x => { delete x.eq; if(/\bAura\b/.test(x.type || "")){ botToZone(x, "gy"); botLog(`${x.n} kommt in den Friedhof (nichts mehr verzaubert)`); } }); delete c.eq; } if(zone === "gy" && c.dieEx && typeof turnKey === "function" && c.dieEx === turnKey()){ zone = "ex"; delete c.dieEx; } if(zone === "gy" && /\bCreature\b/.test(c.type || "") && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && typeof LIESA_RE !== "undefined" && LIESA_RE.test(x.o || "")) && BOT.bf.includes(c)) zone = "ex"; const reb = zone === "gy" && !c.tok && c.rebirth && typeof turnKey === "function" && c.rebirth === turnKey(); if(reb){ delete c.rebirth; botRemove(c); c.tap = true; c.c = 0; BOT.bf.push(c); return; } if(zone === "gy" && !c.tok && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && /^If a card would be put into an opponent's graveyard from anywhere, exile it instead/im.test(x.o || ""))) zone = "ex"; if(zone === "gy" && typeof S !== "undefined" && S.bf && sanctifierHits(c)) zone = "ex"; if(zone === "gy" && !c.tok && !c.noAb && BOT.bf.includes(c) && /\bCreature\b/.test(c.type || "") && typeof kwInst === "function"){ const und = kwInst(c, "undying") && !((c.c || 0) > 0), per = !und && kwInst(c, "persist") && !((c.c || 0) < 0); if(und || per){ botRemove(c); c.tap = false; c.sick = true; c.c = und ? 1 : -1; BOT.bf.push(c); botLog(`${c.n} kehrt zurück (${und ? "Undying" : "Persist"})`); return; } } /* KI: Undying, Persist (Nacht 05.12.2026) */ botRemove(c); c.tap = false; c.sick = false; c.c = 0; if(c.tok) return; if(zone === "gy" && typeof dauthiMine === "function" && dauthiMine()){ zone = "ex"; c.void = true; } (zone === "hand" ? BOT.hand : zone === "ex" ? BOT.ex : BOT.gy).push(c); }
 
 /* --- Mana mit Farben --- */
 const COLORS = ["W","U","B","R","G"];
@@ -3702,6 +3705,7 @@ function resolveCombat(attackers, blocks, attackerIsBot){
     r.deadB.forEach(c => { if(!umbraSave(c)) moveCard(c.u, "gy"); }); // umbraSave: Nacht 05.12.2026
   } else {
     if(r.to1.length && BOT.life !== 1){ botLog(`${r.to1[0].n}: Leben wird 1 (war ${BOT.life})`); BOT.life = 1; } // Master of Cruelties (Nacht 05.12.2026)
+    if(r.dmg > 0 && mindskinOn()){ mindskinMill(r.dmg, "Kampfschaden"); r.dmg = 0; (r.hits || []).forEach(h => { h.amount = 0; }); }
     BOT.life -= r.dmg; S.life += r.gain;
     if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } // Toxic (Nacht 03.12.2026)
     combatHitEvents(r.hits, BOT_ID);
@@ -3747,7 +3751,7 @@ function cleanInfo(x){
 /* Block-Fenster; mehrere Angriffe werden nacheinander gezeigt */
 const BLOCKQ = []; let blockOpen = false;
 function blockDialog(attackers, title, keepIf){ return new Promise(resolve => { BLOCKQ.push({attackers, title, keepIf, resolve}); nextBlock(); }); }
-function openBlockDialog(attackers){ const b = BOT; return blockDialog(attackers, `${displayName(BOT_ID)} greift an`, a => b.bf.includes(a)); }
+function openBlockDialog(attackers){ (attackers || []).forEach(a => a && ATK_SEEN.add(a.u)); const b = BOT; return blockDialog(attackers, `${displayName(BOT_ID)} greift an`, a => b.bf.includes(a)); }
 function nextBlock(){
   if(blockOpen || !BLOCKQ.length) return;
   blockOpen = true;
@@ -3867,6 +3871,7 @@ function openAttackDialog(preTarget){
 async function receiveAttack(m){
   const attackers = (Array.isArray(m.attackers) ? m.attackers : []).slice(0, 40).map(cleanInfo).filter(Boolean);
   if(!attackers.length) return;
+  attackers.forEach(a => ATK_SEEN.add(a.u));
   abilEvent({kind:"attackedYou", n:attackers.length, pid:m.from, opp:true});
   const blocks = await blockDialog(attackers, `${String(m.by || "Ein Gegner").slice(0, 24)} greift dich an`, null);
   const list = [...blocks.entries()].map(([a, b]) => ({a, b: combatInfo(b)}));
@@ -3884,6 +3889,7 @@ function receiveBlocks(m){
   const blocks = new Map();
   (Array.isArray(m.blocks) ? m.blocks : []).forEach(x => { const b = cleanInfo(x && x.b); if(b && attackers.some(a => a.u === x.a) && ![...blocks.values()].some(y => y.u === b.u)) blocks.set(x.a, b); });
   const r = computeCombat(attackers, blocks); applyLinks(r);
+  if(r.dmg > 0 && mindskinOn()){ mindskinMill(r.dmg, "Kampfschaden"); r.dmg = 0; r.cmdDmg = 0; (r.hits || []).forEach(h => { h.amount = 0; }); }
   S.life += r.gain;
   if(r.to1.length){ const l = Number((others[P.target] || {}).life) || 0; if(l > 1) hitOpponent(P.target, {kind:"loss", amount:l - 1, src:r.to1[0].n}); else if(l < 1) hitOpponent(P.target, {kind:"heal", amount:1 - l, src:r.to1[0].n}); } // Master of Cruelties (Nacht 05.12.2026)
   combatHitEvents(r.hits, P.target);
@@ -4210,6 +4216,7 @@ let LAST_SRC = "";
 function lastSource(){ return S.bf.some(c => c.n === LAST_SRC) ? LAST_SRC : ""; }
 let CUR_SRC_TYPE = "";
 function hitOpponent(pid, hdef){
+  if(hdef && (hdef.kind || "damage") === "damage" && !hdef.card && pid !== me.id && (parseInt(hdef.amount, 10) || 0) > 0 && mindskinOn()){ mindskinMill(parseInt(hdef.amount, 10) || 0, hdef.src); return; }
   try{ loopNoteHit(pid, hdef); }catch(e){}
   if(hdef && !hdef.srcType && CUR_SRC_TYPE) hdef = {...hdef, srcType:CUR_SRC_TYPE};
   if((hdef.kind || "damage") === "damage" && (parseInt(hdef.amount, 10) || 0) > 0 && !hdef.combat && typeof S !== "undefined"){
@@ -4716,6 +4723,65 @@ function lostCheck(){
     toast(`<b>Spiel verloren</b> (${S.life <= 0 ? `${S.life} Leben` : "10 Giftmarken"}). Mit «Neues Spiel» startest du mit den KI-Gegnern neu.`, 12000);
   }
 }
+/* Mahlen für beliebige Spieler (Bericht CEDH Zirda Fox, 06.12.2026). spec: {n} | {half} | {gy} (so viele wie Karten im Friedhof) | {hand} */
+async function millPid(pid, spec, src){
+  const srcN = (src && src.n) || "";
+  if(pid === me.id){
+    const n = spec.half ? Math.ceil(S.library.length / 2) : spec.gy ? S.gy.length : spec.hand ? S.hand.length : Math.max(0, spec.n || 0);
+    const m2 = S.library.splice(0, Math.min(n, S.library.length)); S.gy.push(...m2); noteMilled(m2); if(m2.some(isPermanentType)) noteToGyPerm();
+    act(`${srcN}: mahlt ${m2.length} Karte(n)`); hedgeLands(m2); commit(); return m2;
+  }
+  const o = others[pid] || {};
+  const n = spec.half ? 0 : spec.gy ? (Array.isArray(o.gy) ? o.gy.length : 0) : spec.hand ? (Number(o.handN) || 0) : Math.max(0, spec.n || 0);
+  if(!spec.half && !n){ act(`${srcN}: ${oppByPid(pid)} mahlt nichts`); return []; }
+  const r = await requestOpp(pid, {kind:"mill", n, half:!!spec.half, src:srcN});
+  const cs = r && Array.isArray(r.cards) ? r.cards : [];
+  act(`${srcN}: ${oppByPid(pid)} mahlt ${cs.length} (${cs.map(c => c.n).join(", ") || "nichts"})`);
+  return cs;
+}
+async function pickAnyPlayers(title, opts = {}){
+  const ps = [{pid:me.id, name:`Du (${S.life})`}, ...liveOpps().map(o => ({pid:o.id, name:`${o.name} (${Number((others[o.id] || {}).life) || 0})`, prot:!!(others[o.id] || {}).protect}))].filter(p => !p.prot && !(opts.oppsOnly && p.pid === me.id));
+  return abilModal(title, (box, done) => {
+    const chosen = new Set(opts.preset ? ps.filter(p => p.pid !== me.id).map(p => p.pid) : []); const row = document.createElement("div"); row.className = "row";
+    ps.forEach(p => { const b = btn(p.name, () => { if(chosen.has(p.pid)) chosen.delete(p.pid); else chosen.add(p.pid); b.classList.toggle("primary", chosen.has(p.pid)); }, "small" + (chosen.has(p.pid) ? " primary" : "")); row.append(b); });
+    box.append(row, btn("Weiter", () => done([...chosen]), "primary"), btn("Keine", () => done([]), "small"));
+  });
+}
+/* Dress Down: «Creatures lose all abilities» – solange sie irgendwo im Spiel ist, haben meine (und die KI-)Kreaturen keine Fähigkeiten */
+const DRESS_RE = /^Creatures lose all abilities\.?$/im;
+function dressSync(){
+  const on = allBfCards().some(x => x && !x.fd && DRESS_RE.test(noReminder(x.o || x._ddO || "")) && !isCreature(x));
+  const apply = list => (list || []).forEach(c => {
+    if(!c || c.fd) return;
+    const want = on && isCreature(c);
+    if(want && !c._dd && !c.noAb){ c._dd = true; c._ddO = c.o; c._ddKw = c.kw || []; c.o = ""; c.kw = []; c.noAb = true; delete c._ab; delete c._abO; }
+    else if(!want && c._dd){ c.o = c._ddO; c.kw = c._ddKw || []; delete c._dd; delete c._ddO; delete c._ddKw; delete c.noAb; delete c._ab; delete c._abO; }
+  });
+  apply(S.bf);
+  if(typeof BOTS === "object" && net.role !== "client") Object.keys(BOTS).forEach(id => apply(BOTS[id].bf));
+}
+/* The Mindskinner: Schaden meiner Quellen an Gegnern wird verhindert, stattdessen mahlt jeder Gegner so viele Karten */
+const MINDSKIN_RE = /^If a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards\.?$/im;
+function mindskinOn(){ return typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.some(x => !x.fd && !x.noAb && MINDSKIN_RE.test(noReminder(x.o || ""))); }
+function mindskinMill(n, why){ if(n <= 0) return; act(`The Mindskinner: ${n} Schaden verhindert${why ? " (" + why + ")" : ""} – jeder Gegner mahlt ${n}`); queued(async () => { for(const o of liveOpps()) await millPid(o.id, {n}, {n:"The Mindskinner"}); }); }
+/* Weathered Runestone, Silent Gravestone */
+const RUNESTONE_RE = /^Nonland permanent cards in graveyards and libraries can't enter the battlefield\.?$/im;
+const GRAVESTONE_RE = /^Cards in graveyards can't be the targets of spells or abilities\.?$/im;
+const runestoneOn = () => allBfCards().some(x => x && !x.fd && RUNESTONE_RE.test(noReminder(x.o || "")));
+const gravestoneOn = () => allBfCards().some(x => x && !x.fd && GRAVESTONE_RE.test(noReminder(x.o || "")));
+const GY_TARGET_RE = /\btarget [^.]*?card[^.]*? (?:in|from) (?:a|any|your|an opponent's|target player's|their) graveyard/i;
+/* Verity Circle: gegnerische Kreaturen, die getappt werden (nicht als Angreifer) */
+const TAPSEEN = {}; const ATK_SEEN = new Set();
+function oppTapScan(){
+  if(typeof others !== "object") return;
+  for(const [pid, o] of Object.entries(others)){
+    if(!o || pid === me.id || !Array.isArray(o.bf)) continue;
+    const now = new Set(o.bf.filter(c => c && c.tap && /\bCreature\b/.test(c.type || "")).map(c => c.u));
+    const prev = TAPSEEN[pid]; TAPSEEN[pid] = now;
+    if(!prev) continue;
+    o.bf.filter(c => c && now.has(c.u) && !prev.has(c.u)).forEach(c => setTimeout(() => { if(!ATK_SEEN.has(c.u)) abilEvent({kind:"oppTapped", c, pid, opp:true}); }, 1200));
+  }
+}
 /* ---------- Endlosschleifen (Infinite Kombos) ---------- */
 // Die App merkt sich nach jedem Schritt die Spiellage. Kommst du nach einer Folge von Aktionen wieder in genau dieselbe Lage
 // und hast dabei nur gewonnen (mehr Mana, Leben, Spielsteine, Schaden am Gegner …), ist das eine Schleife, die sich beliebig
@@ -4835,6 +4901,7 @@ function loopHint(){
     let reduce = 0, minOne = false;
     S.bf.forEach(x => { const m = !x.fd && String(x.o || "").match(/Abilities you activate that aren't mana abilities cost \{(\d+)\} less to activate/i); if(m){ reduce += +m[1]; minOne = true; } });
     if(isCreature(c)) S.bf.forEach(x => { const m = !x.fd && String(x.o || "").match(/Activated abilities of creatures you control cost \{(\d+)\} less to activate/i); if(m){ reduce += +m[1]; minOne = true; } });
+    if(/\bArtifact\b/.test(c.type || "")){ S.bf.forEach(x => { const m = !x.fd && !x.noAb && noReminder(x.o || "").match(/^Activated abilities of artifacts you control cost \{(\d+)\} less to activate/im); if(m){ reduce += +m[1]; minOne = true; } }); S.bf.forEach(x => { const m = !x.fd && x.eq === c.u && noReminder(x.o || "").match(/^Enchanted artifact's activated abilities cost \{(\d+)\} less to activate/im); if(m){ reduce += +m[1]; minOne = true; } }); }
     const cost = Math.max(minOne ? 1 : 0, +un[1] - reduce), made = Math.max(...add);
     if(made > cost){
       LOOP.hinted.add(c.u);
@@ -7146,6 +7213,13 @@ function matchStep2(p, src, full, SELF){
       [/^reveal cards from the top of your library until you reveal a creature card\. Put that card onto the battlefield and the rest on the bottom of your library in a random order/i, "untilCreatureBf"],
       [/^Reveal cards from the top of your library until you reveal an? (?:instant or sorcery|artifact|land|noncreature|creature) card\. Put that card into your hand and the rest on the bottom of your library in a random order/i, "untilToHand"],
       [/^for each opponent, create a 1\/1 red Goblin creature token that's tapped and attacking that player/i, "ainok"],
+      [/^any number of target players each mill two cards\. If you're the monarch, each of those players mills ten cards instead/i, "courtCunning"],
+      [/^target opponent mills two cards\. If two nonland cards that share a color were milled this way, repeat this process/i, "tutelage"],
+      [/^each player mills three cards\. You may exile a creature card from among the cards milled this way\. If you do, this creature becomes a copy of that card, except it has this ability/i, "shadowKin"],
+      [/^Each opponent exiles cards from the top of their library until that player has exiled cards with total mana value (\d+) or greater/i, "tasha"],
+      [/^Draw a card\. If a graveyard has twenty or more cards in it, draw three cards instead/i, "visionsBeyond"],
+      [/^Exile this artifact and all cards from all graveyards\. Draw a card/i, "gravestoneEx"],
+      [/^you may pay \{(\d+)\}\. If you do, copy that ability\. You may choose new targets for the copy/i, "ringsCopy"],
       [/^for each (\w+) counter on it, create (?:an?|one) (.+?) tokens?(?: with (.+?))?\.?$/i, "ctrTokens"],
       [/^put a \+1\/\+1 counter on target creature you control\. If this is the second time this ability has resolved this turn, double the number of \+1\/\+1 counters on that creature instead/i, "scythe"],
       [/^exile it and the top six cards of your library in a face-down pile\. If you do, shuffle that pile and put it back on top of your library/i, "katherine"],
@@ -7712,7 +7786,15 @@ function matchStep2(p, src, full, SELF){
   if(/^for each color, put a \+1\/\+1 counter on a Dragon you control of that color$/i.test(p) && /If you put \+1\/\+1 counters on five Dragons this way, you win the game/i.test(full || "")) return [{t:"spiritDragons"}];
   // Ashling, Flame Dancer: «If this is the second time this ability has resolved this turn, …» / «If it's the third time, …»
   if((m = p.match(/^if (?:this is|it's) the (second|third|fourth) time(?: this ability has resolved this turn)?, (.+)$/i))){ const sub = matchStep2(m[2], src, full, SELF); if(sub.length && !sub.some(x => x.t === "manual")){ sub.forEach(x => { x.ifResolved = {second:2, third:3, fourth:4}[m[1].toLowerCase()]; }); return sub; } }
-  if((m = p.match(/^each opponent mills (a card|one|two|three|four|five|\d+)(?: cards?)?$/i))) return [W({t:"oppMill", n:m[1] === "a card" ? 1 : m[1]})];
+  if((m = p.match(/^each opponent mills (a card|\w+)(?: cards?)?$/i)) && (m[1] === "a card" || nWord(m[1]) != null)) return [W({t:"oppMill", n:m[1] === "a card" ? 1 : String(nWord(m[1]))})];
+  // Bericht CEDH Zirda Fox (06.12.2026): Mahlen für bestimmte Spieler
+  if((m = p.match(/^(you may )?have target player mill (a card|\w+ cards)$/i))) return [{t:"pMill", who:"target", n:m[2] === "a card" ? 1 : nWord(m[2].split(" ")[0]), may:!!m[1]}];
+  if((m = p.match(/^that player mills (a card|\w+ cards)$/i))) return [{t:"pMill", who:"that", n:m[1] === "a card" ? 1 : nWord(m[1].split(" ")[0])}];
+  if((m = p.match(/^any number of target players each mill (\w+) cards$/i))) return [{t:"pMill", who:"targets", n:nWord(m[1])}];
+  if(/^any number of target players each mill cards equal to the number of cards in their graveyard$/i.test(p)) return [{t:"pMill", who:"targets", spec:"gy"}];
+  if(/^each opponent mills cards equal to the number of cards in their hand$/i.test(p)) return [{t:"pMill", who:"opps", spec:"hand"}];
+  if(/^defending player mills half their library, rounded up$/i.test(p)) return [{t:"pMill", who:"def", spec:"half"}];
+  if((m = p.match(/^each player mills (\w+) cards$/i)) && nWord(m[1]) != null) return [{t:"pMill", who:"each", n:nWord(m[1])}];
   if((m = p.match(/^creatures target player controls get ([+-]\d+)\/([+-]\d+) until end of turn$/i))) return [W({t:"massPump", p:+m[1], tg:+m[2], ex:null, tp:true})];
   if((m = p.match(/^create (a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+|that many) (tapped )?(.+?) tokens? named ([^"]+?)(?: with (.+))?$/i))) return [W({t:"token", n:m[1], tapped:!!m[2], desc:m[3], named:m[4].trim(), extra:m[5] || ""})];
   if((m = p.match(/^create (a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+|that many) (tapped )?(.+?) tokens?(?: with (.+))?$/i))) return [W({t:"token", n:m[1], tapped:!!m[2], desc:m[3], extra:m[4] || ""})];
@@ -10591,6 +10673,71 @@ async function runSteps(steps, src, ctx = {}){
         const pe = (await pickCards(`${src.n}: welche Ausrüstung anlegen? (freiwillig)`, eqs, 1, {none:"Keine"})) || []; if(!pe[0]) break;
         const t = await pickTarget(`${src.n}: ${pe[0].n} an welche Kreatur?`, `target ${st.who} you control`, false); if(!t || !t.card || !t.mine) break;
         pe[0].eq = t.card.u; act(`${src.n}: legt ${pe[0].n} an ${t.card.n} an`); commit(); break;
+      }
+      case "pMill": {
+        let pids = [];
+        if(st.who === "target"){ if(st.may && !(await confirmMay(src, `einen Spieler ${st.n || 1} Karte(n) mahlen lassen`))) break; const p = await pickPlayers(`${src.n}: welcher Spieler mahlt?`, 1); pids = p || []; }
+        else if(st.who === "targets"){ pids = (await pickAnyPlayers(`${src.n}: welche Spieler mahlen?`, {preset:true})) || []; }
+        else if(st.who === "each") pids = [me.id, ...liveOpps().map(o => o.id)];
+        else if(st.who === "opps") pids = liveOpps().map(o => o.id);
+        else if(st.who === "that"){ const pid = (ctx.ev && ctx.ev.pid) || (ctx.ev && ctx.ev.kind === "phase" ? TURN.active : null); if(pid) pids = [pid]; else { act(`${src.n}: welcher Spieler? – von Hand`); break; } }
+        else if(st.who === "def"){ const atk = ctx.ev && ctx.ev.c; const pid = (atk && (S.atkTo || {})[atk.u]) || (liveOpps().length === 1 ? liveOpps()[0].id : null); if(pid) pids = [pid]; else { act(`${src.n}: verteidigender Spieler unbekannt – von Hand`); break; } }
+        const spec = st.spec === "half" ? {half:true} : st.spec === "gy" ? {gy:true} : st.spec === "hand" ? {hand:true} : {n:st.nFn ? st.nFn() : (st.n || 1)};
+        ctx.millRes = [];
+        for(const pid of pids) ctx.millRes.push({pid, cards:await millPid(pid, spec, src)});
+        break;
+      }
+      case "courtCunning": { await runSteps([{t:"pMill", who:"targets", n:S.monarch ? 10 : 2}], src, ctx); break; }
+      case "tutelage": {
+        const os = liveOpps(); if(!os.length) break;
+        const t = os.length === 1 ? os[0].id : ((await pickPlayers(`${src.n}: welcher Gegner mahlt?`, 1)) || []).find(x => x !== me.id) || os[0].id;
+        for(let i = 0; i < 60; i++){
+          const cs = await millPid(t, {n:2}, src);
+          const nl = cs.filter(c => !/\bLand\b/.test(c.type || ""));
+          const share = cs.length === 2 && nl.length === 2 && colorsOfMc(nl[0].mc).some(k => colorsOfMc(nl[1].mc).includes(k));
+          if(!share) break;
+          act(`${src.n}: zwei Nicht-Länder mit gemeinsamer Farbe – noch einmal`);
+        }
+        break;
+      }
+      case "shadowKin": {
+        const res = [];
+        for(const pid of [me.id, ...liveOpps().map(o => o.id)]) (await millPid(pid, {n:3}, src)).forEach(c => res.push({c, pid}));
+        const cr = res.filter(x => /\bCreature\b/.test(x.c.type || ""));
+        if(!cr.length || !S.bf.includes(src)) break;
+        const p = await pickCards(`${src.n}: eine gemahlene Kreaturenkarte verbannen und zur Kopie werden?`, cr.map(x => ({...x.c, n:`${x.c.n}${x.pid === me.id ? "" : " (" + oppByPid(x.pid) + ")"}`, _pid:x.pid, _n:x.c.n})), 1, {none:"Keine"});
+        if(!p || !p[0]) break;
+        const pick = cr.find(x => x.c.u === p[0].u); if(!pick) break;
+        if(pick.pid === me.id){ const c = S.gy.find(x => x.u === pick.c.u); if(c) moveCard(c.u, "ex"); } else await requestOpp(pick.pid, {kind:"gyExile", u:pick.c.u, src:src.n});
+        const keep = (String(src._orig ? src._orig.o : src.o).split("\n").find(l => /^At the beginning of your upkeep, each player mills three cards/i.test(l)) || "");
+        applyCopy(src, pick.c, pick.pid, {});
+        if(keep && !String(src.o || "").includes(keep)){ src.o = (src.o ? src.o + "\n" : "") + keep; delete src._ab; delete src._abO; }
+        act(`${src.n}: wird eine Kopie von ${pick.c.n} (behält die Mahl-Fähigkeit)`); commit();
+        break;
+      }
+      case "tasha": {
+        const mv = +(String(src.o || "").match(/total mana value (\d+) or greater/i) || [0, 20])[1];
+        for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"exileUntilMv", n:mv, src:src.n}); const cs = r && Array.isArray(r.cards) ? r.cards : []; act(`${src.n}: ${o.name} verbannt ${cs.length} Karte(n) (Manawert ${cs.reduce((a, c) => a + (Number(c.cmc) || 0), 0)})`); }
+        break;
+      }
+      case "visionsBeyond": {
+        const big = S.gy.length >= 20 || liveOpps().some(o => (Array.isArray((others[o.id] || {}).gy) ? others[o.id].gy.length : 0) >= 20);
+        draw(big ? 3 : 1); act(`${src.n}: zieht ${big ? 3 : 1}${big ? " (ein Friedhof hat 20 oder mehr Karten)" : ""}`); break;
+      }
+      case "gravestoneEx": {
+        if(S.bf.includes(src)) moveCard(src.u, "ex");
+        const k = S.gy.length; S.ex.push(...S.gy.splice(0)); act(`${src.n}: verbannt deinen Friedhof (${k} Karten)`);
+        for(const o of liveOpps()) await requestOpp(o.id, {kind:"exileGyAll", src:src.n});
+        commit(); draw(1); break;
+      }
+      case "ringsCopy": {
+        const e = ctx.ev || {}; if(!e.src || !e.ab){ act(`${src.n}: keine Fähigkeit zum Kopieren`); break; }
+        const cost = +(String(src.o || "").match(/you may pay \{(\d+)\}\. If you do, copy that ability/i) || [0, 2])[1];
+        if(!(await confirmMay(src, `{${cost}} zahlen und die Fähigkeit von ${e.src.n} kopieren`))) break;
+        if(!(await payFor({n:src.n, mc:`{${cost}}`, cmc:0, type:"Ability", o:""}))) break;
+        act(`${src.n}: kopiert die Fähigkeit von ${e.src.n}`);
+        await runAbility(e.src, e.ab, {...(e.X != null ? {X:e.X} : {}), copy:true});
+        break;
       }
       case "oppMill": { const n = st.half ? 0 : await needX(); for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"mill", n, half:!!st.half, src:src.n}); const cs = r && Array.isArray(r.cards) ? r.cards : []; act(`${src.n}: ${o.name} mahlt ${cs.map(c => c.n).join(", ") || "nichts"}`); } break; }
       case "mill": { const n = await needX(); const k = Math.min(n, S.library.length); const milled = S.library.splice(0, k); S.gy.push(...milled); noteMilled(milled); if(milled.some(isPermanentType)) noteToGyPerm(); ctx.lastMany = milled; act(`${src.n}: mahlt ${k} Karte(n)`); hedgeLands(milled); break; }
@@ -13509,6 +13656,8 @@ function trigMatches(ab, src, ev){
     if(wr){ if(ev.kind !== (/^draws/i.test(wr[2]) ? "oppDraw" : "oppGain") || !ev.pid || TURN.active !== ev.pid) return false; const bf = isBotId(ev.pid) ? botOf(ev.pid).bf : (others[ev.pid] || {}).bf; return Array.isArray(bf) && bf.some(x => x && !x.fd && x.n === wr[1] && /\bArtifact\b/.test(x.type || "")); } }
   if(ev.kind === "oppDraw") return /^an opponent draws a card/i.test(cond) && !(ev.first && /except the first/i.test(cond));
   if(ev.kind === "youDraw") return /^you draw a card$/i.test(cond);
+  if(ev.kind === "activate") return /^you activate an ability$/i.test(cond); // Rings of Brighthearth
+  if(ev.kind === "oppTapped") return /^a creature an opponent controls becomes tapped$/i.test(cond); // Verity Circle
   if(ev.kind === "youGain") return /^you gain life$/i.test(cond);
   if(ev.kind === "youDiscard" && /^you cycle or discard (?:another|a) card$/i.test(cond)) return !(/another/i.test(cond) && ev.c === src);
   if(ev.kind === "youDiscard") return /^you discard a card$/i.test(cond) || (/^you discard (an? )?(.+?) card$/i.test(cond) && cardFilter(cond.match(/^you discard (?:an? )?(.+?) card$/i)[1])(ev.c));
@@ -13560,7 +13709,9 @@ function interveningIf(text, src, opts){
   const m = text.match(/^if (.+?), (.+)$/i); if(!m) return {ok:true, text};
   const c = m[1].toLowerCase(); let ok = null;
   let k;
-  if((k = c.match(/^you have exactly (\w+) cards in your hand$/))) ok = S.hand.length === (nWord(k[1]) || NUMW2[k[1]] || +k[1]); // Triskaidekaphile (Nacht 02.12.2026)
+  if(/^it isn't a mana ability$/.test(c)) ok = true; // Rings of Brighthearth: Mana-Fähigkeiten lösen gar nicht erst aus
+  else if(/^it isn't being declared as an attacker$/.test(c)) ok = !(opts && opts.ev && opts.ev.c && ATK_SEEN.has(opts.ev.c.u));
+  else if((k = c.match(/^you have exactly (\w+) cards in your hand$/))) ok = S.hand.length === (nWord(k[1]) || NUMW2[k[1]] || +k[1]); // Triskaidekaphile (Nacht 02.12.2026)
   else if(/^an opponent lost life this turn$/.test(c)) ok = liveOpps().some(o => lifeLostThisTurn(o.id) > 0); // Vampire Socialite (Nacht 02.12.2026)
   else if((k = c.match(/^an opponent lost (\d+|one|two|three|four|five) or more life this turn$/))) ok = liveOpps().some(o => lifeLostThisTurn(o.id) >= (nWord(k[1]) || +k[1])); // Bloodchief Ascension (Nacht 06.12.2026)
   else if((k = c.match(/^(?:this (?:creature|enchantment|artifact|land|permanent)|it) has (\w+) or more ([a-z+/1-]+) counters on it$/))){ const n = nWord(k[1]) || +k[1] || 0, kind = k[2]; ok = !!src && S.bf.includes(src) && (SEP_CTR.includes(kind) ? (src[kind] || 0) : (kind === "+1/+1" ? (!src.cn || src.cn === "+1/+1") : (!src.cn || src.cn === kind)) ? (src.c || 0) : 0) >= n; } // Bloodchief Ascension, Simic Ascendancy (Nacht 06.12.2026)
@@ -13671,7 +13822,7 @@ function runDelayed(kind, myTurn){
 }
 /* Aufräumen: maximal 7 Karten (Necrodominance: 5; Reliquary Tower: keine Grenze) */
 async function handSizeCleanup(){
-  if(S.bf.some(c => !c.fd && /You have no maximum hand size/i.test(c.o || ""))) return;
+  if(S.bf.some(c => !c.fd && /You have no maximum hand size/i.test(c.o || "")) || allBfCards().some(c => c && !c.fd && /^Players have no maximum hand size/im.test(c.o || ""))) return;
   let max = 7;
   S.bf.forEach(c => { const m = String(c.o || "").match(/Your maximum hand size is (\w+)/i); if(m) max = Math.min(max, nWord(m[1]) ?? 7); });
   const over = S.hand.length - max;
@@ -13823,6 +13974,8 @@ async function castCosts(c){
 /* Verbote der Gegner: Silence, Grand Abolisher, Drannith Magistrate … */
 async function castWarn(c, zone){
   const why = [];
+  if((zone === "gy" || zone === "library") && runestoneOn()) why.push("Weathered Runestone: keine Zauber aus Friedhof oder Bibliothek");
+  if(gravestoneOn() && GY_TARGET_RE.test(c.o || "")) why.push("Silent Gravestone: Karten in Friedhöfen können nicht Ziel sein");
   const tk = turnKey();
   Object.entries(others).forEach(([id, o]) => {
     if(!o || id === me.id) return;
@@ -14163,6 +14316,11 @@ async function activateAbility(c, ab){
   if(typeMatch(c, "Food") && S.bf.includes(c)) S.bf.forEach(x => { const m = !x.fd && String(x.o || "").match(FOOD_RED_RE); if(m) reduce += +m[1]; }); // Sam (Nacht 29.11.2026)
   if(isLand(c) && S.bf.includes(c)) S.bf.forEach(x => { const m = !x.fd && String(x.o || "").match(/^Activated abilities of lands you control cost \{(\d+)\} less to activate/im); if(m) reduce += +m[1]; });
   if(isCreature(c) && S.bf.includes(c)) S.bf.forEach(x => { const m = !x.fd && String(x.o || "").match(/Activated abilities of creatures you control cost \{(\d+)\} less to activate/i); if(m){ reduce += +m[1]; minOne = true; } });
+  if(/\bArtifact\b/.test(c.type || "") && S.bf.includes(c)){ // Forensic Gadgeteer, Power Artifact
+    S.bf.forEach(x => { const m = !x.fd && !x.noAb && noReminder(x.o || "").match(/^Activated abilities of artifacts you control cost \{(\d+)\} less to activate/im); if(m){ reduce += +m[1]; minOne = true; } });
+    S.bf.forEach(x => { const m = !x.fd && x.eq === c.u && noReminder(x.o || "").match(/^Enchanted artifact's activated abilities cost \{(\d+)\} less to activate/im); if(m){ reduce += +m[1]; minOne = true; } });
+  }
+  if(gravestoneOn() && GY_TARGET_RE.test(ab.text || "")){ toast(`<b>Silent Gravestone:</b> Karten in Friedhöfen können nicht Ziel von Zaubern oder Fähigkeiten sein.`); return; }
   delete c.lastAbilX;
   let abCost = ab.cost;
   if(/You may spend blue mana as though it were mana of any color to pay the activation costs of this creature's abilities/i.test(c.o || "") && poolOf().U) abCost = abCost.replace(/\{[WBRG]\}/g, "{U}");
@@ -14171,6 +14329,7 @@ async function activateAbility(c, ab){
   if(/Activate only once each turn/i.test(ab.text || "")){ c._once = c._once || {}; c._once["act1:" + String(ab.line || ab.text).slice(0, 60)] = turnKey(); }
   if(/sacrifice x /i.test(ab.cost) && c.lastAbilX != null) c._sacX = c.lastAbilX;
   act(`aktiviert ${c.n}: ${ab.text.slice(0, 120)}`);
+  if(S.bf.some(x => !x.fd && !x.noAb && /Whenever you activate an ability, if it isn't a mana ability/i.test(x.o || ""))) abilEvent({kind:"activate", src:c, ab, X:c.lastAbilX});
   const ctx = {}; if(c.lastAbilX != null) ctx.X = c.lastAbilX; if(paid.victims && paid.victims[0]) ctx.much = power(paid.victims[0]);
   if(!(await abilOnStack(c, ab, `${ab.cost}: ${ab.text}`))) return;
   await runAbility(c, ab, ctx);
@@ -14189,6 +14348,7 @@ async function activateLoyalty(c, ab){
   c.c = (c.c || 0) + n; c.loyUsed = turnKey();
   act(`${c.n}: ${n >= 0 ? "+" : ""}${n} (Loyalität ${c.c}): ${ab.text.slice(0, 120)}`);
   commit();
+  if(S.bf.some(x => !x.fd && !x.noAb && /Whenever you activate an ability, if it isn't a mana ability/i.test(x.o || ""))) abilEvent({kind:"activate", src:c, ab, X:/X/.test(v) ? Math.abs(n) : null});
   if(await abilOnStack(c, ab, `${ab.cost}: ${ab.text}`)) await runAbility(c, ab, {X: /X/.test(v) ? Math.abs(n) : null});
   if(S.bf.includes(c) && (c.c || 0) <= 0){ moveCard(c.u, "gy"); act(`${c.n} hat keine Loyalität mehr und kommt in den Friedhof`); commit(); }
 }
@@ -14479,6 +14639,8 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
+  DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
+  /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,
   VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, INNKEEPER_WARD_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026
   NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, TEMPLE_RE, GOLDSPAN_RE, TITHES_ATK_RE, TITHES_BLK_RE, UMBRA_RE, /^Enchanted creature gets \+1\/\+1 and has "Whenever this creature deals damage to an opponent, you may draw a card\."\.?$/, // Nacht 05.12.2026 (Snake Umbra: Bonus über attachBoost, Auslöser über die verliehenen Auslöser in abilEvent)
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
@@ -14607,7 +14769,7 @@ function cardCheck(t){
       out.static.push(line); return;
     }
     if(["cycling", "evoke", "flashback", "equip", "transmute"].includes(ab.kind)){ out.auto.push("Kartenmenü: " + line); return; }
-    if(ab.kind === "trig" && !/^(?:this creature|this permanent|this artifact|a permanent) becomes untapped$|^you cycle or discard (?:another|a) card$|^(?:this creature|[^,]+?) blocks$|^a creature you control blocks$|^a player or permanent becomes the target of an ability you control$|^this creature becomes the target of a spell an opponent controls$|^the chosen player is attacked or becomes the target of a spell or ability$/i.test(ab.cond) && /deals (combat )?damage|blocks|becomes (blocked|the target|untapped)|turned face up|isn't blocked|you cycle|you activate|you scry|you surveil|explores|transforms|you expend|loses life|you search|attacks and|is dealt damage/i.test(ab.cond) && !/deals combat damage to (a player|you|an opponent)|^an opponent loses life$|^a player loses life$|^a creature you control(?: or a creature spell you control)? becomes the target of a spell or ability an opponent controls$|^a creature you control becomes the target of a spell$|^you cycle (?:this|a|another) card$|^this creature deals damage to (?:a player|an opponent)$|^enchanted creature deals (?:combat )?damage to (?:an opponent|a player)$|^(?:this creature|[^,]+?|an? [A-Z][a-z]+ you control) is dealt damage$|^this creature attacks or becomes the target of a spell$/i.test(ab.cond)){
+    if(ab.kind === "trig" && !/^you activate an ability$|^a creature an opponent controls becomes tapped$|^(?:this creature|this permanent|this artifact|a permanent) becomes untapped$|^you cycle or discard (?:another|a) card$|^(?:this creature|[^,]+?) blocks$|^a creature you control blocks$|^a player or permanent becomes the target of an ability you control$|^this creature becomes the target of a spell an opponent controls$|^the chosen player is attacked or becomes the target of a spell or ability$/i.test(ab.cond) && /deals (combat )?damage|blocks|becomes (blocked|the target|untapped)|turned face up|isn't blocked|you cycle|you activate|you scry|you surveil|explores|transforms|you expend|loses life|you search|attacks and|is dealt damage/i.test(ab.cond) && !/deals combat damage to (a player|you|an opponent)|^an opponent loses life$|^a player loses life$|^a creature you control(?: or a creature spell you control)? becomes the target of a spell or ability an opponent controls$|^a creature you control becomes the target of a spell$|^you cycle (?:this|a|another) card$|^this creature deals damage to (?:a player|an opponent)$|^enchanted creature deals (?:combat )?damage to (?:an opponent|a player)$|^(?:this creature|[^,]+?|an? [A-Z][a-z]+ you control) is dealt damage$|^this creature attacks or becomes the target of a spell$/i.test(ab.cond)){
       out.hand.push(line);
     }
     let mainText = ab.text;
@@ -14841,7 +15003,8 @@ function receiveReq(m){
   if(q.kind === "darkDeal"){ const k = S.hand.length; S.hand.slice().forEach(c => moveCard(c.u, "gy")); if(k > 1) draw(k - 1); act(`wirft ${k} Karte(n) ab und zieht ${Math.max(0, k - 1)} (${by}: ${src})`); commit(); reply({n:k}); return; }
   if(q.kind === "lastGift"){ const sac = S.bf.filter(c => !c.fd && isCreature(c)); sac.forEach(c => moveCard(c.u, "gy")); const back = S.gy.filter(c => isCreature(c) && !sac.includes(c)); back.forEach(c => moveCard(c.u, "bf")); act(`opfert ${sac.length} Kreatur(en), holt ${back.length} zurück (${by}: ${src})`); commit(); reply({sac:sac.length, back:back.length}); return; }
   if(q.kind === "chaosTop"){ const c = S.library[0]; const perm = !!c && isPermanentType(c); if(perm) moveCard(c.u, "bf"); act(c ? `deckt ${c.n} auf${perm ? " und bringt sie ins Spiel" : ""} (${by}: ${src})` : `Bibliothek leer (${by}: ${src})`); commit(); reply({card:c ? c.n : null, perm}); return; }
-  if(q.kind === "mill"){ const n = q.half ? Math.ceil(S.library.length / 2) : Math.max(0, Math.min(20, parseInt(q.n, 10) || 0)); const m2 = S.library.splice(0, n); S.gy.push(...m2); noteMilled(m2); act(`mahlt ${m2.length} Karte(n) (${by}: ${src})`); commit(); reply({cards:m2.map(pubCard)}); hedgeLands(m2); return; }
+  if(q.kind === "exileUntilMv"){ const lim = Math.max(1, Math.min(200, parseInt(q.n, 10) || 20)); const out = []; let t = 0; while(S.library.length && t < lim){ const c = S.library.shift(); S.ex.push(c); out.push(c); t += c.cmc || 0; } act(`verbannt ${out.length} Karte(n) von oben (Manawert ${t}; ${by}: ${src})`); commit(); reply({cards:out.map(pubCard)}); return; }
+  if(q.kind === "mill"){ const n = q.half ? Math.ceil(S.library.length / 2) : Math.max(0, Math.min(500, parseInt(q.n, 10) || 0)); const m2 = S.library.splice(0, n); S.gy.push(...m2); noteMilled(m2); act(`mahlt ${m2.length} Karte(n) (${by}: ${src})`); commit(); reply({cards:m2.map(pubCard)}); hedgeLands(m2); return; }
   if(q.kind === "mayTap"){ const c = S.bf.find(x => x.u === q.u); if(!c || c.tap){ reply({tapped:false}); return; } queued(async () => { const ok = await confirmMay({n:`${by}: ${src}`}, `${c.n} tappen (sonst bekommt ${by} ein Token)`); if(ok && S.bf.includes(c)){ c.tap = true; act(`tappt ${c.n} (${src})`); commit(); } reply({tapped:!!ok}); }); return; }
   if(q.kind === "giveHandAll"){ const cards = S.hand.splice(0); act(`${by} sieht deine Hand an und verbannt sie verdeckt (${cards.length} Karten, ${src}) – am Ende des Zuges kommen nicht gespielte zurück`); commit(); reply({cards:cards.map(fullCard)}); return; }
   if(q.kind === "welder"){
@@ -15027,6 +15190,7 @@ function botReq(m){
   if(q.kind === "darkDeal"){ const k = BOT.hand.length; BOT.gy.push(...BOT.hand.splice(0)); if(k > 1) botDraw(k - 1); botLog(`wirft ${k} Karte(n) ab und zieht ${Math.max(0, k - 1)}`); botChanged(); reply({n:k}); return; }
   if(q.kind === "lastGift"){ const sac = BOT.bf.filter(c => isCreature(c)); sac.forEach(c => botToZone(c, "gy")); const back = BOT.gy.filter(c => isCreature(c) && !sac.includes(c)); back.forEach(c => { BOT.gy.splice(BOT.gy.indexOf(c), 1); c.tap = false; BOT.bf.push(c); }); botLog(`opfert ${sac.length} Kreatur(en), holt ${back.length} zurück`); botChanged(); reply({sac:sac.length, back:back.length}); return; }
   if(q.kind === "chaosTop"){ const c = BOT.library[0]; const perm = !!c && isPermanentType(c); if(perm){ BOT.library.shift(); c.tap = false; BOT.bf.push(c); } botLog(c ? `deckt ${c.n} auf${perm ? " und bringt sie ins Spiel" : ""}` : "Bibliothek leer"); botChanged(); reply({card:c ? c.n : null, perm}); return; }
+  if(q.kind === "exileUntilMv"){ const lim = Math.max(1, Math.min(200, parseInt(q.n, 10) || 20)); const out = []; let t = 0; while(BOT.library.length && t < lim){ const c = BOT.library.shift(); BOT.ex.push(c); out.push(c); t += c.cmc || 0; } botLog(`verbannt ${out.length} Karte(n) von oben (Manawert ${t})`); botChanged(); reply({cards:out.map(pubCard)}); return; }
   if(q.kind === "mill"){ const n = q.half ? Math.ceil(BOT.library.length / 2) : Math.max(0, parseInt(q.n, 10) || 0); const m2 = BOT.library.splice(0, n); BOT.gy.push(...m2); botLog(`mahlt ${m2.length}`); botChanged(); reply({cards:m2.map(pubCard)}); return; }
   if(q.kind === "mayTap"){ const c = BOT.bf.find(x => x.u === q.u); const ok = !!c && !c.tap && !isCreature(c); if(ok){ c.tap = true; botLog(`tappt ${c.n}`); botChanged(); } reply({tapped:ok}); return; }
   if(q.kind === "giveHandAll"){ const cards = BOT.hand.splice(0); botLog(`Hand verbannt (${cards.length})`); botChanged(); reply({cards:cards.map(fullCard)}); return; }
@@ -15630,7 +15794,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.06-9";
+const APP_VERSION = "2026.12.06-10";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
