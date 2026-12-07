@@ -289,5 +289,16 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     w.__ic = ic; ev('moveCard(window.__ic.u, "gy"); commit()'); await wait(100); await drain();
     check(!/Equipment/.test(ic.type) && /Add \{C\}/.test(ic.o), `The Irencrag: im Friedhof wieder die alte Karte (${ic.type})`); }
 
+  // ---- Paket 13: Great Hall of the Biblioplex ----
+  ["Great Hall of the Biblioplex"].forEach(isAuto);
+  await reset(); {
+    const gh = C('Great Hall of the Biblioplex'); put(gh);
+    await run(gh, /becomes a 2\/4/); await drain();
+    check(ev('isCreature')(gh) && ev('isLand')(gh) === false && /Land/.test(gh.type) && ev('power')(gh) === 2 && ev('tough')(gh) === 4, `Great Hall: 2/4-Zauberer-Kreatur, weiterhin Land (${gh.type}, ${ev('power')(gh)}/${ev('tough')(gh)})`);
+    w.__s = N('Blitz', 'Instant', 'Draw a card.', {cmc:1}); ev('markOnCast(window.__s)'); await wait(300); await click('Ja'); await wait(150); await drain();
+    check(ev('power')(gh) === 3, `Great Hall: Spontanzauber → +1/+0 (${ev('power')(gh)})`);
+    w.__gh = gh; ev('moveCard(window.__gh.u, "gy"); commit()'); await wait(80);
+    check(gh.type === 'Land' && gh.o === T['Great Hall of the Biblioplex'].o, `Great Hall: im Friedhof wieder ein Land (${gh.type})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
