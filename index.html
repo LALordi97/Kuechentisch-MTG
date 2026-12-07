@@ -2378,7 +2378,12 @@ function threatScore(c){
   if(c.o && /whenever|at the beginning|you may cast|can't|win the game|extra turn/i.test(c.o)) s += 1.5;
   return s;
 }
-function bestTarget(pool, fits, score = threatScore){ return pool.filter(fits || (() => true)).sort((a, b) => score(b) - score(a))[0] || null; }
+const FLAGBEARER_RE = /^While an opponent is choosing targets as part of casting a spell they control or activating an ability they control, that player must choose at least one Flagbearer on the battlefield if able\.?$/m; // Standard Bearer (Nacht 07.12.2026)
+function bestTarget(pool, fits, score = threatScore){
+  const l = pool.filter(fits || (() => true)).sort((a, b) => score(b) - score(a));
+  if(typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.some(x => !x.fd && !x.noAb && FLAGBEARER_RE.test(x.o || ""))){ const f = l.find(x => S.bf.includes(x) && typeMatch(x, "Flagbearer")); if(f) return f; } // KI muss meinen Flagbearer wählen
+  return l[0] || null;
+}
 /* KI verbessern (21.11.2026): Removal-Ziele – keine unzerstörbaren Ziele für Zerstören/Schaden, -N/-N trifft auch Unzerstörbare, Zurückschicken lohnt vor allem bei Token */
 function remFits(rem, inCombat = false){
   return x => {
@@ -3996,7 +4001,10 @@ function botChooseBlocks(attackers){
   const free = BOT.bf.filter(c => isCreature(c) && !c.tap);
   let remaining = attackers.reduce((s, a) => s + atkDmg(a), 0);
   let remPoison = attackers.reduce((s, a) => s + (atkDmg(a) > 0 ? toxicN(a) : 0), 0); // Toxic (Nacht 03.12.2026)
+  attackers.forEach(a => { const b = free.find(x => x._forceBlk && x._forceBlk.key === turnKey() && x._forceBlk.u === a.u && canBlock(x, a)); // Fighter Class: Blockzwang (Nacht 07.12.2026)
+    if(b && !blocks.has(a.u) && !kwHas(a, "menace")){ blocks.set(a.u, b); free.splice(free.indexOf(b), 1); remaining -= kwHas(a, "trample") ? Math.min(atkDmg(a), Math.max(0, tough(b))) : atkDmg(a); if(!kwHas(a, "trample")) remPoison -= toxicN(a); } });
   [...attackers].sort((a, b) => atkDmg(b) - atkDmg(a)).forEach(a => {
+    if(blocks.has(a.u)) return;
     if(kwHas(a, "menace")) return; // KI verbessern (27.11.2026): Menace braucht zwei Blocker, die App kennt nur einen pro Angreifer – ein Einzelblock wäre regelwidrig
     const others = attackers.filter(x => x !== a && !blocks.has(x.u));
     const flex = b => others.filter(x => canBlock(b, x)).length; // KI verbessern (28.11.2026): zuerst Blocker nehmen, die sonst wenig blocken können, dann den schwächsten
@@ -5315,6 +5323,7 @@ function condFires(cond, src, ev){
     return (m[1] + " " + m[2]).split(/\s+or\s+/).some(x => descMatch(x, ev.c));
   }
   if(ev.kind === "enter"){
+    if(/^(?:a token|one or more tokens) you control enters?$/i.test(s)) return !!ev.c && !!ev.c.tok && !ev.opp; // Kambal (Nacht 07.12.2026)
     { const tm = s.match(/^(?:another|an?) ([A-Z][a-z]+)(?: or ([A-Z][a-z]+))? you control enters$/);
       if(tm && !/^(Creature|Permanent|Artifact|Enchantment|Land|Nontoken|Token|Planeswalker)$/.test(tm[1])){
         if(ev.opp) return false;
@@ -5330,12 +5339,12 @@ function condFires(cond, src, ev){
     if(/^a player casts a spell$/i.test(s)) return true;
     if(/^you cast another\s/i.test(s) && ev.c && (ev.c === src || ev.c.u === src.u)) return false; // Eminence (Nacht 23.11.2026)
     { const wa = s.match(/^(.+?) while (?:this creature|[A-Z][^,]*?) is attacking$/); if(wa){ if(!(S.bf.includes(src) && (S.attacking || []).includes(src.u))) return false; s = wa[1]; } } // Fire Lord Azula
-    m = s.match(/^you cast (?:a|an|another)\s+(.*?)\s*spell(?:\s+with mana value (\d+) or (greater|less)|\s+with mana value greater than the number of experience counters you have)?$/i);
+    m = s.match(/^you cast (?:a|an|another)\s+(.*?)\s*spell(?:\s+with (mana value|power) (\d+) or (greater|less)|\s+with mana value greater than the number of experience counters you have)?$/i); // «with power N or greater»: Monstrous Vortex (Nacht 07.12.2026)
     if(!m) return false;
     if(/\bfirst\b|\bsecond\b/i.test(m[1])) return false;
     const kinds = String(m[1] || "").split(/,?\s+or\s+|,\s*/).map(x => x.trim()).filter(Boolean);
     if(kinds.length && !kinds.some(k => descMatch(k, ev.c))) return false;
-    if(m[2]) return numCond(ev.c, "mv", +m[2], m[3].toLowerCase());
+    if(m[3]) return /power/i.test(m[2]) ? (m[4].toLowerCase() === "greater" ? power(ev.c) >= +m[3] : power(ev.c) <= +m[3]) : numCond(ev.c, "mv", +m[3], m[4].toLowerCase());
     if(/greater than the number of experience/i.test(s)) return (ev.c.cmc || 0) > marksOf().XP;
     return true;
   }
@@ -5397,6 +5406,7 @@ function markOnMove(c, from, to, wasFd){
       if(power(c) > power(e) || tough(c) > tough(e)){ e.c = (e.c || 0) + 1; act(`${e.n} entwickelt sich (+1/+1 durch ${c.n})`); abilEvent({kind:"countersOn", c:e}); }
     });
   }
+  if(c && to === "bf" && from !== "bf" && !c.fd && S.firstDay && S.firstDay.key === turnKey() && isCreature(c)){ for(let i = 0; i < S.firstDay.n; i++){ const n = plusCtrN(c, 1, true); if(!c.cn || c.cn === "+1/+1"){ c.c = (c.c || 0) + n; c.cn = "+1/+1"; } c.tkw = [...(c.tkw || []), "Haste"]; } act(`First Day of Class: ${c.n} erhält eine +1/+1-Marke und Eile`); } // Nacht 07.12.2026
   if(c && to === "bf" && from !== "bf" && !c.fd){ manaEnter(c); lifeEvent("enter", 1, c); sagaEnter(c); if(/Planeswalker/.test(c.type || "")) queued(() => pwEnter(c)); abilEvent({kind:"enter", c}); }
   if(c && to === "gy" && from !== "gy" && !c.tok && !c.ow && isPermanentType(c)) noteToGyPerm();
   if(c && from === "bf" && to === "gy"){ c.diedKey = turnKey(); if(isCreature(c)){ if(S.diedTK !== turnKey()){ S.diedTK = turnKey(); S.diedN = 0; } S.diedN++; } }
@@ -5419,6 +5429,7 @@ function markOnMove(c, from, to, wasFd){
   if(c && to === "bf" && from !== "bf"){ c.enterKey = turnKey(); if(S.reflect && S.reflect.key === turnKey() && (isCreature(c) || /Planeswalker/.test(c.type || "")) && c !== S.reflect.card){ const r = S.reflect; setTimeout(() => { S.reflect = null; }, 0); applyCopy(c, r.card, r.pid, {}); act(`${c.n} kommt als Kopie von ${r.card.n} (Mystic Reflection)`); } }
   if(c && to === "bf" && from !== "bf" && !c.fd && isCreature(c) && typeof abilAuto === "function" && abilAuto() && hasExploit(c)) queued(() => exploitEnter(c));
   if(c && from === "bf" && to !== "bf" && Array.isArray(S.thiefU) && S.thiefU.includes(c.u)){ S.thiefU = S.thiefU.filter(u => u !== c.u); queued(async () => { const t = liveOpps().length === 1 ? {pid:liveOpps()[0].id} : await pickTarget(`${c.n}: welcher Gegner zieht eine Karte?`, "target opponent", false); if(!t || !t.pid || t.pid === me.id) return; const r = await requestOpp(t.pid, {kind:"draw", n:1, src:c.n}); act(`${c.n}: ${oppByPid(t.pid)} zieht ${r && r.n != null ? r.n : 1} Karte`); }); } // Thief of Existence (Nacht 03.12.2026)
+  if(c && from === "bf" && c._clav){ const k = c._clav; delete c._clav; if(to === "gy" && !wasFd) queued(async () => { for(let i = 0; i < k; i++){ act(`${c.n} stirbt (Clavileño): Karte ziehen und getappter 4/3 Vampir-Dämon`); draw(1); const src = {n:"Clavileño", o:"", type:"Ability"}; await runSteps(parseSteps("Create a tapped 4/3 white and black Vampire Demon creature token with flying.", src), src, {}); } commit(); }); } // Clavileño (Nacht 07.12.2026)
   if(c && from === "bf" && to !== "bf"){ sagaLeave(c); if(to === "gy" && !wasFd) abilEvent({kind:"die", c}, [c]); delete c.evoked; delete c.loyUsed; delete c.wasCast; delete c.castHand; delete c.pump; delete c.tkw; delete c.harnessed; }
   if(!c || !markAutoOn()) return;
   if(to === "bf" && from !== "bf" && !c.fd) markEvent({kind:"enter", c});
@@ -5427,7 +5438,14 @@ function markOnMove(c, from, to, wasFd){
 function markOnCast(c){ if(c && !isLand(c)) S.gameSpells = (S.gameSpells || 0) + 1; if(c && !c.tok && /^Casualty (?:X|\d+)\b/im.test(c.o || "") && typeof abilAuto === "function" && abilAuto()) queued(() => casualtyPrompt(c)); if(c && !isLand(c) && !/\bArtifact\b/.test(c.type || "")){ const k = turnKey(); if(S.naKey !== k){ S.naKey = k; S.naCount = 0; } S.naCount++; }
   if(c && !isLand(c) && !isCreature(c)){ const k = turnKey(); if(S.ncKey !== k){ S.ncKey = k; S.ncCount = 0; } S.ncCount++; }
   if(c && /\b(Instant|Sorcery)\b/.test(c.type || "")){ const k = turnKey(); if(S.isKey !== k){ S.isKey = k; S.isCount = 0; } S.isCount++; }
-  if(c && !isLand(c)){ c.wasCast = true; noteSpellCast(c); noteSpellSeen(c.u); c.stormN = ((c.kw || []).some(k => /^storm$/i.test(k)) || /^Storm\b/m.test(c.o || "")) ? Math.max(0, (S.spellsCast || 1) - 1) : 0; markEvent({kind:"cast", c}); abilEvent({kind:"cast", c}); abilEvent({kind:"castSelf", c}, [c]); } }
+  if(c && !isLand(c)){ c.wasCast = true; noteSpellCast(c); noteSpellSeen(c.u); c.stormN = ((c.kw || []).some(k => /^storm$/i.test(k)) || /^Storm\b/m.test(c.o || "")) ? Math.max(0, (S.spellsCast || 1) - 1) : 0; markEvent({kind:"cast", c}); abilEvent({kind:"cast", c}); abilEvent({kind:"castSelf", c}, [c]); folkHero(c); } }
+/* Folk Hero (Nacht 07.12.2026): Kommandeur-Kreaturen erhalten «Zauber mit gemeinsamem Kreaturtyp → Karte ziehen», je Kommandeur einmal pro Zug */
+const COMMUNAL_RE = /^Whenever you cast a creature spell, that creature enters with X additional \+1\/\+1 counters on it, where X is the number of ingredient counters on this enchantment\.?$/m; // Communal Brewing (beim Eintreten, siehe oben)
+const FOLK_HERO_RE = /^Commander creatures you own have "Whenever you cast a spell that shares a creature type with this creature, draw a card\. This ability triggers only once each turn\."/im;
+function folkHero(c){
+  if(!c || typeof abilAuto !== "function" || !abilAuto()) return; const k = S.bf.filter(x => !x.fd && !x.noAb && FOLK_HERO_RE.test(x.o || "")).length; if(!k) return;
+  S.bf.filter(x => !x.fd && x.cmdr && isCreature(x) && x !== c && shareCrType(c, x) && x._folkKey !== turnKey()).forEach(x => { x._folkKey = turnKey(); draw(k); act(`${x.n} (Folk Hero): ${c.n} teilt einen Kreaturtyp – ${k > 1 ? k + " Karten" : "eine Karte"} ziehen`); });
+}
 function markOnAttack(attackers){ S.attacking = attackers.map(c => c.u); { const k = turnKey(); S.atkN = (S.atkNKey === k ? (S.atkN || 0) : 0) + 1; S.atkNKey = k; } S.attackKey = turnKey(); attackers.forEach(c => { c.atkKey = turnKey(); });
   attackers.forEach(c => { if(/If this creature hasn't been exerted this turn, you may exert it as it attacks\. When you do, untap all other creatures you control and after this phase, there is an additional combat phase/i.test(c.o || "") && c.exertTurn !== S.turn) queued(async () => { if(!(await confirmMay(c, `${c.n} anstrengen (zusätzliche Kampfphase)`))) return; c.exertTurn = S.turn; c.exertKey = S.turn; S.bf.filter(x => x !== c && isCreature(x)).forEach(x => { x.tap = false; }); addExtraCombat(false); act(`${c.n} wird angestrengt: andere Kreaturen enttappt, zusätzliche Kampfphase`); toast(`<b>${esc(c.n)}:</b> Nach dieser Phase folgt eine zusätzliche Kampfphase.`); commit(); }); }); attackers.forEach((c, i) => { markEvent({kind:"attack", c, first: i === 0}); abilEvent({kind:"attack", c, first: i === 0}); }); }
 /* Spontanzauber und Hexereien: «You get {E}{E}{E}» beim Verrechnen */
@@ -5764,6 +5782,7 @@ async function runLifeFx(src, trig, much){
   if(parts.length){ act(`${src.n}: ${parts.join(", ")}`); commit(); }
 }
 /* Ereignis verteilen; läuft entkoppelt vom Zeichnen */
+const LT_ONE_MORE = new Set();
 function lifeEvent(kind, amount, card, opp){
   // card: die sterbende bzw. eintretende Karte; opp: true, wenn sie einem Gegner gehört
   if(!ltAutoOn() || !amount) return;
@@ -5777,6 +5796,7 @@ function lifeEvent(kind, amount, card, opp){
       if(/\b(under an opponent's control|an opponent controls)\b/i.test(cond)){ if(!opp) return; cond = cond.replace(/\s*under an opponent's control/i, "").replace(/\s*an opponent controls/i, ""); }
       else if(opp && /\b(you control|under your control)\b/i.test(cond)) return;
       if(!condFires(cond, src, {kind, c:card})) return;
+      if(kind === "enter" && /^one or more\b/i.test(cond)){ const k = src.u + "|" + tr.cond; if(LT_ONE_MORE.has(k)) return; LT_ONE_MORE.add(k); setTimeout(() => LT_ONE_MORE.delete(k), 0); } // «one or more … enter»: gleichzeitig eintretende Karten lösen nur einmal aus (Nacht 07.12.2026)
     }
     // Dr. Beverly Crusher: Auslöser durch Lebensgewinn zählen doppelt
     const reps = (kind === "gain" ? 1 + lifeTrigDoublers() : 1) + (kind === "enter" ? S.bf.filter(x => !x.fd && /If a permanent entering(?: the battlefield)? causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time/i.test(x.o || "")).length : 0) + (kind === "die" && (!card || isCreature(card)) ? S.bf.filter(x => !x.fd && /^If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time/im.test(x.o || "")).length : 0); // Drivnod
@@ -6219,6 +6239,7 @@ function manaEnter(c){
   if(isLand(c) && typeof S !== "undefined" && S.landsTappedKey && S.landsTappedKey === turnKey() && S.bf.includes(c)) c.tap = true; // Nahiri's Lithoforming (Nacht 27.11.2026)
   { const sc = t.match(SEP_ENTER_RE); if(sc && isCreature(c) && c.wasCast){ c[sc[2]] = nWord(sc[1]) || NUMW2[sc[1].toLowerCase()] || 1; act(`${c.n} kommt mit ${c[sc[2]]} ${sc[2]}-Marke(n)`); } } // Myojin, Nine-Lives Familiar (Nacht 27.11.2026)
   { const pw = t.match(PARTNER_WITH_RE); if(pw && typeof S !== "undefined" && S.bf.includes(c)) partnerWith(c, pw[1].trim()); } // Merry (Nacht 27.11.2026)
+  if(isCreature(c) && c.wasCast && typeof S !== "undefined" && Array.isArray(S.bf) && S.bf.includes(c)) S.bf.filter(x => x !== c && !x.fd && !x.noAb && COMMUNAL_RE.test(x.o || "") && x.cn === "ingredient" && x.c > 0).forEach(x => { const n = plusCtrN(c, x.c, true); if(!c.cn || c.cn === "+1/+1"){ c.c = (c.c || 0) + n; c.cn = "+1/+1"; act(`${x.n}: ${c.n} kommt mit ${n} zusätzlichen +1/+1-Marken`); } }); // Communal Brewing (Nacht 07.12.2026)
   if(isCreature(c) && typeof S !== "undefined" && typeMatch(c, "Angel")) S.bf.filter(x => x !== c && !x.fd && /Each other Angel you control enters with an additional \+1\/\+1 counter on it for each Angel you already control/i.test(x.o || "")).forEach(x => { const n = S.bf.filter(y => y !== c && !y.fd && isCreature(y) && typeMatch(y, "Angel")).length; if(n){ c.c = (c.c || 0) + n; act(`${c.n} kommt mit ${n} zusätzlichen +1/+1-Marke(n) (${x.n})`); } });
   if(isCreature(c) && typeof S !== "undefined") S.bf.filter(x => x !== c && !x.fd).forEach(x => { const m = String(x.o || "").match(/Each other creature you control enters with an additional (\S+(?: strike)?) counter on it/i); if(!m) return; const k = m[1].toLowerCase(); if(k === "+1/+1") c.c = (c.c || 0) + 1; else c.kwc = [...(c.kwc || []), k]; act(`${c.n} kommt mit einer ${k}-Marke ins Spiel (${x.n})`); });
   if(isCreature(c) && typeof S !== "undefined" && S.bf.some(x => x !== c && !x.fd && VSOCIAL_RE.test(x.o || "")) && liveOpps().some(o => lifeLostThisTurn(o.id) > 0)) S.bf.filter(x => x !== c && !x.fd).forEach(x => { const m = noReminder(x.o || "").match(VSOCIAL_RE); if(m && typeMatch(c, m[1])){ c.c = (c.c || 0) + 1; c.cn = c.cn || "+1/+1"; act(`${c.n} kommt mit einer zusätzlichen +1/+1-Marke ins Spiel (${x.n})`); } }); // Vampire Socialite (Nacht 02.12.2026)
@@ -6421,7 +6442,7 @@ function nWord(w, ctx){
   if(w === "x") return ctx && ctx.X != null ? ctx.X : null;
   return ABIL_NUM[w] ?? null;
 }
-const KEYWORD_LINE = /^(Evolve|Offspring|Exploit|Extort|Cascade|Flying|First strike|Double strike|Deathtouch|Haste|Hexproof|Indestructible|Lifelink|Menace|Reach|Trample|Vigilance|Defender|Flash|Ward|Protection|Prowess|Convoke|Delve|Changeling|Shroud|Split second|Storm|Cascade|Affinity|Annihilator|Infect|Wither|Fear|Intimidate|Shadow|Horsemanship|Undying|Persist|Exalted|Islandwalk|Swampwalk|Forestwalk|Mountainwalk|Plainswalk|Skulk|Devoid|Emerge|Improvise|Partner|Living weapon|Battle cry|Bushido|Dethrone|Mentor|Riot|Spectacle|Surveil|Afflict|Training|Toxic|Offspring|Bargain|Craft|Disguise|Cloak|Plot|Saddle|Gift|Impending|Station|Warp|Max speed|Start your engines|Myriad|Rebound|Retrace|Buyback|Entwine|Overload|Replicate|Suspend|Madness|Morph|Megamorph|Ninjutsu|Dash|Blitz|Prototype|Unearth|Embalm|Eternalize|Encore|Escape|Kicker|Multikicker|Equip|Reconfigure|Crew|Fortify|Bestow|Mutate|Companion|Landfall|Echo|Cumulative upkeep|Fading|Vanishing)\b/i;
+const KEYWORD_LINE = /^(Evolve|Offspring|Exploit|Extort|Cascade|Flying|First strike|Double strike|Deathtouch|Haste|Hexproof|Indestructible|Lifelink|Menace|Reach|Trample|Vigilance|Defender|Flash|Ward|Protection|Prowess|Convoke|Delve|Changeling|Shroud|Split second|Storm|Cascade|Affinity|Annihilator|Infect|Wither|Fear|Intimidate|Shadow|Horsemanship|Undying|Persist|Exalted|Islandwalk|Swampwalk|Forestwalk|Mountainwalk|Plainswalk|Skulk|Devoid|Emerge|Improvise|Partner|Living weapon|Battle cry|Bushido|Dethrone|Mentor|Riot|Spectacle|Surveil|Afflict|Training|Toxic|Offspring|Bargain|Craft|Disguise|Cloak|Plot|Saddle|Gift|Impending|Station|Warp|Max speed|Start your engines|Myriad|Rebound|Retrace|Buyback|Entwine|Overload|Replicate|Suspend|Madness|Morph|Megamorph|Ninjutsu|Dash|Blitz|Prototype|Unearth|Embalm|Eternalize|Encore|Escape|Kicker|Multikicker|Equip|Reconfigure|Crew|Fortify|Bestow|Mutate|Companion|Landfall|Echo|Cumulative upkeep|Fading|Vanishing|Teamwork)\b/i;
 /* ---------- Fähigkeiten einer Karte ---------- */
 function parseAbilities(c){
   if(!c || !c.o) return [];
@@ -6457,6 +6478,7 @@ function parseAbilities(c){
     if(/^[^:"]*:\s*Add\b/i.test(line) || /^[^:"]*\{T\}[^:"]*:\s*For each colou?r/i.test(line)) return; // Mana
     if(ltTexts.some(t => line.slice(0, 50) === t)) return;                                              // Lebens-Auslöser
     if(/^Companion\s*[—-]/i.test(line) || /in your opening hand/i.test(line)) return;                   // Begleiter, Vor dem Spiel
+    if(COMMUNAL_RE.test(line)) return; // Communal Brewing: beim Eintreten der Kreatur (Nacht 07.12.2026)
     // Loyalität
     const loy = isPW && line.match(/^([+−–-]?\s?(?:\d+|X)|0)\s*:\s*(.+)$/);
     if(loy){ const v = loy[1].replace(/\s/g, "").replace(/[−–]/g, "-"); out.push(withModal({kind:"loy", cost:v, text:loy[2], line})); return; }
@@ -6860,6 +6882,18 @@ function matchStep2(p, src, full, SELF){
   if(/^(?:then )?you may cast any number of spells from among those cards without paying their mana costs$/i.test(p) && /exile the top card of each player's library/i.test(full || "")) return [{t:"skip"}];
   if(/^that player exiles the top two cards of their library$/i.test(p) && /Until end of turn, you may play those cards without paying their mana costs/i.test(full || "")) return [{t:"shinobi", n:2}];
   if(/^until end of turn, you may play those cards without paying their mana costs$/i.test(p) && /that player exiles the top two cards of their library/i.test(full || "")) return [{t:"skip"}];
+  if(/^destroy target nonland permanent that player controls$/i.test(p) && /becomes the target of a spell or ability an opponent controls/i.test(full || "")) return matchStep2("destroy target nonland permanent an opponent controls", src, full, SELF); // Scalelord Reckoner (Nacht 07.12.2026)
+  if(/for each of them, create a tapped token that's a copy of it/i.test(full || "")){ if(/^for each of them$/i.test(p)) return [{t:"kambal"}]; if(/^create a tapped token that's a copy of it$/i.test(p)) return [{t:"skip"}]; } // Kambal (Nacht 07.12.2026)
+  if((m = p.match(/^(you may )?discover x$/i))) return [{t:"discover", n:"X", may:!!m[1]}]; // Monstrous Vortex, Pantlaza (Nacht 07.12.2026): X aus xexpr
+  if(/^create a tapped token that's a copy of that card, except it's a 4\/4 black zombie$/i.test(p)) return [{t:"hashaton"}]; // Hashaton (Nacht 07.12.2026)
+  if(/^learn$/i.test(p)) return [{t:"learn"}]; // Learn (Nacht 07.12.2026)
+  if(/^target attacking vampire that isn't a demon becomes a demon in addition to its other types$/i.test(p)) return [{t:"clavileno"}]; // Clavileño (Nacht 07.12.2026)
+  if(/^it gains "when this creature dies, draw a card and create a tapped 4\/3 white and black vampire demon creature token with flying\.?"$/i.test(p)) return [{t:"skip"}];
+  if(/Put an ingredient counter on this enchantment, then put an ingredient counter on it for each card drawn this way/i.test((full || "") + " " + ((src && src.o) || ""))){ if(/^any number of target opponents each draw a card$/i.test(p)) return [{t:"communal"}]; if(/^(?:then )?put an ingredient counter on (?:this enchantment|it)(?: for each card drawn this way)?$/i.test(p)) return [{t:"skip"}]; } // Communal Brewing
+  if(/whenever a creature you control enters this turn, put a \+1\/\+1 counter on it and it gains haste until end of turn/i.test((full || "") + " " + ((src && src.o) || ""))){ if(/^whenever a creature you control enters this turn$/i.test(p)) return [{t:"firstDay"}]; if(/^put a \+1\/\+1 counter on it and it gains haste until end of turn$/i.test(p)) return [{t:"skip"}]; } // First Day of Class
+  if(/^up to one target creature blocks it this combat if able$/i.test(p)) return [{t:"forceBlock"}]; // Fighter Class Level 3 (Nacht 07.12.2026)
+  if((m = p.match(/^empower jace (\d+)$/i))) return [{t:"empowerJace", n:+m[1]}]; // Nacht 07.12.2026: Countersculpt, Theorist's Sanctum, Jace's Machinations
+  if(/^until end of turn, you may activate loyalty abilities of jace planeswalkers you control on any player's turn any time you could cast an instant$/i.test(p)) return [{t:"skip"}]; // die App kennt keine Zeitpunkt-Sperre für Loyalität
   if((m = p.match(/^you may behold an? ([a-z]+)$/i))) return [{t:"behold", ty:m[1][0].toUpperCase() + m[1].slice(1)}];
   if(/^untap that land$/i.test(p) && /\bbehold an?\b/i.test(full || "")) return [{t:"untapLast1"}];
   if(/^each opponent sacrifices a creature with the greatest power among creatures they control$/i.test(p)) return [{t:"oppSacGreatest"}];
@@ -6930,6 +6964,7 @@ function matchStep2(p, src, full, SELF){
       [/^Create a token that's a copy of your commander, except it's not legendary\.?$/i, () => ({t:"neverAlone"})],
       [/^Each opponent sacrifices a creature of their choice\. Then each opponent who didn't sacrifice a creature discards two cards\.?$/i, () => ({t:"bloodNight"})],
       [/^Each opponent chooses a creature they control, then sacrifices the rest\.?$/i, () => ({t:"noOneCries"})],
+      [/^For each of them, create a tapped token that's a copy of it\.?$/i, () => ({t:"kambal"})], // Kambal (Nacht 07.12.2026)
       [/^Each opponent who has more than five cards in hand discards cards equal to the difference\. Then if fewer than three cards were discarded this way, you draw three cards\.?$/i, () => ({t:"nightmaresDel"})],
       [/^Put five \+1\/\+1 counters on a creature you control and it gains flying and vigilance until end of turn\. If you control no creatures, instead create a 4\/4 colorless Scarecrow artifact creature token with vigilance\.?$/i, () => ({t:"followersAscend"})],
       [/^For each opponent, create an? (\d+\/\d+ [a-z ]+? creature) token that attacks that player each combat if able\.?$/i, mm => ({t:"tokPerOpp", desc:mm[1]})],
@@ -7631,6 +7666,8 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^(?:when you do, )?if (?:it|this \w+) has (\w+) or more \w+ counters on it, (.+)$/i))){ const sub = matchStep2(m[2], src, full, SELF); if(sub.length && !sub.some(x => x.t === "manual")){ sub.forEach(x => x.ifSelfCtr = nWord(m[1]) || +m[1] || 1); return sub; } } // Earthbender Ascension (Nacht 23.11.2026)
   if((m = p.match(/^if (evidence was collected), instead (.+)$/i))){ const sub = matchStep2(m[2], src, full, SELF); if(sub.length && !sub.some(x => x.t === "manual")){ sub.forEach(x => x.ifCond = m[1]); sub[0].insteadCond = m[1]; return sub; } }
   if((m = p.match(/^if this spell's additional cost was paid, (.+)$/i))){ const sub = matchStep2(m[1], src, full, SELF); sub.forEach(x => x.ifKicked = true); return sub; }
+  if((m = p.match(/^if this spell was cast using teamwork, (.+)$/i))){ const sub = matchStep2(m[1], src, full, SELF); sub.forEach(x => x.ifTeam = true); return sub; } // Nacht 07.12.2026
+  if(/^counter that spell unless its controller pays \{[^}]+\} instead if this spell was cast using teamwork$/i.test(p)) return [{t:"skip"}]; // We Say Thee Nay! (oben bei «unless»)
   if((m = p.match(/^if this spell was kicked, (.+)$/i))){ const sub = matchStep2(m[1], src, full, SELF); sub.forEach(x => x.ifKicked = true); return sub; }
   // Geschenk (Gift): «If the gift was promised, (instead) …»
   if((m = p.match(/^if the gift was promised, (instead )?(.+)$/i))){ const sub = matchStep2(m[2], src, full, SELF); sub.forEach(x => x.ifGift = true); if(m[1] && sub[0]) sub[0].instead = true; return sub; }
@@ -7644,7 +7681,8 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^you may\s+(.+)$/i))){ may = true; p = m[1]; }
   // «… unless that player pays {1}»
   if((m = p.match(/^(.*?)\s+unless (?:that player|they|its controller|that spell's controller|an opponent|any player) pays? (.+)$/i))){
-    const sub = matchStep2(m[1], src, full, SELF); return [{t:"unless", sub, cost:m[2], may, text:m[1]}];
+    const tw = (String(full || "") + "\n" + String((src && src.o) || "")).match(/Counter that spell unless its controller pays (\{[^}]+\}) instead if this spell was cast using teamwork/i); // We Say Thee Nay! (Nacht 07.12.2026)
+    const sub = matchStep2(m[1], src, full, SELF); return [{t:"unless", sub, cost:m[2], may, text:m[1], ...(tw && /^counter target spell$/i.test(m[1]) ? {twCost:tw[1]} : {})}];
   }
   // «Target player draws/scries/mills …»
   if((m = p.match(/^(target player|target opponent|each player) (draws|scries|mills|discards|gains|loses|creates|shuffles|sacrifices|surveils|puts) (.+)$/i)) && !/^each player (discards their hand|shuffles their hand)/i.test(p)){
@@ -8277,7 +8315,15 @@ function manaCounterCost(c){
 /* Nacht 06.12.2026: «Whenever this creature becomes untapped» (Ghostly Pilferer), «Whenever a permanent becomes untapped» (Mesmeric Orb) */
 const ORB_RE = /^Whenever a permanent becomes untapped, that permanent's controller mills a card\.?$/m;
 function untapEvent(c){ if(c && typeof abilEvent === "function" && (/becomes untapped/i.test(c.o || "") || S.bf.some(x => !x.fd && ORB_RE.test(x.o || "")))) abilEvent({kind:"untapped", c}, [c]); }
-function tapEvent(c){ if(c){ const k = turnKey(); if(c._tapKey !== k){ c._tapKey = k; c._tapN = 0; } c._tapN++; } if(c && typeof abilEvent === "function" && (/becomes tapped/i.test(c.o || "") || S.bf.some(x => !x.fd && /Whenever an? \w+ you control becomes tapped/im.test(x.o || "")))) abilEvent({kind:"tapped", c}, [c]); }
+/* Dionus, Elvish Archdruid (Nacht 07.12.2026): Elfen enttappen sich in meinem Zug einmal pro Zug und erhalten eine +1/+1-Marke */
+const DIONUS_RE = /^Elves you control have "Whenever this creature becomes tapped during your turn, untap it and put a \+1\/\+1 counter on it\. This ability triggers only once each turn\."/im;
+function dionusTap(c){
+  if(!c || typeof S === "undefined" || !S || !Array.isArray(S.bf) || !S.bf.includes(c) || c.fd || typeof TURN === "undefined" || TURN.active !== me.id || !isCreature(c) || !typeMatch(c, "Elf") || c._dionusKey === turnKey()) return;
+  const k = S.bf.filter(x => !x.fd && !x.noAb && DIONUS_RE.test(x.o || "")).length; if(!k) return;
+  c._dionusKey = turnKey();
+  queued(async () => { if(!S.bf.includes(c)) return; c.tap = false; for(let i = 0; i < k; i++){ const n = plusCtrN(c, 1); if(!c.cn || c.cn === "+1/+1"){ c.c = (c.c || 0) + n; c.cn = "+1/+1"; } } act(`Dionus: ${c.n} enttappt sich und erhält ${k > 1 ? k + " +1/+1-Marken" : "eine +1/+1-Marke"}`); commit(); });
+}
+function tapEvent(c){ if(c){ const k = turnKey(); if(c._tapKey !== k){ c._tapKey = k; c._tapN = 0; } c._tapN++; dionusTap(c); } if(c && typeof abilEvent === "function" && (/becomes tapped/i.test(c.o || "") || S.bf.some(x => !x.fd && /Whenever an? \w+ you control becomes tapped/im.test(x.o || "")))) abilEvent({kind:"tapped", c}, [c]); }
 /* Esika: andere legendäre Kreaturen haben «{T}: Add one mana of any color» und Wachsamkeit */
 function esikaFor(c){
   if(!c || !/\bLegendary\b/.test(c.type || "") || !/\bCreature\b/.test(c.type || "") || typeof S === "undefined" || !S.bf || !S.bf.includes(c)) return false;
@@ -8560,6 +8606,8 @@ const EVENDO_RE = /^During your turn, as long as you've sacrificed a nontoken pe
 const DRIVNOD_RE = /^If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/m;
 const GRANT_GAIN_PUMP_RE = /^Equipped creature has "Whenever you gain life, this creature gets \+X\/\+X until end of turn, where X is the amount of life you gained\."$/m; // über die verliehenen Auslöser in abilEvent
 const TOP_CREATURE_RE = /^You may cast creature spells from the top of your library\.?$/m;
+const AUGUR_TOP_RE = /^(?:Coven\s*[—-]\s*)?As long as you control three or more creatures with different powers, you may cast creature spells from the top of your library\.?$/m; // Augur of Autumn (Nacht 07.12.2026)
+function augurOk(){ return new Set(S.bf.filter(x => !x.fd && isCreature(x)).map(x => power(x))).size >= 3; }
 const singType = s => String(s).replace(/ves$/, "f").replace(/([a-z])s$/, "$1");
 const kwListHas = (list, k) => String(list).split(/,\s*(?:and\s+)?|\s+and\s+/).map(z => z.trim().toLowerCase()).includes(k);
 function night23Boost(c){
@@ -9482,6 +9530,7 @@ async function runSteps(steps, src, ctx = {}){
     if(st.ifGift && !src.gift) continue;
     if(st.ifNoGift && src.gift) continue;
     if(st.ifKicked && !src.kicked && !src.blighted) continue;
+    if(st.ifTeam && !src.teamwork) continue; // Teamwork (Nacht 07.12.2026)
     if(st.ifNotKicked && (src.kicked || src.blighted)) continue; // Nacht 26.11.2026
     if(st.ifTgtGone && !(ctx.target && ctx.target.card && !S.bf.includes(ctx.target.card))) continue; // Nurturing Pixie (Nacht 27.11.2026)
     if(st.ifDiscCreature && !src.discCreature){ act(`${src.n}: abgeworfene Karte war keine Kreatur – entfällt`); continue; } // Moria Scavenger
@@ -9506,6 +9555,7 @@ async function runSteps(steps, src, ctx = {}){
     const N = () => { const v = st.n === "that much" ? ctx.much : nWord(st.n, ctx); return v; };
     if(st.xexpr){ const v = xExpr(st.xexpr, src); if(v != null) ctx.X = v; }
     if(st.xexpr && /^that spell's mana value$/i.test(st.xexpr) && ctx.ev && ctx.ev.c && ctx.ev.kind === "cast") ctx.X = ctx.ev.c.cmc || 0; // G'raha Tia (Nacht 24.11.2026)
+    if(st.xexpr && /^that creature's toughness$/i.test(st.xexpr) && ctx.ev && ctx.ev.c && isCreature(ctx.ev.c)) ctx.X = Math.max(0, tough(ctx.ev.c)); // Pantlaza (Nacht 07.12.2026)
     const needX = async () => {
       let v = N();
       if(v == null){ v = await askNumber(`${src.n}: Wert für X`, describeStep(st)); ctx.X = v; }
@@ -10130,7 +10180,7 @@ async function runSteps(steps, src, ctx = {}){
         act(`${c.n}: ${n} Schaden an jede andere Kreatur`); commit(); break;
       }
       case "discover": { // Discover N
-        const n = st.n, rev = []; let hit = null;
+        const n = st.n === "X" ? Math.max(0, ctx.X || 0) : st.n, rev = []; let hit = null; // Discover X (Nacht 07.12.2026)
         while(S.library.length){ const c = S.library.shift(); rev.push(c); if(!isLand(c) && (c.cmc || 0) <= n){ hit = c; break; } }
         S.library.push(...shuffle(rev.filter(c => c !== hit)));
         act(`${src.n}: Discover ${n} – deckt ${rev.map(c => c.n).join(", ") || "nichts"} auf`);
@@ -10928,17 +10978,18 @@ async function runSteps(steps, src, ctx = {}){
       }
       case "unless": {
         const opp = liveOpps();
+        const ucost = st.twCost && src.teamwork ? st.twCost : st.cost; // We Say Thee Nay!: mit Teamwork {4} statt {2} (Nacht 07.12.2026)
         { const ins = String(src.o || "").match(/If ([^,.]+), counter that spell instead\./i);
           if(ins && /^counter\b/i.test(st.text || "") && interveningIf(`if ${ins[1]}, x`, src).ok){ act(`${src.n}: Bedingung erfüllt (${ins[1]}) – wird ohne Bezahlen neutralisiert`); await runSteps(st.sub.length ? st.sub : [{t:"manual", text:st.text}], src, ctx); break; } }
         const r = await abilModal(`${src.n}`, (box, done) => {
-          box.append(Object.assign(document.createElement("p"), {textContent:`${st.text}, ausser der Gegner bezahlt ${st.cost}.`}));
+          box.append(Object.assign(document.createElement("p"), {textContent:`${st.text}, ausser der Gegner bezahlt ${ucost}.`}));
           const row = document.createElement("div"); row.className = "row";
           row.append(btn("Nicht bezahlt: ausführen", () => done("go"), "primary"), btn(`${opp.length === 1 ? opp[0].name : "Gegner"} hat bezahlt`, () => done("paid"), "small"));
           if(st.may) row.append(btn("Nicht ausführen", () => done("no"), "small"));
           box.append(row);
         });
         if(r === "go") await runSteps(st.sub.length ? st.sub : [{t:"manual", text:st.text}], src, ctx);
-        else if(r === "paid") act(`${src.n}: Gegner bezahlt ${st.cost}`);
+        else if(r === "paid") act(`${src.n}: Gegner bezahlt ${ucost}`);
         break;
       }
       case "forPlayer": {
@@ -12106,6 +12157,48 @@ async function runSteps(steps, src, ctx = {}){
         const l = [...S.bf.filter(c => !c.fd && typeMatch(c, st.ty)), ...S.hand.filter(c => typeMatch(c, st.ty))];
         const p = l.length ? ((await pickCards(`${src.n}: ${st.ty} vorzeigen (behold)? Freiwillig.`, l, 1, {none:"Nicht"})) || []) : [];
         ctx.mayNo = !p[0]; if(p[0]) act(`${src.n}: zeigt ${p[0].n} (${st.ty})`); break;
+      }
+      case "hashaton": { // Hashaton: getappte Kopie der abgeworfenen Kreaturenkarte als 4/4 schwarzer Zombie
+        const c = ctx.ev && ctx.ev.c; if(!c) break;
+        const main = String(c.type || "").split(" // ")[0].split(" — ")[0].replace(/\bLegendary\s+/i, m0 => m0);
+        const t = newCard({...c, tok:true, pw:4, tg:4, type:`Token ${main.trim()} — Zombie`}); t.col = ["B"]; t.tap = true; S.bf.push(t); markOnMove(t, null, "bf");
+        act(`${src.n}: getappte Kopie von ${c.n} als 4/4 schwarzer Zombie`); commit(); break;
+      }
+      case "clavileno": { // Clavileño: angreifender Vampir wird Dämon und erhält den Sterbe-Auslöser (fällt beim Verlassen weg)
+        const l = S.bf.filter(c => !c.fd && isCreature(c) && (S.attacking || []).includes(c.u) && typeMatch(c, "Vampire") && !typeMatch(c, "Demon"));
+        const p = l.length ? ((await pickCards(`${src.n}: welcher angreifende Vampir wird ein Dämon?`, l, 1, {none:"Keiner"})) || []) : []; const c = p[0]; if(!c) break;
+        if(c._stO == null){ c._stO = c.o || ""; c._stType = c.type; } c.type = `${c.type} Demon`; c._clav = (c._clav || 0) + 1; delete c._ab; delete c._abO;
+        act(`${src.n}: ${c.n} wird ein Dämon und erhält «Stirbt: Karte ziehen, getappter 4/3 Vampir-Dämon mit Flugfähigkeit»`); commit(); break;
+      }
+      case "communal": { // Communal Brewing: gewählte Gegner ziehen je eine Karte; 1 + so viele Zutatenmarken
+        const ps = liveOpps().length ? ((await pickAnyPlayers(`${src.n}: welche Gegner ziehen je eine Karte? (beliebig viele)`, {oppsOnly:true})) || []) : [];
+        let n = 0; for(const pid of ps){ if(pid === me.id) continue; await requestOpp(pid, {kind:"draw", n:1, src:src.n}); n++; act(`${src.n}: ${oppByPid(pid)} zieht eine Karte`); }
+        if(S.bf.includes(src)){ if(!src.cn || src.cn === "ingredient" || !src.c){ src.c = (src.cn === "ingredient" ? src.c || 0 : 0) + 1 + n; src.cn = "ingredient"; } act(`${src.n}: ${1 + n} Zutatenmarke(n) (jetzt ${src.c})`); }
+        commit(); break;
+      }
+      case "learn": { // Learn: Lektion aus dem Sideboard oder Karte abwerfen und ziehen
+        S.wished = S.wished || [];
+        const side = (S.deck || []).map((t, i) => ({t, i})).filter(x => x.t.sb && /\bLesson\b/.test(x.t.type || "") && !S.wished.includes(x.i));
+        const r = await abilModal(`${src.n}: Learn`, (box, done) => { if(side.length) box.append(btn(`Lektion aus dem Sideboard (${side.length})`, () => done("lesson"), "primary")); if(S.hand.length) box.append(btn("Eine Karte abwerfen, dann eine ziehen", () => done("rummage"), "small")); box.append(btn("Nichts", () => done("none"), "small")); });
+        if(r === "lesson"){ const p = await pickCards(`${src.n}: welche Lektion aus dem Sideboard auf die Hand?`, side.map(x => ({...newCard(x.t), _sb:x.i})), 1, {none:"Keine"}); if(p && p[0]){ S.wished.push(p[0]._sb); const c = newCard(S.deck[p[0]._sb]); S.hand.push(c); act(`${src.n}: Learn – zeigt ${c.n} aus dem Sideboard und nimmt es auf die Hand`); } }
+        else if(r === "rummage"){ const p = await pickCards(`${src.n}: welche Karte abwerfen?`, S.hand.slice(), 1, {none:"Keine"}); if(p && p[0] && S.hand.includes(p[0])){ moveCard(p[0].u, "gy"); act(`${src.n}: Learn – wirft ${p[0].n} ab und zieht eine Karte`); draw(1); } }
+        commit(); break;
+      }
+      case "firstDay": { const k = turnKey(); S.firstDay = {key:k, n:(S.firstDay && S.firstDay.key === k ? S.firstDay.n : 0) + 1}; act(`${src.n}: Kreaturen, die diesen Zug unter deiner Kontrolle eintreten, erhalten eine +1/+1-Marke und Eile`); commit(); break; }
+      case "kambal": { // Kambal: je gegnerischen Token, der eben eingetreten ist, eine getappte Kopie
+        const l = ((ctx.ev && (ctx.ev.batch || [ctx.ev.c])) || []).filter(c => c && c.tok && !c.fd);
+        for(const c of l){ const t = newCard({...c, tok:true}); t.tap = true; S.bf.push(t); markOnMove(t, null, "bf"); }
+        if(l.length){ act(`${src.n}: getappte Kopie${l.length > 1 ? "n" : ""} von ${l.map(c => c.n).join(", ")}`); commit(); } break;
+      }
+      case "forceBlock": { // Fighter Class: eine gegnerische Kreatur muss den Angreifer blocken, wenn möglich (KI hält sich daran)
+        const a = ctx.ev && ctx.ev.c; if(!a || !S.bf.includes(a)) break;
+        const t = await pickTarget(`${src.n}: welche Kreatur muss ${a.n} blocken? (bis zu eine)`, "target creature an opponent controls", true); if(!t || !t.card || t.mine) break;
+        { const r = oppCardByU(t.card.u); (r ? r.card : t.card)._forceBlk = {key:turnKey(), u:a.u}; } if(isBotId(t.pid)) botChanged(); act(`${src.n}: ${t.card.n} muss ${a.n} in diesem Kampf blocken, wenn möglich`); commit(); break;
+      }
+      case "empowerJace": { // Empower Jace N: Loyalitätsmarken auf einen Jace-Token; ohne Token zuerst einen erzeugen
+        let j = S.bf.find(c => c.tok && /\bPlaneswalker\b/.test(c.type || "") && /\bJace\b/.test(c.type || ""));
+        if(!j){ j = newCard({n:"Jace", type:"Token Legendary Planeswalker — Jace", o:"−1: Surveil 1.\n−3: Draw a card.", tok:true, loy:st.n}); j.col = ["U"]; S.bf.push(j); markOnMove(j, null, "bf"); act(`${src.n}: erzeugt einen blauen Jace-Planeswalker-Token mit ${st.n} Loyalität`); commit(); break; } // pwEnter setzt die Marken
+        j.c = (j.c || 0) + st.n; act(`${src.n}: Empower Jace ${st.n} → ${j.n} hat ${j.c} Loyalität`); commit(); break;
       }
       case "untapLast1": { const c = ctx.last; if(c && S.bf.includes(c)){ c.tap = false; act(`${src.n}: enttappt ${c.n}`); commit(); } break; }
       case "etaliTop": { // Etali, Primal Storm
@@ -13667,6 +13760,8 @@ function trigMatches(ab, src, ev){
   { const gm = cond.match(/^(?:you put one or more counters on an? |another )Goblin, Orc, or Army you control( dies)?$/i); if(gm){ const ok = c => !!c && S.bf.concat(S.gy).includes(c) && ["Goblin", "Orc", "Army"].some(t => typeMatch(c, t)); return gm[1] ? ev.kind === "die" && ev.c !== src && ok(ev.c) && !ev.opp : ev.kind === "countersOn" && ok(ev.c); } } // The Great Goblin (Nacht 01.12.2026)
   if(ev.kind === "countersOn") return ev.c === src && new RegExp(`^one or more \\+1/\\+1 counters are put on (this creature|${selfPat(src)})$`, "i").test(cond);
   if(/^a creature you control(?: or a creature spell you control)? becomes the target of a spell or ability an opponent controls$/i.test(cond)) return ev.kind === "oppTargets" && !!ev.c && S.bf.includes(ev.c); // Surrak (Nacht 01.12.2026)
+  if(/^one or more tokens your opponents control enter$/i.test(cond)) return ev.kind === "enter" && !!ev.opp && !!ev.c && !!ev.c.tok; // Kambal (Nacht 07.12.2026)
+  { const tm = cond.match(/^an? ([A-Z][a-z]+) you control becomes the target of a spell or ability an opponent controls$/); if(tm && tm[1] !== "Creature") return ev.kind === "oppTargets" && !!ev.c && S.bf.includes(ev.c) && typeMatch(ev.c, tm[1]); } // Scalelord Reckoner (Nacht 07.12.2026)
   if(/^a creature you control becomes the target of a spell$/i.test(cond)) return (ev.kind === "spellTargetsMine" || (ev.kind === "oppTargets" && !!ev.spell)) && !!ev.c && S.bf.includes(ev.c); // Venerated Rotpriest (Nacht 03.12.2026)
   if(ev.kind === "cycle") return (/^you cycle this card$/i.test(cond) && !!ev.c && ev.c.u === src.u) || (/^you cycle another card$/i.test(cond) && !!ev.c && ev.c.u !== src.u && S.bf.includes(src)) || (/^you cycle a card$/i.test(cond) && S.bf.includes(src)); // Nacht 01.12.2026
   if(/^you cycle (?:this|a|another) card$/i.test(cond)) return false;
@@ -13904,6 +13999,16 @@ async function castCosts(c){
       if(k){ const p = await pickCards(`${c.n} – Emerge: welche Kreatur opfern? (Kosten sinken um ihren Manawert)`, cr, 1, {none:"Abbrechen"}); const v = p && p[0]; if(!v) return false;
         const syms = emg[1].match(/\{[^}]+\}/g) || []; let gen = syms.filter(x => /^\{\d+\}$/.test(x)).reduce((a, x) => a + +x.slice(1, -1), 0); const col = syms.filter(x => !/^\{\d+\}$/.test(x)); gen = Math.max(0, gen - (v.cmc || 0));
         noteSac(v); moveCard(v.u, "gy"); abilEvent({kind:"youSac", c:v}); c.payMc = (gen ? `{${gen}}` : "") + col.join(""); act(`${c.n}: Emerge – opfert ${v.n} (−${v.cmc || 0})`); } } }
+  delete c.teamwork;
+  { const tw = o.match(/^Teamwork (\d+)\b/im); // Teamwork N (Nacht 07.12.2026): Kreaturen mit zusammen Stärke N oder mehr tappen
+    const twc = tw ? S.bf.filter(x => !x.fd && isCreature(x) && !x.tap && x !== c) : [];
+    if(tw && twc.reduce((a, x) => a + Math.max(0, power(x)), 0) >= +tw[1]){
+      const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn("Ohne Teamwork", () => done(false), "primary"), btn(`Mit Teamwork ${tw[1]} (Kreaturen mit zusammen Stärke ${tw[1]}+ tappen)`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); });
+      if(k === null) return false;
+      if(k){ const p = await pickCards(`${c.n} – Teamwork ${tw[1]}: welche Kreaturen tappen? (zusammen Stärke ${tw[1]} oder mehr)`, twc, twc.length, {none:"Ohne Teamwork"}) || [];
+        const sum = p.reduce((a, x) => a + Math.max(0, power(x)), 0);
+        if(sum >= +tw[1]){ p.forEach(x => { x.tap = true; }); c.teamwork = true; act(`${c.n}: Teamwork – tappt ${p.map(x => x.n).join(", ")} (Stärke ${sum})`); }
+        else act(`${c.n}: ohne Teamwork (Stärke ${sum} < ${tw[1]})`); } } }
   { const om = o.match(/^(Buyback|Offspring)\s*((?:\{[^}]+\})+)/im);
     if(om){ const k = await abilModal(`${c.n} wirken`, (box, done) => { box.append(btn(`Ohne ${om[1]}`, () => done(false), "primary"), btn(`Mit ${om[1]} (zusätzlich ${om[2]})`, () => done(true), "small"), btn("Abbrechen", () => done(null), "small")); });
       if(k === null) return false; if(k){ c.payMc = (c.payMc != null ? c.payMc : (c.mc || "")) + om[2]; if(/^Buyback$/i.test(om[1])) c.buyback = true; else c.offspring = true; act(`${c.n}: mit ${om[1]}`); } } }
@@ -14416,7 +14521,7 @@ function abilMenuItems(c, zone){
       items.push({l:"Oberste Karte wirken (Artefakt/farblos)", f:() => queued(async () => { const t = S.library[0]; if(!t){ toast("Die Bibliothek ist leer."); return; } if(isLand(t) || !(/\bArtifact\b/.test(t.type || "") || !colorsOfMc(t.mc).length)){ toast(`${t.n} ist kein Artefakt und nicht farblos.`); return; } S.library.shift(); S.hand.push(t); commit(); if(/\b(Instant|Sorcery)\b/.test(t.type || "")) await castSpell(t.u); else await play(t.u); const g = findCard(t.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.library.unshift(t); commit(); } })});
     }
     // Elven Chorus, Eladamri: Kreaturenzauber von oben (Nacht 23.11.2026)
-    if(TOP_CREATURE_RE.test(c.o || "")){
+    if(TOP_CREATURE_RE.test(c.o || "") || (AUGUR_TOP_RE.test(c.o || "") && augurOk())){
       items.push({l:"Oberste Karte ansehen", f:() => { const t = S.library[0]; if(t) bigView(t, true); else toast("Die Bibliothek ist leer."); }});
       items.push({l:"Oberste Karte wirken (Kreatur)", f:() => queued(async () => { const t = S.library[0]; if(!t){ toast("Die Bibliothek ist leer."); return; } if(!isCreature(t)){ toast(`${t.n} ist keine Kreatur.`); return; } S.library.shift(); S.hand.push(t); commit(); await play(t.u); const g = findCard(t.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.library.unshift(t); commit(); } })});
     }
@@ -14531,6 +14636,7 @@ async function abilSpellResolve(c){
   if(!abilAuto() || !c) return;
   if(c.gift && !c.gift.done) await deliverGift(c);
   if(c.overloaded && /^Exile target creature you don't control\. For each creature exiled this way, its controller searches their library for a basic land card/i.test(c.o || "")){ c.overloaded = false; await windsOverload(c); return; }
+  if(/^Whenever a creature you control enters this turn, put a \+1\/\+1 counter on it and it gains haste until end of turn\.?$/im.test(c.o || "")) await runSteps([{t:"firstDay"}], c, {}); // First Day of Class (Nacht 07.12.2026): Auslöser für den Rest des Zuges
   const abs = parseAbilities(c).filter(a => a.kind === "spell");
   if(!abs.length) return;
   const ctx = {X: c.lastX ?? null, much: typeof LAST_E_PAID === "number" ? LAST_E_PAID : undefined};
@@ -14649,7 +14755,7 @@ const HANDLED_STATIC = [
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
   /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026
   /^Melee\b/, GRANT_EQ_RE, CLEAVER_RE, NONTOKEN_LORD_RE, LANDS_LOCK_RE, MUST_ATK_SELF_RE, TWINFLAME_RE, VSOCIAL_RE, WATER_RE, // Nacht 02.12.2026
-  TETSUKO_RE, PW_OPP_KW_RE, LIFE_WARD_RE, GRANT_LAND_RE, GRANT_TYPE_RE, TEKUTHAL_RE, PUZZLE_RE, /^You may activate loyalty abilities of [^.]+ on any player's turn any time you could cast an instant\.?$/, // Nacht 01.12.2026 (die App kennt keine Zeitpunkt-Sperre für Loyalität)
+  TETSUKO_RE, PW_OPP_KW_RE, LIFE_WARD_RE, GRANT_LAND_RE, GRANT_TYPE_RE, TEKUTHAL_RE, PUZZLE_RE, FLAGBEARER_RE, FOLK_HERO_RE, DIONUS_RE, COMMUNAL_RE, /^You may activate loyalty abilities of [^.]+ on any player's turn any time you could cast an instant\.?$/, // Nacht 01.12.2026 (die App kennt keine Zeitpunkt-Sperre für Loyalität)
   TWO_TYPE_LORD_RE, FLYING_KW_RE, ONLY_FLYERS_RE, SOLPHIM_RE, SHADOW_MORT_RE, WEBSLING_RE, COAT_RE, /^You may cast Aura and Equipment spells as though they had flash\.?$/, // Nacht 30.11.2026 (die App kennt keine Zeitpunkt-Sperre)
   RITES_RE, SANDMAN_RE, TYPE_WARD_RE, FOOD_RED_RE, RHET_RE, VALK_RE, CHOSEN_LORD_RE, REGAL_RE, // Nacht 29.11.2026
   TWO_TYPE_KW_RE, PEREGRIN_RE, PURESTEEL_RE, QUEST_RENEW_RE, MULDAYA_RE, REVEAL_TOP_RE, NYXBORN_RE, // Nacht 28.11.2026
@@ -14663,7 +14769,7 @@ const HANDLED_STATIC = [
   PLUS1_RE, TWICE_CTR_RE, DSEASON_RE, HERALD_COST_RE, HEDGE_RE, ISSHIN_RE, PRODIGY_RE, TOK_MANA_G_RE, TOK_MANA_ANY_RE, /^Choose a Background\b/i, // Nacht 25.11.2026
   SELF_IF_CTRL_RE, TOKEN_KW_RE, ANARCHO_RE, GISELA_RE, GISELA2_RE, GEORGIOU_RE, PRISON_RE, FONT_RE, HOWL_RE, KAMI_DRAW_RE, FORGE_RE, FORGE_INSTANT_RE,
   // Nacht 23.11.2026
-  OTHER_TYPE_LORD_KW_RE, KW_IF_ANOTHER_RE, ATTACKING_TYPE_KW_RE, ETHEREAL_RE, POWER_LESS_CANTBLOCK_RE, TOP_CREATURE_RE, FIREBEND_RE, GRANT_GAIN_PUMP_RE, DRIVNOD_RE, EVENDO_RE,
+  OTHER_TYPE_LORD_KW_RE, KW_IF_ANOTHER_RE, ATTACKING_TYPE_KW_RE, ETHEREAL_RE, POWER_LESS_CANTBLOCK_RE, TOP_CREATURE_RE, AUGUR_TOP_RE, FIREBEND_RE, GRANT_GAIN_PUMP_RE, DRIVNOD_RE, EVENDO_RE,
   // Nacht 21.11.2026 (night21Kw u. a.)
   CASE_SOLVE_RE, TYPE_LORD_RE, UNBLOCK_SELF_RE, CANTBLOCK_UNBLOCK_RE, HASTE_LOWLIFE_RE, HELM_RE, BRUVAC_RE, BILBO_RE, CHATTER_RE, BLOODLETTER_RE, WATERSKIN_RE,
   // Nacht 20.11.2026 (nightBoost/nightKw)
@@ -14744,7 +14850,7 @@ const HANDLED_STATIC = [
   /^You may cast (?:noncreature |creature |instant and sorcery |artifact )?spells as though they had flash/i, /^Mobilize (\d+|X)$/i, /^Gift an? /i, /^Kicker\b/i
 ];
 function keywordOnly(line){
-  return line.split(/,\s*/).every(part => KEYWORD_LINE.test(part.trim()) || /^(Protection from|Ward|Hexproof from|Landwalk|Enchant|Equip|Crew|Cycling|Kicker|Flashback|Evoke|Dash|Escape|Ninjutsu|Suspend|Madness|Morph|Disguise|Plot|Bestow|Unearth|Embalm|Encore|Buyback|Overload|Prototype|Reconfigure|Blitz|Craft|Station|Warp)\b/i.test(part.trim()));
+  return line.split(/,\s*/).every(part => KEYWORD_LINE.test(part.trim()) || /^(Protection from|Ward|Hexproof from|Landwalk|Enchant|Equip|Crew|Cycling|Kicker|Flashback|Evoke|Dash|Escape|Ninjutsu|Suspend|Madness|Morph|Disguise|Plot|Bestow|Unearth|Embalm|Encore|Buyback|Overload|Prototype|Reconfigure|Blitz|Craft|Station|Warp|Teamwork)\b/i.test(part.trim()));
 }
 function cardCheck(t){
   const c = newCard(t);
@@ -14772,7 +14878,7 @@ function cardCheck(t){
       out.static.push(line); return;
     }
     if(["cycling", "evoke", "flashback", "equip", "transmute"].includes(ab.kind)){ out.auto.push("Kartenmenü: " + line); return; }
-    if(ab.kind === "trig" && !/^you activate an ability$|^a creature an opponent controls becomes tapped$|^(?:this creature|this permanent|this artifact|a permanent) becomes untapped$|^you cycle or discard (?:another|a) card$|^(?:this creature|[^,]+?) blocks$|^a creature you control blocks$|^a player or permanent becomes the target of an ability you control$|^this creature becomes the target of a spell an opponent controls$|^the chosen player is attacked or becomes the target of a spell or ability$/i.test(ab.cond) && /deals (combat )?damage|blocks|becomes (blocked|the target|untapped)|turned face up|isn't blocked|you cycle|you activate|you scry|you surveil|explores|transforms|you expend|loses life|you search|attacks and|is dealt damage/i.test(ab.cond) && !/deals combat damage to (a player|you|an opponent)|^an opponent loses life$|^a player loses life$|^a creature you control(?: or a creature spell you control)? becomes the target of a spell or ability an opponent controls$|^a creature you control becomes the target of a spell$|^you cycle (?:this|a|another) card$|^this creature deals damage to (?:a player|an opponent)$|^enchanted creature deals (?:combat )?damage to (?:an opponent|a player)$|^(?:this creature|[^,]+?|an? [A-Z][a-z]+ you control) is dealt damage$|^this creature attacks or becomes the target of a spell$/i.test(ab.cond)){
+    if(ab.kind === "trig" && !/^you activate an ability$|^a creature an opponent controls becomes tapped$|^(?:this creature|this permanent|this artifact|a permanent) becomes untapped$|^you cycle or discard (?:another|a) card$|^(?:this creature|[^,]+?) blocks$|^a creature you control blocks$|^a player or permanent becomes the target of an ability you control$|^this creature becomes the target of a spell an opponent controls$|^the chosen player is attacked or becomes the target of a spell or ability$/i.test(ab.cond) && /deals (combat )?damage|blocks|becomes (blocked|the target|untapped)|turned face up|isn't blocked|you cycle|you activate|you scry|you surveil|explores|transforms|you expend|loses life|you search|attacks and|is dealt damage/i.test(ab.cond) && !/deals combat damage to (a player|you|an opponent)|^an opponent loses life$|^a player loses life$|^a creature you control(?: or a creature spell you control)? becomes the target of a spell or ability an opponent controls$|^an? [A-Z][a-z]+ you control becomes the target of a spell or ability an opponent controls$|^a creature you control becomes the target of a spell$|^you cycle (?:this|a|another) card$|^this creature deals damage to (?:a player|an opponent)$|^enchanted creature deals (?:combat )?damage to (?:an opponent|a player)$|^(?:this creature|[^,]+?|an? [A-Z][a-z]+ you control) is dealt damage$|^this creature attacks or becomes the target of a spell$/i.test(ab.cond)){
       out.hand.push(line);
     }
     let mainText = ab.text;
@@ -15401,7 +15507,8 @@ function oppBoardScan(){
     OPP_BF[id] = now;
     if(!prev) return;
     const gyU = new Set((Array.isArray(o.gy) ? o.gy : []).map(c => c && c.u));
-    now.forEach((c, u) => { if(!prev.has(u) && !c.fd){ lifeEvent("enter", 1, c, true); abilEvent({kind:"enter", c, opp:true, pid:id}); } });
+    const batch = [...now].filter(([u, c]) => !prev.has(u) && !c.fd).map(([u, c]) => c); // Kambal: alle gleichzeitig eingetretenen Karten
+    now.forEach((c, u) => { if(!prev.has(u) && !c.fd){ lifeEvent("enter", 1, c, true); abilEvent({kind:"enter", c, opp:true, pid:id, batch}); } });
     prev.forEach((c, u) => { if(!now.has(u) && !c.fd && (gyU.has(u) || c.tok)){ lifeEvent("die", 1, c, true); abilEvent({kind:"die", c, opp:true, pid:id}); } });
   });
 }
@@ -15797,7 +15904,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.06-11";
+const APP_VERSION = "2026.12.07-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
