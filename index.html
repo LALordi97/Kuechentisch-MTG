@@ -6887,6 +6887,10 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^(you may )?discover x$/i))) return [{t:"discover", n:"X", may:!!m[1]}]; // Monstrous Vortex, Pantlaza (Nacht 07.12.2026): X aus xexpr
   if(/^create a tapped token that's a copy of that card, except it's a 4\/4 black zombie$/i.test(p)) return [{t:"hashaton"}]; // Hashaton (Nacht 07.12.2026)
   if(/^learn$/i.test(p)) return [{t:"learn"}]; // Learn (Nacht 07.12.2026)
+  if(/^you may have the irencrag become a legendary equipment artifact named everflame, heroes' legacy$/i.test(p)) return [{t:"irencrag", may:true, text:"The Irencrag wird zu Everflame, Heroes' Legacy (Ausrüstung, Equip {3}, +3/+3)"}]; // The Irencrag (Nacht 07.12.2026)
+  if(/^it gains equip \{3\} and "equipped creature gets \+3\/\+3" and loses all other abilities$/i.test(p) && /named Everflame, Heroes' Legacy/i.test((full || "") + " " + ((src && src.o) || ""))) return [{t:"skip"}];
+  if(/^each opponent who has three or more poison counters exiles the top card of their library face down$/i.test(p)) return [{t:"ixhel"}]; // Ixhel, Scion of Atraxa (Nacht 07.12.2026)
+  if(/^you may look at and play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any colou?r to cast those spells$/i.test(p) && /three or more poison counters exiles the top card/i.test((full || "") + " " + ((src && src.o) || ""))) return [{t:"skip"}];
   if(/^if you exiled a card this way, create a token that's a copy of that card, except it's a 5\/5 black demon$/i.test(p)) return [{t:"copyLastAs", pw:5, tg:5, ty:"Demon", col:"B"}]; // Ardyn, the Usurper (Nacht 07.12.2026)
   if(/^creature cards in your graveyard gain "you may cast this card from your graveyard" until end of turn$/i.test(p)) return [{t:"feastGy"}]; // Case of the Uneaten Feast (Nacht 07.12.2026)
   if(/^goad target creature that player controls$/i.test(p)) return [{t:"goad"}]; // Grenzo, Havoc Raiser (Nacht 07.12.2026)
@@ -12162,6 +12166,19 @@ async function runSteps(steps, src, ctx = {}){
         const p = l.length ? ((await pickCards(`${src.n}: ${st.ty} vorzeigen (behold)? Freiwillig.`, l, 1, {none:"Nicht"})) || []) : [];
         ctx.mayNo = !p[0]; if(p[0]) act(`${src.n}: zeigt ${p[0].n} (${st.ty})`); break;
       }
+      case "irencrag": { // The Irencrag wird zu Everflame (bis sie das Spiel verlässt)
+        if(!S.bf.includes(src) || /\bEquipment\b/.test(src.type || "")) break;
+        if(src._stO == null){ src._stO = src.o || ""; src._stType = src.type; } src.type = "Legendary Artifact — Equipment"; src.o = "Equip {3}\nEquipped creature gets +3/+3."; delete src._ab; delete src._abO;
+        act(`${src.n} wird zu Everflame, Heroes' Legacy: Ausrüstung mit Equip {3} und +3/+3`); commit(); break;
+      }
+      case "ixhel": { // Ixhel: Gegner mit 3+ Giftmarken verbannen die oberste Karte verdeckt; ich darf sie dauerhaft spielen, Mana beliebiger Farbe
+        const pois = o => isBotId(o.id) ? (botOf(o.id).poison || 0) : (Number((others[o.id] || {}).poison) || 0);
+        const l = liveOpps().filter(o => pois(o) >= 3); if(!l.length){ act(`${src.n}: kein Gegner hat drei oder mehr Giftmarken`); break; }
+        for(const o of l){ const r = await requestOpp(o.id, {kind:"exileTop", src:src.n}); if(!r || !r.card){ act(`${src.n}: ${o.name} hat keine Karte mehr in der Bibliothek`); continue; }
+          receiveGive({card:{...r.card, ow:{id:o.id, name:o.name}}, zone:"ex"}); const c = S.ex[S.ex.length - 1]; c.fd = true; c.castKey = "perm"; c.playOk = true; c.anyMana = true;
+          act(`${src.n}: ${o.name} verbannt die oberste Karte verdeckt – du darfst sie ansehen und spielen (Kartenmenü im Exil)`); }
+        commit(); break;
+      }
       case "copyLastAs": { // Ardyn: Token-Kopie der eben verbannten Karte mit fester Stärke, Farbe und Kreaturtyp
         const c = ctx.last; if(!c || !isCreature(c)){ act(`${src.n}: keine Kreaturenkarte verbannt – kein Token`); break; }
         const main = String(c.type || "").split(" // ")[0].split(" — ")[0];
@@ -15917,7 +15934,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.07-2";
+const APP_VERSION = "2026.12.07-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

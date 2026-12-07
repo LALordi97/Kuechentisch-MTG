@@ -266,5 +266,28 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const n0 = S().bf.length; const pr2 = run(ar, /beginning of combat/); await wait(300); await drain(); await pr2;
     check(S().bf.length === n0, 'Ardyn: ohne verbannte Karte kein Token'); }
 
+  // ---- Paket 11: Ixhel ----
+  ["Ixhel, Scion of Atraxa"].forEach(isAuto);
+  await reset(); {
+    const ix = C('Ixhel, Scion of Atraxa', {pw:3, tg:3}); put(ix); ev('BOT.poison = 2; botChanged(); commit()');
+    let pr = run(ix, /end step/); await wait(300); await drain(); await pr;
+    check(S().ex.length === 0, `Ixhel: mit 2 Giftmarken nichts (${S().ex.length})`);
+    ev('BOT.poison = 3; BOT.library.unshift(newCard({n:"Giftbeute", type:"Creature — Rat", mc:"{B}", cmc:1, pw:1, tg:1, o:""})); botChanged(); commit()');
+    pr = run(ix, /end step/); await wait(300); await drain(); await pr;
+    const c = S().ex.find(x => x.n === 'Giftbeute');
+    check(c && c.fd && c.castKey === 'perm' && c.playOk && c.anyMana, `Ixhel: oberste KI-Karte verdeckt im Exil, dauerhaft spielbar mit beliebigem Mana (${c && [c.fd, c.castKey, c.playOk, c.anyMana]})`); }
+
+  // ---- Paket 12: The Irencrag ----
+  ["The Irencrag"].forEach(isAuto);
+  await reset(); {
+    const ic = C('The Irencrag'); put(ic);
+    w.__b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); ev('S.bf.push(window.__b); markOnMove(window.__b, null, "bf"); commit()'); await wait(300); await drain();
+    check(!/Equipment/.test(ic.type), 'The Irencrag: nicht legendäre Kreatur löst nichts aus');
+    w.__h = N('Held', 'Legendary Creature — Human Knight', '', {pw:2, tg:2}); ev('S.bf.push(window.__h); markOnMove(window.__h, null, "bf"); commit()'); await wait(300); await click('Ja'); await wait(250); await drain();
+    check(/Equipment/.test(ic.type) && /^Equip \{3\}/m.test(ic.o) && !/Add \{C\}/.test(ic.o), `The Irencrag: wird Ausrüstung mit Equip {3} (${ic.type} | ${ic.o.replace(/\n/g, ' / ')})`);
+    ic.eq = w.__h.u; ev('commit()'); check(ev('power')(w.__h) === 5 && ev('tough')(w.__h) === 5, `Everflame: ausgerüstete Kreatur +3/+3 (${ev('power')(w.__h)}/${ev('tough')(w.__h)})`);
+    w.__ic = ic; ev('moveCard(window.__ic.u, "gy"); commit()'); await wait(100); await drain();
+    check(!/Equipment/.test(ic.type) && /Add \{C\}/.test(ic.o), `The Irencrag: im Friedhof wieder die alte Karte (${ic.type})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
