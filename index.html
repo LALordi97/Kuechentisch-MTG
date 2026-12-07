@@ -6887,6 +6887,10 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^(you may )?discover x$/i))) return [{t:"discover", n:"X", may:!!m[1]}]; // Monstrous Vortex, Pantlaza (Nacht 07.12.2026): X aus xexpr
   if(/^create a tapped token that's a copy of that card, except it's a 4\/4 black zombie$/i.test(p)) return [{t:"hashaton"}]; // Hashaton (Nacht 07.12.2026)
   if(/^learn$/i.test(p)) return [{t:"learn"}]; // Learn (Nacht 07.12.2026)
+  if(/^if you exiled a card this way, create a token that's a copy of that card, except it's a 5\/5 black demon$/i.test(p)) return [{t:"copyLastAs", pw:5, tg:5, ty:"Demon", col:"B"}]; // Ardyn, the Usurper (Nacht 07.12.2026)
+  if(/^creature cards in your graveyard gain "you may cast this card from your graveyard" until end of turn$/i.test(p)) return [{t:"feastGy"}]; // Case of the Uneaten Feast (Nacht 07.12.2026)
+  if(/^goad target creature that player controls$/i.test(p)) return [{t:"goad"}]; // Grenzo, Havoc Raiser (Nacht 07.12.2026)
+  if(/^until end of turn, you may cast that card and you may spend mana as though it were mana of any colou?r to cast that spell$/i.test(p)) return [{t:"castLast"}, {t:"anyManaLast"}]; // Grenzo
   if(/^target attacking vampire that isn't a demon becomes a demon in addition to its other types$/i.test(p)) return [{t:"clavileno"}]; // Clavileño (Nacht 07.12.2026)
   if(/^it gains "when this creature dies, draw a card and create a tapped 4\/3 white and black vampire demon creature token with flying\.?"$/i.test(p)) return [{t:"skip"}];
   if(/Put an ingredient counter on this enchantment, then put an ingredient counter on it for each card drawn this way/i.test((full || "") + " " + ((src && src.o) || ""))){ if(/^any number of target opponents each draw a card$/i.test(p)) return [{t:"communal"}]; if(/^(?:then )?put an ingredient counter on (?:this enchantment|it)(?: for each card drawn this way)?$/i.test(p)) return [{t:"skip"}]; } // Communal Brewing
@@ -12158,6 +12162,12 @@ async function runSteps(steps, src, ctx = {}){
         const p = l.length ? ((await pickCards(`${src.n}: ${st.ty} vorzeigen (behold)? Freiwillig.`, l, 1, {none:"Nicht"})) || []) : [];
         ctx.mayNo = !p[0]; if(p[0]) act(`${src.n}: zeigt ${p[0].n} (${st.ty})`); break;
       }
+      case "copyLastAs": { // Ardyn: Token-Kopie der eben verbannten Karte mit fester Stärke, Farbe und Kreaturtyp
+        const c = ctx.last; if(!c || !isCreature(c)){ act(`${src.n}: keine Kreaturenkarte verbannt – kein Token`); break; }
+        const main = String(c.type || "").split(" // ")[0].split(" — ")[0];
+        const t = newCard({...c, tok:true, pw:st.pw, tg:st.tg, type:`Token ${main.trim()} — ${st.ty}`}); t.col = [st.col]; S.bf.push(t); markOnMove(t, null, "bf");
+        act(`${src.n}: Token-Kopie von ${c.n} als ${st.pw}/${st.tg} ${st.ty}`); commit(); break;
+      }
       case "hashaton": { // Hashaton: getappte Kopie der abgeworfenen Kreaturenkarte als 4/4 schwarzer Zombie
         const c = ctx.ev && ctx.ev.c; if(!c) break;
         const main = String(c.type || "").split(" // ")[0].split(" — ")[0].replace(/\bLegendary\s+/i, m0 => m0);
@@ -12675,6 +12685,7 @@ async function runSteps(steps, src, ctx = {}){
         act(`${src.n}: verbannt eine Karte von ${oppByPid(t.pid)} verdeckt – du darfst sie spielen, solange sie im Exil ist`);
         break;
       }
+      case "feastGy": S.feastGy = turnKey(); act(`${src.n}: Kreaturenkarten in deinem Friedhof darfst du diesen Zug wirken (Friedhof-Menü)`); commit(); break; // Case of the Uneaten Feast (Nacht 07.12.2026)
       case "ywPlay": S.ywPlay = turnKey(); act(`${src.n}: du darfst diesen Zug Länder und Zauber aus deinem Friedhof spielen (Friedhof-Menü)`); break;
       case "ywExile": S.ywExile = turnKey(); act(`${src.n}: Karten, die diesen Zug in deinen Friedhof kämen, gehen ins Exil`); break;
       case "betrayal": {
@@ -13569,6 +13580,7 @@ async function runSteps(steps, src, ctx = {}){
         act(`${src.n}: verbannt ${c.n}, die oberste Karte von ${oppByPid(pid)}`);
         break;
       }
+      case "anyManaLast": { const list = (ctx.lastMany && ctx.lastMany.length ? ctx.lastMany : [ctx.last]).filter(c => c && S.ex.includes(c)); list.forEach(c => { c.anyMana = true; }); if(list.length) act(`${src.n}: Mana beliebiger Farbe darf dafür ausgegeben werden`); break; } // Grenzo (Nacht 07.12.2026)
       case "castLast": {
         const list = (ctx.lastMany && ctx.lastMany.length ? ctx.lastMany : [ctx.last]).filter(c => c && S.ex.includes(c));
         list.forEach(c => { c.castKey = st.nextEnd ? "myNextEnd" : st.untilEnd ? "myEnd" : turnKey(); c.castFrom = turnKey(); if(st.play) c.playOk = true; if(st.free) c.freeCast = true; });
@@ -14609,6 +14621,7 @@ function abilMenuItems(c, zone){
   { const en = noReminder(c.o || "").match(/^Encore ((?:\{[^}]+\})+)/m); if(zone === "gy" && en) items.push({l:`Encore (${en[1]})`, f:() => queued(() => encoreCast(c, en[1]))}); } // Nacht 05.12.2026
   { const em = noReminder(c.o || "").match(/^(Embalm|Eternalize) ((?:\{[^}]+\})+)/m); if(zone === "gy" && em) items.push({l:`${em[1]} (${em[2]})`, f:() => queued(() => embalmCast(c, em[1], em[2]))}); } // Nacht 05.12.2026
   if(zone === "gy" && /^Unearth ((?:\{[^}]+\})+)/im.test(c.o || "")){ const um = c.o.match(/^Unearth ((?:\{[^}]+\})+)/im); items.push({l:`Unearth (${um[1]})`, f:() => queued(async () => { if(TURN.active !== me.id){ toast("Unearth nur in deinem Zug wie eine Hexerei."); return; } if(!(await payFor({n:`Unearth ${c.n}`, mc:um[1], cmc:0, type:"Ability", o:""}))) return; const f = findCard(c.u); if(!f || f.z !== "gy") return; moveCard(c.u, "bf"); c.exileOnLeave = true; S.delayed = [...(S.delayed || []), {when:"end", action:"exile", u:c.u, n:c.n, src:`${c.n} (Unearth)`}]; act(`holt ${c.n} mit Unearth zurück`); commit(); })}); }
+  if(zone === "gy" && S.feastGy === turnKey() && S.ywPlay !== turnKey() && isCreature(c) && !isLand(c)) items.push({l:"Wirken (Case of the Uneaten Feast)", f:() => queued(async () => { const f = findCard(c.u); if(!f || f.z !== "gy") return; S.gy.splice(f.i, 1); S.hand.push(c); commit(); c._fromZone = "gy"; try{ await play(c.u); } finally { delete c._fromZone; } const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.gy.push(c); commit(); } })}); // Nacht 07.12.2026
   if(zone === "gy" && S.ywPlay === turnKey()) items.push({l: isLand(c) ? "Spielen (Yawgmoth's Will)" : "Wirken (Yawgmoth's Will)", f:() => queued(async () => { const f = findCard(c.u); if(!f || f.z !== "gy") return; S.gy.splice(f.i, 1); S.hand.push(c); commit(); c._fromZone = "gy"; try{ if(isLand(c)) play(c.u); else if(/\b(Instant|Sorcery)\b/.test(c.type || "")) await castSpell(c.u); else await play(c.u); } finally { delete c._fromZone; } const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.gy.push(c); commit(); } })});
   if((zone === "gy" || zone === "ex") && /You may cast this card from your graveyard(?: or from exile)?/i.test(c.o || "") && (zone === "gy" || /or from exile/i.test(c.o || ""))) items.push({l:`Wirken aus ${zone === "gy" ? "dem Friedhof" : "dem Exil"}`, f:() => queued(async () => { const f = findCard(c.u); if(!f) return; S[f.z].splice(f.i, 1); S.hand.push(c); commit(); if(/\b(Instant|Sorcery)\b/.test(c.type || "")) await castSpell(c.u); else await play(c.u); const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S[zone].push(c); commit(); } })});
   if(zone === "cz") abs.filter(a => a.kind === "act" && /onto the battlefield from the command zone/i.test(a.text)).forEach(a => items.push({l:`${a.cost}: aus der Kommandozone ins Spiel`, f:() => queued(() => activateAbility(c, a))}));
@@ -15904,7 +15917,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.07-1";
+const APP_VERSION = "2026.12.07-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

@@ -231,5 +231,40 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(S().hand.length === h0 + 1 && tk && tk.tap && ev('power')(tk) === 4 && ev('tough')(tk) === 3 && ev('kwHas')(tk, 'flying'), `Clavileño: stirbt → Karte und getappter 4/3-Flieger (${S().hand.length - h0}, ${tk && [tk.n, tk.type, tk.tap]})`);
     check(!/Demon/.test(v.type), `Clavileño: im Friedhof wieder ohne Dämon (${v.type})`); }
 
+  // ---- Paket 8: Grenzo ----
+  ["Grenzo, Havoc Raiser"].forEach(isAuto);
+  await reset(); {
+    const gz = C('Grenzo, Havoc Raiser', {pw:2, tg:2}); put(gz);
+    ev('BOT.library.unshift(newCard({n:"Feuerstoss", type:"Instant", mc:"{R}", cmc:1, o:"Feuerstoss deals 2 damage to any target."})); botChanged(); commit()');
+    const pr = run(gz, /deals combat damage to a player/, {pid:BID, ev:{kind:'combatDamage', pid:BID}}); await wait(250);
+    const btns = [...d.querySelectorAll('#modalBox button')].map(b => b.textContent.trim());
+    const b2 = [...d.querySelectorAll('#modalBox button')].find(b => /Exile the top card/i.test(b.textContent)); if(b2){ b2.click(); await wait(150); await click('Ausführen'); await wait(400); } await drain(); await pr;
+    const fx = S().ex.find(c => c.n === 'Feuerstoss');
+    check(fx && fx.castKey && fx.anyMana === true, `Grenzo: oberste Karte der KI im Exil, wirkbar mit Mana beliebiger Farbe (${fx && [fx.castKey, fx.anyMana]}; ${btns.join(' | ').slice(0, 160)})`); }
+
+  // ---- Paket 9: Case of the Uneaten Feast ----
+  ["Case of the Uneaten Feast"].forEach(isAuto);
+  await reset(); {
+    w.__g = N('Grabkriecher', 'Creature — Zombie', '', {pw:1, tg:1}); w.__s2 = N('Grabzauber', 'Sorcery', 'Draw a card.'); ev('S.gy.push(window.__g, window.__s2); commit()');
+    const lbl = x => ev('abilMenuItems')(x, 'gy').some(it => it && /Case of the Uneaten Feast/.test(it.l || ''));
+    check(!lbl(w.__g), 'Case of the Uneaten Feast: vorher kein Wirken aus dem Friedhof');
+    await ss(C('Case of the Uneaten Feast'), 'Creature cards in your graveyard gain "You may cast this card from your graveyard" until end of turn.'); await drain();
+    check(lbl(w.__g) && !lbl(w.__s2), 'Case of the Uneaten Feast: Kreaturenkarte (nicht die Hexerei) aus dem Friedhof wirkbar');
+    const it = ev('abilMenuItems')(w.__g, 'gy').find(x => x && /Case of the Uneaten Feast/.test(x.l || '')); it.f(); await wait(400); await drain();
+    check(S().bf.includes(w.__g), `Case of the Uneaten Feast: Grabkriecher kommt ins Spiel (${S().bf.map(c => c.n)})`);
+    ev('TURN.n++; S.turn = (S.turn || 0) + 1'); w.__g2 = N('Grabkriecher 2', 'Creature — Zombie', '', {pw:1, tg:1}); ev('S.gy.push(window.__g2)');
+    check(!lbl(w.__g2), 'Case of the Uneaten Feast: nächster Zug nicht mehr'); }
+
+  // ---- Paket 10: Ardyn ----
+  ["Ardyn, the Usurper"].forEach(isAuto);
+  await reset(); {
+    const ar = C('Ardyn, the Usurper', {pw:4, tg:4}); put(ar);
+    w.__g = N('Grabelf', 'Creature — Elf Warrior', 'Trample', {pw:1, tg:1}); ev('S.gy.push(window.__g); commit()');
+    const pr = run(ar, /beginning of combat/); await wait(300); await clickCard('Grabelf'); await wait(300); await drain(); await pr;
+    const tk = S().bf.find(c => c.tok && c.n === 'Grabelf');
+    check(S().ex.includes(w.__g) && tk && ev('power')(tk) === 5 && ev('tough')(tk) === 5 && /Demon/.test(tk.type) && !/Elf/.test(tk.type) && ev('kwHas')(tk, 'trample'), `Ardyn: Grabelf verbannt, 5/5-Dämon-Kopie mit Trample (${tk && [tk.type, ev('power')(tk), ev('tough')(tk)]})`);
+    const n0 = S().bf.length; const pr2 = run(ar, /beginning of combat/); await wait(300); await drain(); await pr2;
+    check(S().bf.length === n0, 'Ardyn: ohne verbannte Karte kein Token'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
