@@ -457,5 +457,24 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!menu(ac).includes('Wirken (Muldrotha)'), 'Muldrotha: nicht im Zug eines anderen Spielers');
     ev('TURN.active = me.id'); }
 
+  // ---- Paket 22: Moraug ----
+  ["Moraug, Fury of Akoum"].forEach(isAuto);
+  await reset(); {
+    ev('S.xCombat = null; TURN.phase = 2');
+    const mo = C('Moraug, Fury of Akoum', {pw:6, tg:6}); const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(mo, be);
+    const land = N('Berg', 'Basic Land — Mountain', ''); S().hand.push(land); w.__l = land;
+    ev('moveCard(window.__l.u, "bf"); commit()'); await wait(400); await drain();
+    check(ev('S.xCombat && S.xCombat.n') === 1 && ev('S.xCombat.untap') === 1, `Moraug: Landfall im Hauptsegment gibt eine zusätzliche Kampfphase mit Enttappen (${JSON.stringify(ev('S.xCombat'))})`);
+    w.__e = {kind:'attack', c:be}; ev('abilEvent(window.__e)'); await wait(80); await drain();
+    check(pt(be) === '3/2', `Moraug: nach einem Angriff +1/+0 (${pt(be)})`);
+    be.tap = true; ev('TURN.phase = 3'); const r = ev('extraCombatRedirect(4)');
+    check(r === null && !be.tap && ev('S.xCombat.n') === 0, `Moraug: zusätzliche Kampfphase beginnt, Bär enttappt (${r}, ${be.tap})`);
+    ev('abilEvent(window.__e)'); await wait(80); await drain();
+    check(pt(be) === '4/2', `Moraug: nach zwei Angriffen +2/+0 (${pt(be)})`);
+    ev('TURN.phase = 5; S.xCombat = null'); const l2 = N('Berg 2', 'Basic Land — Mountain', ''); S().hand.push(l2); w.__l = l2;
+    ev('moveCard(window.__l.u, "bf"); commit()'); await wait(400); await drain();
+    check(!ev('S.xCombat'), 'Moraug: Landfall ausserhalb des Hauptsegments ohne zusätzliche Kampfphase');
+    ev('TURN.phase = 2; S.xCombat = null'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

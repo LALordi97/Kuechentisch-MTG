@@ -4419,12 +4419,17 @@ function addExtraCombat(main){
   const k = turnKey(); if(!S.xCombat || S.xCombat.key !== k) S.xCombat = {key:k, n:0, main:0};
   if(main) S.xCombat.main++; else S.xCombat.n++;
 }
+/* Moraug: «At the beginning of that combat, untap all creatures you control» (Nacht 08.12.2026) */
+function xCombatUntap(x){ if(!x || !(x.untap > 0)) return; x.untap--; const l = S.bf.filter(c => !c.fd && isCreature(c) && c.tap); l.forEach(c => { c.tap = false; }); act(`zusätzliche Kampfphase: ${l.length} Kreatur(en) enttappt`); }
+/* Moraug: +1/+0 je Angriff dieser Kreatur in diesem Zug */
+const MORAUG_RE = /^Each creature you control gets \+1\/\+0 for each time it has attacked this turn\.?$/m;
+function moraugBoost(c){ if(!c || !c.atkN || c.atkN.key !== turnKey() || !S.bf.includes(c) || !isCreature(c)) return 0; return S.bf.filter(x => !x.fd && !x.noAb && MORAUG_RE.test(x.o || "")).length * c.atkN.n; }
 function extraCombatRedirect(i){
   const x = S.xCombat; if(!x || x.key !== turnKey() || TURN.active !== me.id) return i;
   const from = TURN.phase;
   if(from === 2 && i >= 3 && x.main > 0){ x.n += x.main; x.main = 0; }
-  if(from === 4 && i > 4 && x.main > 0){ x.main--; act("zusätzliche Kampfphase beginnt (danach eine zusätzliche Hauptphase)"); toast("<b>Zusätzliche Kampfphase:</b> du kannst nochmals angreifen. Danach folgt eine zusätzliche Hauptphase.", 8000); commit(); return 3; }
-  if(from === 3 && i > 3 && x.n > 0){ x.n--; act("zusätzliche Kampfphase beginnt"); commit(); remindTriggers("combat", true); toast("<b>Zusätzliche Kampfphase:</b> du kannst nochmals angreifen. Danach weiter zur Hauptphase 2.", 8000); renderTurn(); return null; }
+  if(from === 4 && i > 4 && x.main > 0){ x.main--; act("zusätzliche Kampfphase beginnt (danach eine zusätzliche Hauptphase)"); xCombatUntap(x); toast("<b>Zusätzliche Kampfphase:</b> du kannst nochmals angreifen. Danach folgt eine zusätzliche Hauptphase.", 8000); commit(); return 3; }
+  if(from === 3 && i > 3 && x.n > 0){ x.n--; act("zusätzliche Kampfphase beginnt"); xCombatUntap(x); commit(); remindTriggers("combat", true); toast("<b>Zusätzliche Kampfphase:</b> du kannst nochmals angreifen. Danach weiter zur Hauptphase 2.", 8000); renderTurn(); return null; }
   return i;
 }
 function setPhase(i){
@@ -6645,6 +6650,8 @@ function matchStep2(p, src, full, SELF){
   if(/^(?:that player shuffles, then draws a card for each card exiled from their hand this way|that player shuffles|(?:then )?(?:that player )?draws a card for each card exiled from their hand this way)$/i.test(p) && /any number of cards with (?:that name|the same name as that (?:permanent|creature))/i.test(full || "")) return [{t:"skip"}];
   if((m = p.match(new RegExp(`^[Ii]f (?:${SELF}|it) is an? ([A-Z]\\w+), it becomes an? (?:(\\d+)\\/(\\d+) )?([A-Z][A-Za-z ]+?) and gains (.+)$`)))){ const g = m[5].replace(/\.$/, ""); return [{t:"levelBecome", need:m[1], pw:m[2] != null ? +m[2] : null, tg:m[3] != null ? +m[3] : null, types:m[4], gains:/^"/.test(g) ? null : g, gainsText:/^"/.test(g) ? g.replace(/^"|"$/g, "") : null}]; } // Kellan, Planar Trailblazer (Nacht 08.12.2026)
   if((m = p.match(/^(?:you may )?have it become a copy of another target ([A-Z]\w+) you control, except its name is (.+?) and it has this ability$/i))) return [{t:"selfCopyKeep", ty:m[1], name:m[2], may:/^you may/i.test(p)}]; // Sunfrill Imitator (Nacht 08.12.2026)
+  if(/^there's an additional combat phase after this phase$/i.test(p)) return [{t:"extraCombatHere"}]; // Moraug (Nacht 08.12.2026)
+  if(/^at the beginning of that combat, untap all creatures you control$/i.test(p)) return [{t:"xCombatUntapNote"}];
   if(/^choose target nonland permanent card in your graveyard$/i.test(p) && /If you haven't cast a spell this turn, you may cast that card\. If you do, you can't cast additional spells this turn/i.test(full || "")) return [{t:"conduit"}]; // Conduit of Worlds (Nacht 08.12.2026)
   if(/^(?:and )?you gain protection from everything$/i.test(p) && /If the gift was promised, all permanents you control phase out, and until your next turn, your life total can't change and you gain protection from everything/i.test(full || "")) return [{t:"protect", ifGift:true}]; // Perch Protection (Nacht 08.12.2026)
   // Nacht 06.12.2026
@@ -8833,7 +8840,7 @@ function nontokenLord(c, bf){
   bf.forEach(x => { if(!x || x === c || x.fd || !x.o || x.noAb) return; const m = noReminder(x.o).match(NONTOKEN_LORD_RE); if(m){ r.p += +m[1]; r.t += +m[2]; r.kw.push(m[3]); } });
   return r;
 }
-function night02Boost(c){ const r = nontokenLord(c, S.bf); return {p:r.p, t:r.t}; }
+function night02Boost(c){ const r = nontokenLord(c, S.bf); return {p:r.p + moraugBoost(c), t:r.t}; } // Moraug (Nacht 08.12.2026)
 function night02Kw(c, k){
   if(!c || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return false;
   if(c.u && attachPool().some(x => x && x.eq === c.u && x !== c && !x.fd && (() => { const m = noReminder(x.o || "").match(CLEAVER_RE); return !!m && kwListHas(m[3], k); })())) return true; // The Reaver Cleaver
@@ -9776,6 +9783,8 @@ async function runSteps(steps, src, ctx = {}){
         applyCopy(c, t.card, me.id, {}); c.n = st.name; if(line && !String(c.o || "").includes(line)) c.o = (c.o ? c.o + "\n" : "") + line; delete c._ab; delete c._abO;
         act(`${st.name} wird eine Kopie von ${t.card.n} (Name und Angriffs-Fähigkeit bleiben)`); commit(); break;
       }
+      case "extraCombatHere": { if(TURN.active !== me.id) break; const main = TURN.phase === 4; addExtraCombat(main); act(`${src.n}: zusätzliche Kampfphase nach dieser Phase`); toast(`<b>${esc(src.n)}:</b> Zusätzliche Kampfphase – die App führt dich nochmals in den Kampf.`, 8000); commit(); break; } // Moraug (Nacht 08.12.2026)
+      case "xCombatUntapNote": { if(TURN.active !== me.id) break; addExtraCombat(false); S.xCombat.n--; S.xCombat.untap = (S.xCombat.untap || 0) + 1; break; } // nur Merker, die Kampfphase kommt aus «extraCombatHere»
       case "levelBecome": { // «If X is a Scout, it becomes a … Detective and gains …» (Kellan, Nacht 08.12.2026)
         const c = S.bf.find(x => x.u === src.u); if(!c) break;
         if(!typeMatch(c, st.need)){ act(`${c.n} ist kein ${st.need} – keine Wirkung`); break; }
@@ -14199,6 +14208,7 @@ function interveningIf(text, src, opts){
   else if(/^it's your turn$/.test(c)) ok = TURN.active === me.id;
   else if(/^you're the monarch$/.test(c)) ok = !!S.monarch; // Nacht 22.11.2026: Court of Grace
   else if(/^evidence was collected$/.test(c)) ok = !!(src && src.evidence);
+  else if(/^it's your main phase$/.test(c)) ok = TURN.active === me.id && (TURN.phase === 2 || TURN.phase === 4); // Moraug (Nacht 08.12.2026)
   else if(/^a creature or planeswalker an opponent controlled was dealt excess damage this turn$/.test(c)) ok = S.excessKey === turnKey(); // Rith (Nacht 08.12.2026)
   else if(/^.+? is in the command zone or on the battlefield$/.test(c)) ok = !!src && (S.bf.includes(src) || (S.cz || []).includes(src)); // Eminence (Nacht 23.11.2026)
   else if((k = c.match(/^you sacrificed an? (.+?) this turn$/))) ok = !!S.sacT && S.sacT.k === turnKey() && S.sacT.l.some(x => descMatch(k[1], x));
@@ -14504,6 +14514,7 @@ function abilEvent(ev, extraSrc){
   if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c) && ev.c.fireb && ev.c.fireb.key === turnKey()){ S.pool.R = (S.pool.R || 0) + ev.c.fireb.n; act(`${ev.c.n}: Firebending ${ev.c.fireb.n} – +${"{R}".repeat(ev.c.fireb.n)} bis Ende des Kampfes`); } // Fire Nation Palace
   if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c) && !ev.c.noAb){ const fb = String(ev.c.o || "").match(FIREBEND_RE); if(fb){ S.pool.R = (S.pool.R || 0) + +fb[1]; act(`${ev.c.n}: Firebending ${fb[1]} – +${"{R}".repeat(+fb[1])} bis Ende des Kampfes`); } } // Nacht 23.11.2026
   if(ev && ev.kind === "cast" && ev.c) LAST_CAST = ev.c;
+  if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c)){ const k = turnKey(); if(!ev.c.atkN || ev.c.atkN.key !== k) ev.c.atkN = {key:k, n:0}; ev.c.atkN.n++; } // Moraug (Nacht 08.12.2026)
   if(ev && ev.kind === "youDiscard" && ev.c) ev.c._discKey = turnKey(); // Mayhem (Nacht 06.12.2026)
   if(ev && ev.kind === "countersOn" && ev.c && ev.much == null) ev.much = ev.c._lastPlus || 1; // Simic Ascendancy: «that many» (Nacht 06.12.2026)
   if(ev && ev.kind === "countersOn" && ev.c && S.bf.includes(ev.c) && isCreature(ev.c) && ev.c._dannyKey !== turnKey()){ const dp = S.bf.filter(x => !x.fd && !x.noAb && DANNY_RE.test(x.o || "")); if(dp.length){ ev.c._dannyKey = turnKey(); draw(dp.length); act(`${dp.map(x => x.n).join(", ")}: erstmals Marken auf ${ev.c.n} diesen Zug – du ziehst ${dp.length}`); } } // Danny Pink (Nacht 06.12.2026)
@@ -15141,7 +15152,7 @@ const HANDLED_STATIC = [
   PLUS1_RE, TWICE_CTR_RE, DSEASON_RE, HERALD_COST_RE, HEDGE_RE, REAVER_RE, ISSHIN_RE, PRODIGY_RE, TOK_MANA_G_RE, TOK_MANA_ANY_RE, /^Choose a Background\b/i, // Nacht 25.11.2026
   SELF_IF_CTRL_RE, TOKEN_KW_RE, ANARCHO_RE, GISELA_RE, GISELA2_RE, GEORGIOU_RE, PRISON_RE, FONT_RE, HOWL_RE, KAMI_DRAW_RE, FORGE_RE, FORGE_INSTANT_RE,
   // Nacht 23.11.2026
-  OTHER_TYPE_LORD_KW_RE, KW_IF_ANOTHER_RE, ATTACKING_TYPE_KW_RE, ETHEREAL_RE, POWER_LESS_CANTBLOCK_RE, TOP_CREATURE_RE, AUGUR_TOP_RE, EQ_MANA_RE, MATERIA_TOP_RE, OZAI_RE, OZAI_KW_RE, MULDROTHA_RE, FIREBEND_RE, GRANT_GAIN_PUMP_RE, DRIVNOD_RE, EVENDO_RE,
+  OTHER_TYPE_LORD_KW_RE, KW_IF_ANOTHER_RE, ATTACKING_TYPE_KW_RE, ETHEREAL_RE, POWER_LESS_CANTBLOCK_RE, TOP_CREATURE_RE, AUGUR_TOP_RE, EQ_MANA_RE, MATERIA_TOP_RE, OZAI_RE, OZAI_KW_RE, MULDROTHA_RE, MORAUG_RE, FIREBEND_RE, GRANT_GAIN_PUMP_RE, DRIVNOD_RE, EVENDO_RE,
   // Nacht 21.11.2026 (night21Kw u. a.)
   CASE_SOLVE_RE, TYPE_LORD_RE, UNBLOCK_SELF_RE, CANTBLOCK_UNBLOCK_RE, HASTE_LOWLIFE_RE, HELM_RE, BRUVAC_RE, BILBO_RE, CHATTER_RE, BLOODLETTER_RE, WATERSKIN_RE,
   // Nacht 20.11.2026 (nightBoost/nightKw)
