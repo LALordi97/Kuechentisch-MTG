@@ -5457,6 +5457,7 @@ function markOnMove(c, from, to, wasFd){
     if(c.tideT){ hitOpponent(c.tideT.pid, {kind:"restoreAll", card:c.tideT.u, src:c.n}); delete c.tideT; }
     if(c.animU){ const an = S.bf.find(x => x.u === c.animU); delete c.animU; if(an){ setTimeout(() => { if(S.bf.includes(an)){ moveCard(an.u, "gy"); abilEvent({kind:"youSac", c:an}); act(`${an.n} wird geopfert (${c.n} hat das Spiel verlassen)`); commit(); } }, 0); } } // Animate Dead (Nacht 06.12.2026)
     delete c.vacSpirit; // Ghost Vacuum (Nacht 08.12.2026)
+    if(c._lvO){ Object.assign(c, c._lvO); delete c._lvO; delete c._ab; delete c._abO; } // Kellan: Stufen-Typwechsel endet beim Verlassen (Nacht 08.12.2026)
     if(Array.isArray(c.angelEx) && c.angelEx.length){ const hs = c.angelEx; delete c.angelEx; setTimeout(() => { hs.forEach(h => { if(h.pid === me.id){ const x = S.ex.find(y => y.u === h.u); if(x){ delete x.fd; moveCard(x.u, "hand"); act(`${h.n} kehrt auf die Hand zurück (${c.n})`); } } else if(liveOpps().some(o => o.id === h.pid)){ requestOpp(h.pid, {kind:"returnFromExile", n:h.n, toHand:true, src:c.n}); act(`${c.n}: ${h.n} kehrt auf die Hand von ${oppByPid(h.pid)} zurück`); } }); commit(); }, 0); } // Angel of Serenity (Nacht 08.12.2026)
     if(Array.isArray(c.holdEx) && c.holdEx.length){ const hs = c.holdEx; delete c.holdEx; setTimeout(() => holdReturn(c, hs), 0); } // «until … leaves the battlefield» (Nacht 08.12.2026)
     if(c.cdHold){ const h = c.cdHold; delete c.cdHold; requestOpp(h.pid, {kind:"returnFromExile", n:h.n, toHand:h.z === "hand", src:c.n}); act(`${c.n}: ${h.n} kehrt zu ${oppByPid(h.pid)} zurück`); }
@@ -6641,6 +6642,7 @@ function matchStep2(p, src, full, SELF){
   p = p.replace(/^(he|she) deals /i, "it deals ");
   if(/They put two \+1\/\+1 counters on a creature they control\. Choose a second player to draw a card\. Then choose a third player to create two Treasure tokens/i.test(full || "")){ if(/^choose a player$/i.test(p)) return [{t:"gluntch"}]; if(/^(they put two \+1\/\+1 counters on a creature they control|choose a second player to draw a card|(?:then )?choose a third player to create two treasure tokens)$/i.test(p)) return [{t:"skip"}]; } // Gluntch, the Bestower (Nacht 08.12.2026)
   if(/^(?:that player shuffles, then draws a card for each card exiled from their hand this way|that player shuffles|(?:then )?(?:that player )?draws a card for each card exiled from their hand this way)$/i.test(p) && /any number of cards with (?:that name|the same name as that (?:permanent|creature))/i.test(full || "")) return [{t:"skip"}];
+  if((m = p.match(new RegExp(`^[Ii]f (?:${SELF}|it) is an? ([A-Z]\\w+), it becomes an? (?:(\\d+)\\/(\\d+) )?([A-Z][A-Za-z ]+?) and gains (.+)$`)))){ const g = m[5].replace(/\.$/, ""); return [{t:"levelBecome", need:m[1], pw:m[2] != null ? +m[2] : null, tg:m[3] != null ? +m[3] : null, types:m[4], gains:/^"/.test(g) ? null : g, gainsText:/^"/.test(g) ? g.replace(/^"|"$/g, "") : null}]; } // Kellan, Planar Trailblazer (Nacht 08.12.2026)
   if(/^choose target nonland permanent card in your graveyard$/i.test(p) && /If you haven't cast a spell this turn, you may cast that card\. If you do, you can't cast additional spells this turn/i.test(full || "")) return [{t:"conduit"}]; // Conduit of Worlds (Nacht 08.12.2026)
   if(/^(?:and )?you gain protection from everything$/i.test(p) && /If the gift was promised, all permanents you control phase out, and until your next turn, your life total can't change and you gain protection from everything/i.test(full || "")) return [{t:"protect", ifGift:true}]; // Perch Protection (Nacht 08.12.2026)
   // Nacht 06.12.2026
@@ -9757,6 +9759,17 @@ async function runSteps(steps, src, ctx = {}){
           else if(h.pid && liveOpps().some(o => o.id === h.pid)){ const r = await requestOpp(h.pid, {kind:"exToGy", n:h.n, src:src.n}); if(!r || r.ok !== false) k++; }
         }
         ctx.much = k; act(`${src.n}: ${k} verbannte Karte(n) in den Friedhof`); commit(); break;
+      }
+      case "levelBecome": { // «If X is a Scout, it becomes a … Detective and gains …» (Kellan, Nacht 08.12.2026)
+        const c = S.bf.find(x => x.u === src.u); if(!c) break;
+        if(!typeMatch(c, st.need)){ act(`${c.n} ist kein ${st.need} – keine Wirkung`); break; }
+        if(!c._lvO) c._lvO = {type:c.type, o:c.o, kw:[...(c.kw || [])]};
+        c.type = String(c.type || "").split(" — ")[0] + " — " + st.types;
+        if(st.pw != null){ c.pwO = st.pw; c.tgO = st.tg; }
+        if(st.gainsText) c.o = String(c.o || "") + "\n" + st.gainsText;
+        if(st.gains) c.kw = [...new Set([...(c.kw || []), ...st.gains.split(/,\s*(?:and\s+)?|\s+and\s+/).map(k => k.trim()).filter(Boolean).map(k => k[0].toUpperCase() + k.slice(1))])];
+        delete c._ab; delete c._abO;
+        act(`${c.n} wird ${st.pw != null ? st.pw + "/" + st.tg + " " : ""}${st.types}${st.gains ? " mit " + st.gains : ""}`); commit(); break;
       }
       case "conduit": { // Conduit of Worlds: bleibende Karte (kein Land) aus dem Friedhof wirken, wenn noch kein Zauber in diesem Zug; danach keine weiteren (Nacht 08.12.2026)
         const l = S.gy.filter(c => isPermanentType(c) && !isLand(c));

@@ -396,5 +396,20 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!!old.phased === gift && !!ev('S.lifeLock') === gift && !!ev('S.protect') === gift, `Perch Protection (${gift ? 'mit' : 'ohne'} Geschenk): Ausphasen/Leben fix/Schutz ${gift ? 'ja' : 'nein'} (${!!old.phased}/${!!ev('S.lifeLock')}/${!!ev('S.protect')})`); }
   ev('S.lifeLock = null; S.protect = null');
 
+  // ---- Paket 18: Kellan, Planar Trailblazer ----
+  ["Kellan, Planar Trailblazer"].forEach(isAuto);
+  await reset(); {
+    const ke = C('Kellan, Planar Trailblazer', {pw:2, tg:1}); put(ke);
+    await run(ke, /Rogue and gains double strike/); await drain();
+    check(ev('typeMatch')(ke, 'Scout') && !kw(ke, 'double strike'), 'Kellan: als Scout bewirkt Stufe 2 nichts');
+    await run(ke, /becomes a Human Faerie Detective/); await drain();
+    check(ev('typeMatch')(ke, 'Detective') && !ev('typeMatch')(ke, 'Scout'), `Kellan: jetzt Detective (${ke.type})`);
+    check(!!abil(ke, /deals combat damage to a player, exile the top card/), 'Kellan: hat den Kampfschaden-Auslöser');
+    w.__ke = ke; check(ev('cardCheck(window.__ke).status') === 'auto', `Kellan als Detective: automatisch (${ev('cardCheck(window.__ke).status')})`);
+    await run(ke, /Rogue and gains double strike/); await drain();
+    check(pt(ke) === '3/2' && kw(ke, 'double strike') && ev('typeMatch')(ke, 'Rogue'), `Kellan: 3/2 Rogue mit Doppelschlag (${pt(ke)})`);
+    ev('moveCard(window.__ke.u, "hand"); commit()'); await wait(50);
+    check(ev('typeMatch')(ke, 'Scout') && ke.o === T['Kellan, Planar Trailblazer'].o && !kw(ke, 'double strike'), `Kellan: auf der Hand wieder Scout ohne Zusätze (${ke.type} | ${ke.kw} | ${S().hand.includes(ke)})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
