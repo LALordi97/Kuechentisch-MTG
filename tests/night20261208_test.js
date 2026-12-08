@@ -252,5 +252,29 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(dr && ev('power')(dr) === 1 && ev('tough')(dr) === 1 && kw(dr, 'flying') && ev('typeMatch')(dr, 'Spirit') && ev('typeMatch')(dr, 'Dragon'), 'Ghost Vacuum: 1/1 Spirit-Drache mit Flugmarke');
     check(!ev('BOT.ex.some(c => c.n === "KI Drache")') && ev('BOT.ex.some(c => c.n === "KI Spruch")'), 'Ghost Vacuum: Spontanzauber bleibt im Exil'); }
 
+  // ---- Paket 9: Rith (übermässiger Schaden) ----
+  ["Rith, Liberated Primeval"].forEach(isAuto);
+  await reset(); {
+    ev('S.excessKey = null');
+    const ri = C('Rith, Liberated Primeval', {pw:5, tg:5}); put(ri);
+    const o2 = opp('KI Bär 2/2'); w.__o2 = o2;
+    ev('hitOpponent(BOT_ID, {kind:"damage", amount:2, card:window.__o2.u, src:"Shock"})'); await wait(50);
+    check(ev('S.excessKey') !== ev('turnKey()'), 'Rith: genau tödlicher Schaden ist nicht übermässig');
+    const iff = () => { w.__ri = ri; return ev('interveningIf("if a creature or planeswalker an opponent controlled was dealt excess damage this turn, x", window.__ri).ok'); };
+    check(iff() === false, 'Rith: Bedingung falsch ohne übermässigen Schaden');
+    await fire({kind:'phase', phase:'end', mine:true}, 1);
+    check(!S().bf.some(c => c.tok && /Dragon/.test(c.type || c.n)), 'Rith: ohne übermässigen Schaden kein Drache am Endschritt');
+    const o1 = opp('KI Elf 1/1', {pw:1, tg:1}); w.__o1 = o1;
+    ev('hitOpponent(BOT_ID, {kind:"damage", amount:3, card:window.__o1.u, src:"Shock"})'); await wait(50);
+    check(ev('S.excessKey') === ev('turnKey()'), 'Rith: 3 Schaden an 1/1 ist übermässig');
+    check(iff() === true, 'Rith: Bedingung erfüllt');
+    await fire({kind:'phase', phase:'end', mine:true}, 1);
+    check(S().bf.filter(c => c.tok && /Dragon/.test(c.type || c.n)).length === 1, `Rith: 4/4-Drache am Endschritt (${S().bf.map(c => c.n).join(',')})`); }
+  await reset(); {
+    ev('S.excessKey = null');
+    const big = N('Mein Riese', 'Creature — Giant', '', {pw:5, tg:5}); put(big); const ob = opp('KI Blocker', {pw:1, tg:2});
+    w.__a = big; w.__bm = new w.Map([[big.u, ob]]); ev('computeCombat([window.__a], window.__bm)');
+    check(ev('S.excessKey') === ev('turnKey()'), 'Rith: 5 Kampfschaden an geblockten 1/2 ist übermässig'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

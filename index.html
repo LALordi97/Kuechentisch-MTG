@@ -3654,6 +3654,7 @@ function computeCombat(attackers, blocks){
     if(!b && MASTER_RE.test(noReminder(a.o || "")) && !a.noAb){ to1.push(a); lines.push(`${a.n}: nicht geblockt – Leben des Verteidigers wird 1, kein Kampfschaden`); return; } // Master of Cruelties (Nacht 05.12.2026)
     if(!b){ if(ap > 0) links.push({c:a, n:ap}); dmg += ap; if(a.cmdr) cmdDmg += ap; if(ap > 0) hits.push({a, amount:ap}); lines.push(fogged(a) ? `${a.n}: Kampfschaden verhindert` : `${a.n} trifft für ${ap}`); return; }
     const bp = fogged(b) ? 0 : archDmg(power(b), S.bf.includes(b)); // Nacht 05.12.2026
+    if(!S.bf.includes(b)) noteExcess(b, ap, a); if(!S.bf.includes(a)) noteExcess(a, bp, b); // Rith (Nacht 08.12.2026)
     const aFirst = kwHas(a, "first strike") || kwHas(a, "double strike") || stingFS(a, b), bFirst = kwHas(b, "first strike") || kwHas(b, "double strike") || stingFS(b, a);
     const lethalTo = (src, d, tgt) => (d = templeCap(tgt, d)) > 0 && !kwHas(tgt, "indestructible") && !(isCreature(tgt) && S.bf.includes(tgt) && myCreaturesShielded(tgt)) && (d >= tough(tgt) || kwHas(src, "deathtouch"));
     let bDies = false, aDies = false;
@@ -4239,6 +4240,7 @@ function hitOpponent(pid, hdef){
     { const a0 = parseInt(hdef.amount, 10) || 0, a1 = archDmg(a0, true); if(a1 !== a0){ hdef = {...hdef, amount:a1}; act(`Komplott: ${a0} → ${a1} Schaden`); } }
     { const k = staggerK(pid); if(k){ const a0 = parseInt(hdef.amount, 10) || 0; hdef = {...hdef, amount:a0 * 2 ** k}; act(`Stagger: ${a0} → ${hdef.amount} Schaden an ${oppByPid(pid)}`); } }
   }
+  if((hdef.kind || "damage") === "damage" && hdef.card && pid !== me.id){ const oc = oppCardByU(hdef.card); if(oc) noteExcess(oc.card, parseInt(hdef.amount, 10) || 0, hdef.src ? S.bf.find(c => c.n === hdef.src) : null); } // Rith (Nacht 08.12.2026)
   if(["damage", "loss"].includes(hdef.kind || "damage") && !hdef.card && (parseInt(hdef.amount, 10) || 0) > 0){ const k = bloodletterK(); if(k){ const a0 = parseInt(hdef.amount, 10) || 0; hdef = {...hdef, amount:a0 * 2 ** k}; act(`Bloodletter of Aclazotz: ${a0} → ${hdef.amount} Lebensverlust`); } }
   if((hdef.kind || "damage") === "damage" && !hdef.card && (parseInt(hdef.amount, 10) || 0) > 0 && typeof abilEvent === "function") { const sc = hdef.src && S.bf.find(c => c.n === hdef.src); setTimeout(() => abilEvent({kind:"noncombatOpp", much:parseInt(hdef.amount, 10), pid, c:sc || null}), 0); }
   const srcCard = hdef.src && S.bf.find(c => c.n === hdef.src);
@@ -4692,6 +4694,13 @@ function holdReturn(src, hs){
 }
 /* Trickbind-Sperre (diesen Zug) oder Braided Net (solange getappt) – für die KI (Nacht 08.12.2026) */
 function abilLocked(c){ if(c && c.netLock && !c.tap) delete c.netLock; return !!c && (c.abilLockKey === turnKey() || (!!c.netLock && !!c.tap)); }
+/* Rith, Liberated Primeval: wurde diesen Zug einer gegnerischen Kreatur oder einem gegnerischen Planeswalker übermässiger Schaden zugefügt? (Nacht 08.12.2026) */
+function noteExcess(c, amount, src){
+  if(!c || !(amount > 0) || typeof S === "undefined" || !S) return;
+  const pwk = /\bPlaneswalker\b/.test(c.type || "") && !isCreature(c);
+  const lethal = pwk ? (Number(c.c ?? c.loy) || 0) : (src && kwHas(src, "deathtouch") ? 1 : Math.max(0, tough(c) - (Number(c.dmg) || 0)));
+  if(amount > lethal) S.excessKey = turnKey();
+}
 /* Stagger (Lightning, Army of One): bis zu meinem nächsten Zug doppelter Schaden an diesem Spieler und seinen bleibenden Karten (Nacht 08.12.2026) */
 function staggerK(pid){ return pid && typeof S !== "undefined" && S && Array.isArray(S.stagger) ? S.stagger.filter(x => x === pid).length : 0; }
 function archDmg(n, mine){ let v = +n || 0; if(v <= 0 || !S) return v; if(mine && S.slaughterKey === turnKey()) v += 1; if(S.molten) v *= 2; v = giselaDmg(v, mine); return v; }
@@ -14049,6 +14058,7 @@ function interveningIf(text, src, opts){
   else if(/^it's your turn$/.test(c)) ok = TURN.active === me.id;
   else if(/^you're the monarch$/.test(c)) ok = !!S.monarch; // Nacht 22.11.2026: Court of Grace
   else if(/^evidence was collected$/.test(c)) ok = !!(src && src.evidence);
+  else if(/^a creature or planeswalker an opponent controlled was dealt excess damage this turn$/.test(c)) ok = S.excessKey === turnKey(); // Rith (Nacht 08.12.2026)
   else if(/^.+? is in the command zone or on the battlefield$/.test(c)) ok = !!src && (S.bf.includes(src) || (S.cz || []).includes(src)); // Eminence (Nacht 23.11.2026)
   else if((k = c.match(/^you sacrificed an? (.+?) this turn$/))) ok = !!S.sacT && S.sacT.k === turnKey() && S.sacT.l.some(x => descMatch(k[1], x));
   else if((k = c.match(/^an opponent has (\w+) or more poison counters$/))) ok = liveOpps().some(o => oppPoison(o.id) >= (nWord(k[1]) || +k[1] || 0));
