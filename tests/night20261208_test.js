@@ -291,5 +291,23 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(ev('BOT.hand.some(c => c.n === "KI Troll")') && ev('BOT.hand.some(c => c.n === "KI Leiche")'), 'Angel geht: KI-Karten auf die Hand der KI');
     check(S().hand.some(c => c.n === 'Mein Held'), 'Angel geht: meine Karte auf meine Hand'); }
 
+  // ---- Paket 11: Outrageous Robbery, Lobelia ----
+  ["Outrageous Robbery", "Lobelia, Defender of Bag End"].forEach(isAuto);
+  await reset(); {
+    ev('BOT.library.unshift(newCard({n:"KI Oben1", type:"Creature — Elf", o:"", mc:"{G}", cmc:1}), newCard({n:"KI Oben2", type:"Sorcery", o:"", mc:"{1}{R}", cmc:2}), newCard({n:"KI Oben3", type:"Instant", o:"", mc:"{U}", cmc:1})); botChanged(); commit()');
+    const ro = C('Outrageous Robbery'); const pr = ss(ro, T['Outrageous Robbery'].o, {X:2}); await wait(150);
+    await click('KI'); await wait(200); await drain(); await pr;
+    const ex = S().ex.filter(c => /KI Oben/.test(c.n));
+    check(ex.length === 2 && ex.every(c => c.fd && c.playOk && c.anyMana && c.castKey === 'perm'), `Robbery: zwei Karten verdeckt, dauerhaft spielbar, Mana beliebiger Art (${ex.map(c => c.n).join(',')})`);
+    check(ev('BOT.library[0].n') === 'KI Oben3', 'Robbery: dritte Karte bleibt oben'); }
+  await reset(); {
+    ev('BOT.library.unshift(newCard({n:"KI Schatz", type:"Creature — Elf", o:"", mc:"{3}{G}", cmc:4})); botChanged(); commit()');
+    const lo = C('Lobelia, Defender of Bag End', {pw:2, tg:2}); put(lo);
+    await run(lo, /look at the top card of each opponent/); await drain();
+    const c = S().ex.find(x => x.n === 'KI Schatz');
+    check(!!c && c.fd && c.lobU === lo.u && !c.playOk, 'Lobelia: oberste Karte verdeckt verbannt, noch nicht spielbar');
+    await ss(lo, 'Until end of turn, you may play a card exiled with Lobelia without paying its mana cost.'); await drain();
+    check(c && c.playOk && c.freeCast && c.castKey === ev('turnKey()'), 'Lobelia: Modus 1 macht sie bis Zugende gratis spielbar'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

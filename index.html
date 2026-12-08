@@ -7818,6 +7818,10 @@ function matchStep2(p, src, full, SELF){
   if(/^each of them is a 1\/1 Spirit in addition to its other types$/i.test(p)) return [{t:"skip"}];
   if(/^(?:you may )?exile up to three other target creatures from the battlefield and\/or creature cards from graveyards$/i.test(p)) return [{t:"angelEx", n:3}]; // Angel of Serenity (Nacht 08.12.2026)
   if(/^return the exiled cards to their owners' hands$/i.test(p) && /exile up to three other target creatures from the battlefield and\/or creature cards from graveyards/i.test((src && src.o) || full || "")) return [{t:"skip"}]; // beim Verlassen in moveCard
+  if(/^target opponent exiles the top x cards of their library face down$/i.test(p) && /You may look at and play those cards for as long as they remain exiled/i.test(full || "")) return [{t:"robbery"}]; // Outrageous Robbery (Nacht 08.12.2026)
+  if(/^((?:you may )?look at and play those cards for as long as they remain exiled|if you cast a spell this way, you may spend mana as though it were mana of any type to cast it)$/i.test(p) && /Target opponent exiles the top X cards of their library face down/i.test(full || "")) return [{t:"skip"}];
+  if(/^look at the top card of each opponent's library and exile those cards face down$/i.test(p)) return [{t:"lobeliaEx"}]; // Lobelia, Defender of Bag End (Nacht 08.12.2026)
+  if(new RegExp(`^until end of turn, you may play a card exiled with (?:${SELF}|this creature) without paying its mana cost$`, "i").test(p)) return [{t:"lobeliaPlay"}];
   if(/^tap another target nonland permanent$/i.test(p) && /Its activated abilities can't be activated for as long as it remains tapped/i.test(full || "")) return [{t:"netTap"}]; // Braided Net (Nacht 08.12.2026)
   if(/^its activated abilities can't be activated for as long as it remains tapped$/i.test(p)) return [{t:"skip"}];
   if(/^put a shadow counter on target creature$/i.test(p)) return [{t:"choose", who:"target creature"}, {t:"lastKwc", kw:"shadow"}]; // Minas Morgul (Nacht 08.12.2026)
@@ -9725,6 +9729,25 @@ async function runSteps(steps, src, ctx = {}){
           else if(h.pid && liveOpps().some(o => o.id === h.pid)){ const r = await requestOpp(h.pid, {kind:"exToGy", n:h.n, src:src.n}); if(!r || r.ok !== false) k++; }
         }
         ctx.much = k; act(`${src.n}: ${k} verbannte Karte(n) in den Friedhof`); commit(); break;
+      }
+      case "robbery": { // Outrageous Robbery: oberste X Karten eines Gegners verdeckt ins Exil, ich darf sie dauerhaft spielen, Mana beliebiger Art (Nacht 08.12.2026)
+        const X = ctx.X ?? (await needX()); const t = await pickTarget(`${src.n}: welcher Gegner?`, "target opponent", false); if(!t || !t.pid || t.pid === me.id) break;
+        let k = 0;
+        for(let i = 0; i < X; i++){ const r = await requestOpp(t.pid, {kind:"exileTop", src:src.n}); if(!r || !r.card) break; receiveGive({card:{...r.card, ow:{id:t.pid, name:oppByPid(t.pid)}}, zone:"ex"}); const c = S.ex[S.ex.length - 1]; c.fd = true; c.castKey = "perm"; c.playOk = true; c.anyMana = true; k++; }
+        act(`${src.n}: ${oppByPid(t.pid)} verbannt ${k} Karte(n) verdeckt – du darfst sie ansehen und spielen (Exil-Menü)`); commit(); break;
+      }
+      case "lobeliaEx": { // Lobelia: oberste Karte jedes Gegners verdeckt ins Exil, gemerkt für den ersten Modus
+        const holder = S.bf.find(x => x.u === src.u) || src; let k = 0;
+        for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"exileTop", src:src.n}); if(!r || !r.card) continue; receiveGive({card:{...r.card, ow:{id:o.id, name:o.name}}, zone:"ex"}); const c = S.ex[S.ex.length - 1]; c.fd = true; c.lobU = holder.u; k++; }
+        act(`${src.n}: ${k} Karte(n) verdeckt verbannt`); commit(); break;
+      }
+      case "lobeliaPlay": { // Lobelia: bis Zugende eine damit verbannte Karte gratis spielen
+        const l = S.ex.filter(c => c.lobU === src.u);
+        if(!l.length){ act(`${src.n}: keine Karte damit verbannt`); break; }
+        const p = l.length === 1 ? l : await pickCards(`${src.n}: welche Karte bis Zugende gratis spielen?`, l.map(c => ({...c, fd:false})), 1, {none:"Keine"});
+        const c = p && p[0] && l.find(x => x.u === p[0].u); if(!c) break;
+        c.castKey = turnKey(); c.playOk = true; c.freeCast = true; c.lobFree = true;
+        act(`${src.n}: ${c.n} bis Zugende gratis spielbar (Exil-Menü)`); commit(); break;
       }
       case "angelEx": { // Angel of Serenity: bis zu drei andere Kreaturen im Spiel und/oder Kreaturenkarten aus Friedhöfen verbannen (Nacht 08.12.2026)
         const holder = S.bf.find(x => x.u === src.u) || src; const got = [];
