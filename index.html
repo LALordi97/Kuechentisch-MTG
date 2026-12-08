@@ -6087,6 +6087,8 @@ function manaChoices0(c){
     if(!cols.length) Object.keys(BASIC).forEach(b => { if(new RegExp("\\b" + b + "\\b").test(c.type || "")) cols.push(BASIC[b]); });
     [...new Set(cols)].forEach(col => opts.push({add:[col], ...ZERO_OPT}));
   }
+  // Summoning Materia: «Equipped creature … has … and "{T}: Add {G}."» (Nacht 08.12.2026)
+  if(isCreature(c) && S.bf.includes(c)) S.bf.filter(x => !x.fd && x.eq === c.u && x !== c).forEach(x => { const m = noReminder(x.o || "").match(EQ_MANA_RE); if(m && !opts.some(o => !o.noTap && o.add.join("") === m[2])) opts.push({add:[m[2]], ...ZERO_OPT}); });
   // Cryptolith Rite: «Creatures you control have "{T}: Add one mana of any color."»
   if(isCreature(c) && S.bf.some(x => !x.fd && /^Creatures you control have "\{T\}: Add one mana of any colou?r\."/im.test(x.o || "")))
     COLORS.forEach(col => { if(!opts.some(o => !o.noTap && o.add.join("") === col)) opts.push({add:[col], ...ZERO_OPT}); });
@@ -8787,6 +8789,8 @@ const VSOCIAL_RE = /^As long as an opponent lost life this turn, each other ([A-
 const WATER_RE = /^If an opponent would mill one or more cards, they mill that many cards plus (\w+) instead\.?$/m; // The Water Crystal (requestOpp)
 const GRANT_EQ_RE = /^Equipped creature has "(\{[^"]+?\}: [^"]+)"\.?$/m; // Umbral Mantle (grantedActs)
 const GRANT_EQ2_RE = /^Equipped creature has "(\{[^"]+?\}: [^"]+)" and "(Whenever [^"]+)"\.?$/m; // Thornbite Staff (Nacht 06.12.2026): Fähigkeit und Auslöser
+const EQ_MANA_RE = /^Equipped creature gets [+-]\d+\/[+-]\d+ and has ([a-z ]+?) and "\{T\}: Add \{([WUBRGC])\}\."\.?$/m; // Summoning Materia (Nacht 08.12.2026): Schlüsselwort und Mana-Fähigkeit
+const MATERIA_TOP_RE = /^As long as this Equipment is attached to a creature, you may cast creature spells from the top of your library\.?$/m; // Summoning Materia
 const CLEAVER_RE = /^Equipped creature gets \+(\d+)\/\+(\d+) and has ([a-z ]+?) and "Whenever this creature deals combat damage to a player or planeswalker, create that many Treasure tokens\."\.?$/m; // The Reaver Cleaver (combatHitEvents, night02Kw)
 const SPRAWL_RE = /^Whenever enchanted (?:land|Forest|Island|Swamp|Mountain|Plains) is tapped for mana, its controller adds an additional one mana of the chosen color\.?$/m; // Utopia Sprawl (manaTapExtra)
 const BLESS_LOCK_RE = /^(?:This creature|[A-Z][^.\n]*?) can't attack or block unless you have the city's blessing\.?$/m; // Wayward Swordtooth (Nacht 04.12.2026)
@@ -8802,6 +8806,7 @@ function night02Boost(c){ const r = nontokenLord(c, S.bf); return {p:r.p, t:r.t}
 function night02Kw(c, k){
   if(!c || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return false;
   if(c.u && attachPool().some(x => x && x.eq === c.u && x !== c && !x.fd && (() => { const m = noReminder(x.o || "").match(CLEAVER_RE); return !!m && kwListHas(m[3], k); })())) return true; // The Reaver Cleaver
+  if(c.u && attachPool().some(x => x && x.eq === c.u && x !== c && !x.fd && (() => { const m = noReminder(x.o || "").match(EQ_MANA_RE); return !!m && kwListHas(m[1], k); })())) return true; // Summoning Materia (Nacht 08.12.2026)
   return nontokenLord(c, bfOfCard(c)).kw.some(l => kwListHas(l, k));
 }
 /* Nacht 03.12.2026 */
@@ -14788,7 +14793,7 @@ function abilMenuItems(c, zone){
       items.push({l:"Oberste Karte wirken (Artefakt/farblos)", f:() => queued(async () => { const t = S.library[0]; if(!t){ toast("Die Bibliothek ist leer."); return; } if(isLand(t) || !(/\bArtifact\b/.test(t.type || "") || !colorsOfMc(t.mc).length)){ toast(`${t.n} ist kein Artefakt und nicht farblos.`); return; } S.library.shift(); S.hand.push(t); commit(); if(/\b(Instant|Sorcery)\b/.test(t.type || "")) await castSpell(t.u); else await play(t.u); const g = findCard(t.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.library.unshift(t); commit(); } })});
     }
     // Elven Chorus, Eladamri: Kreaturenzauber von oben (Nacht 23.11.2026)
-    if(TOP_CREATURE_RE.test(c.o || "") || (AUGUR_TOP_RE.test(c.o || "") && augurOk())){
+    if(TOP_CREATURE_RE.test(c.o || "") || (AUGUR_TOP_RE.test(c.o || "") && augurOk()) || (MATERIA_TOP_RE.test(c.o || "") && c.eq && S.bf.some(x => x.u === c.eq && isCreature(x)))){
       items.push({l:"Oberste Karte ansehen", f:() => { const t = S.library[0]; if(t) bigView(t, true); else toast("Die Bibliothek ist leer."); }});
       items.push({l:"Oberste Karte wirken (Kreatur)", f:() => queued(async () => { const t = S.library[0]; if(!t){ toast("Die Bibliothek ist leer."); return; } if(!isCreature(t)){ toast(`${t.n} ist keine Kreatur.`); return; } S.library.shift(); S.hand.push(t); commit(); await play(t.u); const g = findCard(t.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.library.unshift(t); commit(); } })});
     }
@@ -15037,7 +15042,7 @@ const HANDLED_STATIC = [
   PLUS1_RE, TWICE_CTR_RE, DSEASON_RE, HERALD_COST_RE, HEDGE_RE, ISSHIN_RE, PRODIGY_RE, TOK_MANA_G_RE, TOK_MANA_ANY_RE, /^Choose a Background\b/i, // Nacht 25.11.2026
   SELF_IF_CTRL_RE, TOKEN_KW_RE, ANARCHO_RE, GISELA_RE, GISELA2_RE, GEORGIOU_RE, PRISON_RE, FONT_RE, HOWL_RE, KAMI_DRAW_RE, FORGE_RE, FORGE_INSTANT_RE,
   // Nacht 23.11.2026
-  OTHER_TYPE_LORD_KW_RE, KW_IF_ANOTHER_RE, ATTACKING_TYPE_KW_RE, ETHEREAL_RE, POWER_LESS_CANTBLOCK_RE, TOP_CREATURE_RE, AUGUR_TOP_RE, FIREBEND_RE, GRANT_GAIN_PUMP_RE, DRIVNOD_RE, EVENDO_RE,
+  OTHER_TYPE_LORD_KW_RE, KW_IF_ANOTHER_RE, ATTACKING_TYPE_KW_RE, ETHEREAL_RE, POWER_LESS_CANTBLOCK_RE, TOP_CREATURE_RE, AUGUR_TOP_RE, EQ_MANA_RE, MATERIA_TOP_RE, FIREBEND_RE, GRANT_GAIN_PUMP_RE, DRIVNOD_RE, EVENDO_RE,
   // Nacht 21.11.2026 (night21Kw u. a.)
   CASE_SOLVE_RE, TYPE_LORD_RE, UNBLOCK_SELF_RE, CANTBLOCK_UNBLOCK_RE, HASTE_LOWLIFE_RE, HELM_RE, BRUVAC_RE, BILBO_RE, CHATTER_RE, BLOODLETTER_RE, WATERSKIN_RE,
   // Nacht 20.11.2026 (nightBoost/nightKw)

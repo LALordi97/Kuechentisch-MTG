@@ -309,5 +309,16 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     await ss(lo, 'Until end of turn, you may play a card exiled with Lobelia without paying its mana cost.'); await drain();
     check(c && c.playOk && c.freeCast && c.castKey === ev('turnKey()'), 'Lobelia: Modus 1 macht sie bis Zugende gratis spielbar'); }
 
+  // ---- Paket 12: Summoning Materia ----
+  ["Summoning Materia"].forEach(isAuto);
+  await reset(); {
+    const sm = C('Summoning Materia'); const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(sm, be); w.__sm = sm;
+    const menu = () => (ev('abilMenuItems(window.__sm, "bf")') || []).some(i => /Oberste Karte wirken \(Kreatur\)/.test(i.l || ''));
+    check(!menu(), 'Summoning Materia: ohne Ausrüsten kein Wirken von oben');
+    sm.eq = be.u; ev('commit()');
+    check(pt(be) === '4/4' && kw(be, 'vigilance'), `Summoning Materia: +2/+2 und Wachsamkeit (${pt(be)})`);
+    w.__be = be; check(ev('manaChoices(window.__be)').some(o => o.add.join('') === 'G'), 'Summoning Materia: ausgerüstete Kreatur hat «{T}: Add {G}»');
+    check(menu(), 'Summoning Materia: ausgerüstet – Menü «Oberste Karte wirken (Kreatur)»'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
