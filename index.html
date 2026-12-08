@@ -2369,7 +2369,7 @@ function botPayWard(t, srcN, isSpell = true){
   const p = planPayment("", n); if(p){ payPlan(p); botLog(`${srcN}: zahlt Ward {${n}} für ${t.n}`); return true; }
   botLog(`${srcN}: kann Ward {${n}} von ${t.n} nicht zahlen – gekontert`); return false;
 }
-function myTargetable(x){ return !!x && !kwHas(x, "hexproof") && !kwHas(x, "shroud") && !archActive().some(y => UNTOUCH_RE.test(y.o || "")) && !S.bf.some(y => !y.fd && UNTOUCH_RE.test(y.o || "")); }
+function myTargetable(x, src){ if(src && x && x.skrelv && x.skrelv.key === turnKey() && colorsOfMc(src.mc).includes(x.skrelv.col)) return false; return !!x && !kwHas(x, "hexproof") && !kwHas(x, "shroud") && !archActive().some(y => UNTOUCH_RE.test(y.o || "")) && !S.bf.some(y => !y.fd && UNTOUCH_RE.test(y.o || "")); }
 function myCreatures(){ return S.bf.filter(c => isCreature(c) && !c.fd); }
 function threatScore(c){
   let s = (c.cmc || 0) * 0.6;
@@ -2787,7 +2787,7 @@ function heurPrecombat(){
   BOT.hand.filter(c => removalOf(c) && !isPermanentType(c)).sort((a, b) => (a.cmc || 0) - (b.cmc || 0)).forEach(c => {
     const rem = removalOf(c);
     const sc = remScore(rem);
-    const t = bestTarget((rem.any ? S.bf.filter(x => !isLand(x)) : myCreatures()).filter(x => myTargetable(x) && (!myWard(x) || !!castPlan(c, myWard(x)))), remFits(rem, false), sc);
+    const t = bestTarget((rem.any ? S.bf.filter(x => !isLand(x)) : myCreatures()).filter(x => myTargetable(x, c) && (!myWard(x) || !!castPlan(c, myWard(x)))), remFits(rem, false), sc);
     if(!t) return;
     const urgent = sc(t) >= 5;
     if(!urgent && !trickOk(c, res)){ if(!isInstant(c) && sc(t) >= 2.5) held = true; return; }
@@ -2843,7 +2843,7 @@ function botEotPlays(){
     let done = false;
     for(const c of rems){
       const rem = removalOf(c), sc = remScore(rem);
-      const t = bestTarget((rem.any ? S.bf.filter(x => !isLand(x)) : myCreatures()).filter(x => myTargetable(x) && (!myWard(x) || !!castPlan(c, myWard(x)))), remFits(rem, false), sc);
+      const t = bestTarget((rem.any ? S.bf.filter(x => !isLand(x)) : myCreatures()).filter(x => myTargetable(x, c) && (!myWard(x) || !!castPlan(c, myWard(x)))), remFits(rem, false), sc);
       if(!t || sc(t) < 2.5 || !castPlan(c)) continue;
       if(botCastHeur(c, `am Ende deines Zuges, gegen ${t.n}`)){ n++; done = true; break; }
     }
@@ -3064,7 +3064,7 @@ function botAeRemoval(reserve = 0){
   let done = false;
   for(const c of BOT.hand.filter(x => aeRemOf(x))){
     const rem = aeRemOf(c); if(!BOT.hand.includes(c) || botCastLocked(c)) continue;
-    const pool = S.bf.filter(x => !x.fd && myTargetable(x) && rem.fits(x) && !(rem.kind === "destroy" && kwHas(x, "indestructible")));
+    const pool = S.bf.filter(x => !x.fd && myTargetable(x, c) && rem.fits(x) && !(rem.kind === "destroy" && kwHas(x, "indestructible")));
     const t = bestTarget(pool, null, aeScore); if(!t || aeScore(t) < 2.5) continue;
     if(manaUnits().length - (c.cmc || 0) < reserve && aeScore(t) < 5) continue;
     if(botCastHeur(c, `gegen ${t.n}`)) done = true;
@@ -3193,6 +3193,7 @@ function delneyFor(c){
 }
 function canBlock(blocker, attacker){
   if(auraNoBlock(blocker)) return false; // Pacifism u. ä. (Nacht 29.11.2026)
+  if(attacker.skrelv && attacker.skrelv.key === turnKey() && colorsOfMc(blocker.mc).includes(attacker.skrelv.col)) return false; // Skrelv (Nacht 08.12.2026)
   if(kwHas(attacker, "skulk") && power(blocker) > power(attacker)) return false; // Skulk (Nacht 05.12.2026)
   if(kwInst(attacker, "intimidate") && !/\bArtifact\b/.test(blocker.type || "") && !colorsOfMc(blocker.mc).some(k => colorsOfMc(attacker.mc).includes(k))) return false; // Intimidate (Nacht 05.12.2026)
   if(kwInst(attacker, "horsemanship") && !kwInst(blocker, "horsemanship")) return false; // Horsemanship (Nacht 05.12.2026)
@@ -3502,7 +3503,7 @@ function applyEffects(src, effects){
     const t = e.target === "opponent" || e.target === "self" ? null : findAny(e.target);
     // Fluchsicher (Hexproof, I Am Untouchable): gezielte Effekte auf mich oder meine bleibenden Karten fallen weg
     if(["damage","destroy","exile","bounce","tap"].includes(e.kind) && /\btarget\b/i.test(src.o || "")){
-      if(t && t.who === "me" && t.zone === "bf" && !myTargetable(t.c)){ botLog(`${src.n}: ${t.c.n} ist fluchsicher`); return; }
+      if(t && t.who === "me" && t.zone === "bf" && !myTargetable(t.c, src)){ botLog(`${src.n}: ${t.c.n} ist fluchsicher`); return; }
       if(t && t.who === "me" && t.zone === "bf" && !botPayWard(t.c, src.n, /\b(Instant|Sorcery)\b/.test(src.type || ""))) return;
       if(e.kind === "damage" && t && t.who === "me" && t.zone === "bf" && isCreature(t.c) && myCreaturesShielded(t.c)){ botLog(`${src.n}: Schaden an ${t.c.n} wird verhindert (Delight in the Hunt)`); return; }
       if(e.target === "opponent" && e.kind === "damage" && !meTargetable() && !/each opponent/i.test(src.o || "")){ botLog(`${src.n}: du bist fluchsicher`); return; }
@@ -4678,7 +4679,7 @@ function noteDmgToMe(n){ if(!(n > 0) || !S) return; const k = turnKey(); if(S.dm
 /* Komplott-Schadensänderungen: I Call for Slaughter (+1 für meine Quellen diesen Zug), Approach My Molten Realm (doppelt bis zu meinem nächsten Zug) */
 /* «exile … until this … leaves the battlefield» (Oblivion Ring, Banishing Light, Pinnacle Starcage): Karten kommen zurück, wenn die Quelle das Spiel verlässt (Nacht 08.12.2026) */
 const UNTIL_LEAVE_RE = /\s+until (?:this \w+|[A-Z][^,.]*?|it) leaves the battlefield$/i;
-function holdNote(src, t){ if(!src || !t || !t.card) return; src.holdEx = [...(Array.isArray(src.holdEx) ? src.holdEx : []), t.mine ? {mine:true, u:t.card.u, n:t.card.n} : {pid:t.pid, u:t.card.u, n:t.card.n}]; }
+function holdNote(src, t){ if(!src || !t || !t.card) return; src.holdEx = [...(Array.isArray(src.holdEx) ? src.holdEx : []), t.mine ? {mine:true, u:t.card.u, n:t.card.n, mv:Number(t.card.cmc) || 0} : {pid:t.pid, u:t.card.u, n:t.card.n, mv:Number(t.card.cmc) || 0}]; }
 function holdReturn(src, hs){
   hs.forEach(h => {
     if(h.mine){ const c = S.ex.find(x => x.u === h.u); if(c){ delete c.fd; moveCard(c.u, "bf"); act(`${h.n} kehrt zurück (${src.n} hat das Spiel verlassen)`); } }
@@ -7793,6 +7794,10 @@ function matchStep2(p, src, full, SELF){
   // Zerstören / Verbannen / Zurückschicken / Tappen
   if(/^put each card exiled with this (?:artifact|enchantment|creature) into its owner's graveyard$/i.test(p) && /until this (?:artifact|enchantment|creature) leaves the battlefield/i.test((src && src.o) || full || "")) return [{t:"holdToGy"}]; // Pinnacle Starcage (Nacht 08.12.2026)
   if(/^(?:then )?create a 2\/2 colorless Robot artifact creature token for each card put into a graveyard this way$/i.test(p) && /Put each card exiled with this artifact into its owner's graveyard/i.test(full || "")) return [{t:"token", n:"that many", tapped:false, desc:"2/2 colorless Robot artifact creature", extra:""}];
+  if(/^choose a color$/i.test(p) && /Another target creature you control gains toxic 1 and hexproof from that color until end of turn\. It can't be blocked by creatures of that color this turn/i.test(full || "")) return [{t:"skrelv"}]; // Skrelv (Nacht 08.12.2026)
+  if(/^(another target creature you control gains toxic 1 and hexproof from that color until end of turn|it can't be blocked by creatures of that color this turn)$/i.test(p) && /Choose a color\. Another target creature you control gains toxic 1/i.test(full || "")) return [{t:"skip"}];
+  if(/^for each opponent, exile up to one target nonland permanent that player controls until (?:this creature|it) leaves the battlefield$/i.test(p)) return [{t:"perOppHold"}]; // Bronzebeak Foragers (Nacht 08.12.2026)
+  if(/^put target card with mana value x exiled with this creature into its owner's graveyard$/i.test(p)) return [{t:"holdPickGy"}]; // Bronzebeak Foragers
   if(/^until your next turn, if a source would deal damage to that player or a permanent that player controls, it deals double that damage instead$/i.test(p)) return [{t:"stagger"}]; // Lightning, Army of One (Nacht 08.12.2026)
   if((m = p.match(/^(destroy|exile) any number of target (tapped )?creatures with different controllers$/i))) return [{t:"diffCtrlAct", act:m[1].toLowerCase(), who:"target " + (m[2] || "") + "creature"}]; // Cloud's Limit Break (Nacht 08.12.2026)
   if(!/cards? from (a|your|an opponent's|any|a single)? ?graveyards?$/i.test(p) && (m = p.match(new RegExp(`^(destroy|exile|tap|untap) ${TGT_RE} (.+)$`, "i")))) return [W({t:"targetAct", act:m[1].toLowerCase(), opt:!!m[2], who:"target " + m[3]})];
@@ -9692,6 +9697,38 @@ async function runSteps(steps, src, ctx = {}){
           else if(h.pid && liveOpps().some(o => o.id === h.pid)){ const r = await requestOpp(h.pid, {kind:"exToGy", n:h.n, src:src.n}); if(!r || r.ok !== false) k++; }
         }
         ctx.much = k; act(`${src.n}: ${k} verbannte Karte(n) in den Friedhof`); commit(); break;
+      }
+      case "skrelv": { // Skrelv, Defector Mite (Nacht 08.12.2026)
+        const col = await abilModal(`${src.n}: Farbe wählen`, (box, done) => { const row = document.createElement("div"); row.className = "row"; [["W", "Weiss"], ["U", "Blau"], ["B", "Schwarz"], ["R", "Rot"], ["G", "Grün"]].forEach(([k, l]) => row.append(btn(l, () => done(k), "small"))); box.append(row, btn("Abbrechen", () => done(null), "small")); });
+        if(!col) break;
+        let t = await pickTarget(`${src.n}: welche andere Kreatur?`, "target creature you control", false);
+        if(t && t.mine && t.card === src){ toast(`${src.n}: Ziel muss eine andere Kreatur sein.`); t = null; }
+        if(!t || !t.mine) break;
+        const c = t.card; c.tkw = [...(c.tkw || []), "Toxic 1"]; c.skrelv = {key:turnKey(), col};
+        const cn = {W:"Weiss", U:"Blau", B:"Schwarz", R:"Rot", G:"Grün"}[col];
+        act(`${src.n}: ${c.n} erhält Toxic 1 und Fluchsicherheit gegen ${cn}, kann nicht von ${cn}en Kreaturen geblockt werden`); break;
+      }
+      case "perOppHold": { // Bronzebeak Foragers: je Gegner bis zu eine bleibende Karte (kein Land) verbannen, bis diese Kreatur das Spiel verlässt (Nacht 08.12.2026)
+        for(const o of liveOpps()){
+          const cs = (isBotId(o.id) ? botOf(o.id).bf : (Array.isArray((others[o.id] || {}).bf) ? others[o.id].bf : [])).filter(c => c && !c.fd && !c.phased && !isLand(c));
+          if(!cs.length) continue;
+          const c = await abilModal(`${src.n}: bis zu eine bleibende Karte von ${o.name} verbannen`, (box, done) => { const g = document.createElement("div"); g.className = "grid z-modal"; cs.forEach(x => g.append(miniCard(x, false, () => done(x)))); box.append(g, btn("Kein Ziel", () => done(null), "small")); });
+          if(!c) continue;
+          const t = {kind:"card", pid:o.id, card:c, mine:false};
+          hitOpponent(o.id, {kind:"exile", card:c.u, src:src.n}); holdNote(src, t); act(`${src.n}: ${c.n} von ${o.name} verbannt`); commit();
+        }
+        if(!S.bf.includes(src) && Array.isArray(src.holdEx) && src.holdEx.length){ const hs = src.holdEx; delete src.holdEx; holdReturn(src, hs); }
+        break;
+      }
+      case "holdPickGy": { // Bronzebeak Foragers: verbannte Karte mit Manawert X in den Friedhof ihres Besitzers
+        const X = ctx.X ?? 0; const hs = (Array.isArray(src.holdEx) ? src.holdEx : []).filter(h => (h.mv || 0) === X);
+        if(!hs.length){ act(`${src.n}: keine verbannte Karte mit Manawert ${X}`); break; }
+        const h = hs.length === 1 ? hs[0] : await abilModal(`${src.n}: welche Karte in den Friedhof?`, (box, done) => { const row = document.createElement("div"); row.className = "row"; hs.forEach(x => row.append(btn(x.n, () => done(x), "small"))); box.append(row, btn("Abbrechen", () => done(null), "small")); });
+        if(!h) break;
+        src.holdEx = src.holdEx.filter(x => x !== h);
+        if(h.mine){ const c = S.ex.find(x => x.u === h.u); if(c){ delete c.fd; moveCard(c.u, "gy"); } }
+        else if(liveOpps().some(o => o.id === h.pid)) await requestOpp(h.pid, {kind:"exToGy", n:h.n, src:src.n});
+        act(`${src.n}: ${h.n} in den Friedhof`); commit(); break;
       }
       case "stagger": { // Lightning, Army of One (Nacht 08.12.2026)
         const pid = ctx.pid || (ctx.ev && ctx.ev.pid) || (liveOpps().length === 1 ? liveOpps()[0].id : null);

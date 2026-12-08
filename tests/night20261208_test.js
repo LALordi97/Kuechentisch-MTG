@@ -142,5 +142,39 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!S().bf.includes(myA) && !S().bf.includes(myC) && S().bf.includes(myE), 'Ultima: Artefakte und Kreaturen zerstört, Verzauberung bleibt');
     check(!ev('BOT.bf.some(c => c.n === "KI Bär")'), 'Ultima: KI-Kreatur zerstört'); }
 
+  // ---- Paket 4: Skrelv, Bronzebeak Foragers ----
+  ["Skrelv, Defector Mite", "Bronzebeak Foragers"].forEach(isAuto);
+  await reset(); {
+    const sk = C('Skrelv, Defector Mite', {pw:1, tg:1}); put(sk);
+    const bear = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(bear);
+    const pr = run(sk, /Choose a color/); await wait(100);
+    check(await click('Rot'), 'Skrelv: Farbe wählbar'); await wait(80);
+    await clickCard('Bär'); await wait(150); await drain(); await pr;
+    check(kw(bear, 'toxic 1') || ev('toxicN')(bear) === 1, `Skrelv: Bär hat Toxic 1 (${ev('toxicN')(bear)})`);
+    const red = N('Roter Blocker', 'Creature — Goblin', '', {pw:1, tg:1, mc:'{R}'}), green = N('Grüner Blocker', 'Creature — Elf', '', {pw:1, tg:1, mc:'{G}'});
+    check(!ev('canBlock')(red, bear) && ev('canBlock')(green, bear), 'Skrelv: rote Kreaturen können nicht blocken, grüne schon');
+    w.__bear = bear; w.__shock = N('Shock', 'Instant', 'Shock deals 2 damage to any target.', {mc:'{R}'}); w.__gd = N('Doom Blade', 'Instant', 'Destroy target nonblack creature.', {mc:'{1}{B}'});
+    check(!ev('myTargetable(window.__bear, window.__shock)') && ev('myTargetable(window.__bear, window.__gd)'), 'Skrelv: Fluchsicherheit gegen Rot gilt für KI-Ziele');
+    ev('clearPumps()');
+    check(ev('toxicN')(bear) === 0, `Skrelv: Toxic weg am Zugende (${ev('toxicN')(bear)})`); }
+  await reset(); {
+    const bf = C('Bronzebeak Foragers', {pw:3, tg:3}); put(bf);
+    const o1 = opp('KI Löwe', {cmc:2, mc:'{1}{W}'}); opp('KI Wald', {}); ev('BOT.bf[1].type = "Basic Land — Forest"; botChanged(); commit()');
+    const pr = run(bf, /for each opponent, exile/); await wait(100);
+    check(!cardsShown().some(t => /KI Wald/.test(t)), 'Bronzebeak: Länder nicht wählbar');
+    await clickCard('KI Löwe'); await wait(150); await drain(); await pr;
+    check(ev('BOT.ex.some(c => c.n === "KI Löwe")') && (bf.holdEx || []).length === 1, 'Bronzebeak: KI-Kreatur verbannt und gemerkt');
+    w.__bf = bf; const lf = S().life;
+    await run(bf, /Put target card with mana value X/, {X:2}); await drain();
+    check(ev('BOT.gy.some(c => c.n === "KI Löwe")') && !ev('BOT.ex.some(c => c.n === "KI Löwe")'), 'Bronzebeak: X=2 legt den Löwen in den Friedhof der KI');
+    check(S().life === lf + 2, `Bronzebeak: 2 Leben erhalten (${S().life - lf})`);
+    ev('moveCard(window.__bf.u, "gy"); commit()'); await wait(150);
+    check(!ev('BOT.bf.some(c => c.n === "KI Löwe")'), 'Bronzebeak: Karte im Friedhof kommt nicht zurück'); }
+  await reset(); {
+    const bf = C('Bronzebeak Foragers', {pw:3, tg:3}); put(bf); opp('KI Löwe', {cmc:2});
+    const pr = run(bf, /for each opponent, exile/); await wait(100); await clickCard('KI Löwe'); await wait(150); await drain(); await pr;
+    w.__bf = bf; ev('moveCard(window.__bf.u, "gy"); commit()'); await wait(150);
+    check(ev('BOT.bf.some(c => c.n === "KI Löwe")'), 'Bronzebeak stirbt: Löwe kommt zurück'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
