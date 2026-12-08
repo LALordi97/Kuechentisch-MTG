@@ -6641,6 +6641,7 @@ function matchStep2(p, src, full, SELF){
   p = p.replace(/^(he|she) deals /i, "it deals ");
   if(/They put two \+1\/\+1 counters on a creature they control\. Choose a second player to draw a card\. Then choose a third player to create two Treasure tokens/i.test(full || "")){ if(/^choose a player$/i.test(p)) return [{t:"gluntch"}]; if(/^(they put two \+1\/\+1 counters on a creature they control|choose a second player to draw a card|(?:then )?choose a third player to create two treasure tokens)$/i.test(p)) return [{t:"skip"}]; } // Gluntch, the Bestower (Nacht 08.12.2026)
   if(/^(?:that player shuffles, then draws a card for each card exiled from their hand this way|that player shuffles|(?:then )?(?:that player )?draws a card for each card exiled from their hand this way)$/i.test(p) && /any number of cards with (?:that name|the same name as that (?:permanent|creature))/i.test(full || "")) return [{t:"skip"}];
+  if(/^choose target nonland permanent card in your graveyard$/i.test(p) && /If you haven't cast a spell this turn, you may cast that card\. If you do, you can't cast additional spells this turn/i.test(full || "")) return [{t:"conduit"}]; // Conduit of Worlds (Nacht 08.12.2026)
   // Nacht 06.12.2026
   if(/^each player shuffles the cards from their hand into their library$/i.test(p) && /then draws that many cards/i.test(full || "")) return [{t:"psyche"}]; // Molten Psyche
   if(/^(?:then )?draws that many cards$/i.test(p) && /^Each player shuffles the cards from their hand into their library, then draws that many cards/im.test(full || "")) return [{t:"skip"}];
@@ -7837,6 +7838,9 @@ function matchStep2(p, src, full, SELF){
   if(/^((?:you may )?look at and play those cards for as long as they remain exiled|if you cast a spell this way, you may spend mana as though it were mana of any type to cast it)$/i.test(p) && /Target opponent exiles the top X cards of their library face down/i.test(full || "")) return [{t:"skip"}];
   if(/^look at the top card of each opponent's library and exile those cards face down$/i.test(p)) return [{t:"lobeliaEx"}]; // Lobelia, Defender of Bag End (Nacht 08.12.2026)
   if(new RegExp(`^until end of turn, you may play a card exiled with (?:${SELF}|this creature) without paying its mana cost$`, "i").test(p)) return [{t:"lobeliaPlay"}];
+  if(/^(if you haven't cast a spell this turn, you may cast that card|(?:if you do, )?you can't cast additional spells this turn)$/i.test(p) && /Choose target nonland permanent card in your graveyard/i.test(full || "")) return [{t:"skip"}];
+  if(/^attach any number of target Equipment you control to target creature you control$/i.test(p)) return [{t:"thorin"}]; // Thorin, Mountain-king (Nacht 08.12.2026)
+  if(/^when one or more Equipment become attached to that creature this way, that creature deals damage equal to its power to up to one target creature$/i.test(p)) return [{t:"skip"}]; // in «thorin»
   if(/^sacrifice that token at the beginning of the next upkeep$/i.test(p)) return [{t:"delaySacTok", when:"upkeep"}]; // Firion (Nacht 08.12.2026)
   if(/^tap target creature defending player controls$/i.test(p) && /If that creature has greater power than this creature, put a number of \+1\/\+1 counters on this creature equal to the difference/i.test(full || "")) return [{t:"shuriken"}]; // Conformer Shuriken (Nacht 08.12.2026)
   if(/^if that creature has greater power than this creature, put a number of \+1\/\+1 counters on this creature equal to the difference$/i.test(p)) return [{t:"skip"}];
@@ -9751,6 +9755,31 @@ async function runSteps(steps, src, ctx = {}){
           else if(h.pid && liveOpps().some(o => o.id === h.pid)){ const r = await requestOpp(h.pid, {kind:"exToGy", n:h.n, src:src.n}); if(!r || r.ok !== false) k++; }
         }
         ctx.much = k; act(`${src.n}: ${k} verbannte Karte(n) in den Friedhof`); commit(); break;
+      }
+      case "conduit": { // Conduit of Worlds: bleibende Karte (kein Land) aus dem Friedhof wirken, wenn noch kein Zauber in diesem Zug; danach keine weiteren (Nacht 08.12.2026)
+        const l = S.gy.filter(c => isPermanentType(c) && !isLand(c));
+        const p = l.length ? await pickCards(`${src.n}: welche bleibende Karte aus dem Friedhof?`, l, 1, {none:"Keine"}) : [];
+        const c = p && p[0]; if(!c || !S.gy.includes(c)) break;
+        if(spellsThisTurn() > 0){ act(`${src.n}: ${c.n} gewählt – du hast diesen Zug schon einen Zauber gewirkt`); break; }
+        if(!(await confirmMay(src, `${c.n} aus dem Friedhof wirken`))) break;
+        const f = findCard(c.u); if(!f || f.z !== "gy") break;
+        S.gy.splice(f.i, 1); S.hand.push(c); commit(); c._fromZone = "gy";
+        try{ await play(c.u); } finally { delete c._fromZone; }
+        const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.gy.push(c); commit(); break; }
+        S.castLock = {key:turnKey(), src:src.n}; act(`${src.n}: ${c.n} aus dem Friedhof gewirkt – diesen Zug keine weiteren Zauber`); commit(); break;
+      }
+      case "thorin": { // Thorin: beliebig viele eigene Ausrüstungen an eine eigene Kreatur; danach Schaden in Höhe ihrer Stärke an bis zu eine Kreatur
+        const eqs = S.bf.filter(x => !x.fd && /\bEquipment\b/.test(x.type || ""));
+        if(!eqs.length){ act(`${src.n}: keine Ausrüstung`); break; }
+        const t = await pickTarget(`${src.n}: an welche Kreatur ausrüsten?`, "target creature you control", false); if(!t || !t.mine) break;
+        const p = await pickCards(`${src.n}: welche Ausrüstungen an ${t.card.n}?`, eqs, eqs.length, {none:"Keine", min:0});
+        const moved = (p || []).filter(e => S.bf.includes(e) && e.eq !== t.card.u);
+        moved.forEach(e => { e.eq = t.card.u; }); if(!moved.length){ act(`${src.n}: keine Ausrüstung neu angelegt`); commit(); break; }
+        act(`${src.n}: ${moved.map(e => e.n).join(", ")} an ${t.card.n}`); commit();
+        const n = power(t.card); if(n <= 0 || !S.bf.includes(t.card)) break;
+        const d = await pickTarget(`${t.card.n}: ${n} Schaden an bis zu eine Kreatur`, "target creature", true);
+        if(d){ damageTarget(d, n, t.card); act(`${t.card.n}: ${n} Schaden an ${d.card ? d.card.n : "?"}`); }
+        commit(); break;
       }
       case "delaySacTok": { const tk = ctx.last && ctx.last.tok ? ctx.last : (Array.isArray(ctx.lastMany) ? ctx.lastMany[ctx.lastMany.length - 1] : null); if(!tk) break; S.delayed = [...(S.delayed || []), {when:st.when, action:"sacrifice", u:tk.u, n:tk.n, src:src.n}]; act(`${src.n}: ${tk.n} wird zu Beginn des nächsten Versorgungssegments geopfert`); break; } // Firion (Nacht 08.12.2026)
       case "shuriken": { // Conformer Shuriken: Kreatur des Verteidigers tappen, bei grösserer Stärke +1/+1-Marken in Höhe der Differenz (Nacht 08.12.2026)
@@ -14382,6 +14411,7 @@ async function castCosts(c){
 /* Verbote der Gegner: Silence, Grand Abolisher, Drannith Magistrate … */
 async function castWarn(c, zone){
   const why = [];
+  if(S.castLock && S.castLock.key === turnKey() && !isLand(c)) why.push(`${S.castLock.src}: diesen Zug darfst du keine weiteren Zauber wirken`); // Conduit of Worlds (Nacht 08.12.2026)
   if((zone === "gy" || zone === "library") && runestoneOn()) why.push("Weathered Runestone: keine Zauber aus Friedhof oder Bibliothek");
   if(gravestoneOn() && GY_TARGET_RE.test(c.o || "")) why.push("Silent Gravestone: Karten in Friedhöfen können nicht Ziel sein");
   const tk = turnKey();

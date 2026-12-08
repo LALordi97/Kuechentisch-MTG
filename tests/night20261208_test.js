@@ -357,5 +357,33 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!S().bf.includes(tk) && S().bf.includes(sw), 'Firion: Token im nächsten Versorgungssegment geopfert, Original bleibt'); }
   check(ev('lessGeneric("{3}{R}", 2)') === '{1}{R}' && ev('lessGeneric("{1}", 2)') === '{0}', 'lessGeneric: {3}{R} −2 = {1}{R}, {1} −2 = {0}');
 
+  // ---- Paket 16: Thorin, Conduit of Worlds ----
+  ["Thorin, Mountain-king", "Conduit of Worlds"].forEach(isAuto);
+  await reset(); {
+    const th = C('Thorin, Mountain-king', {pw:4, tg:4}); put(th);
+    const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); const e1 = N('Schwert A', 'Artifact — Equipment', 'Equipped creature gets +1/+0.\nEquip {1}'), e2 = N('Schwert B', 'Artifact — Equipment', 'Equipped creature gets +2/+0.\nEquip {1}'); put(be, e1, e2);
+    const tgt = opp('KI Opfer', {pw:3, tg:5});
+    const pr = run(th, /attach any number of target Equipment/); await wait(100);
+    await clickCard('Bär'); await wait(100); await clickCard('Schwert A'); await wait(50); await clickCard('Schwert B'); await wait(50); await click('Fertig'); await wait(150);
+    check(e1.eq === be.u && e2.eq === be.u, 'Thorin: beide Ausrüstungen am Bär');
+    check(pt(be) === '5/2', `Thorin: Bär jetzt 5/2 (${pt(be)})`);
+    await clickCard('KI Opfer'); await wait(200); await drain(); await pr;
+    check(!ev('BOT.bf.some(c => c.n === "KI Opfer")'), 'Thorin: Bär fügt 5 Schaden zu, KI-Kreatur 3/5 stirbt'); }
+  await reset(); {
+    const co = C('Conduit of Worlds'); put(co);
+    const g = N('Grabkreatur', 'Creature — Zombie', '', {pw:2, tg:2, mc:'{1}', cmc:1}); S().gy.push(g); ev('S.pool = emptyPoolObj(); S.pool.C = 3; commit()');
+    ev('S.spellTurnKey = turnKey(); S.spellsCast = 0');
+    const pr = run(co, /Choose target nonland permanent card/); await wait(150);
+    await clickCard('Grabkreatur'); await wait(100); if(open() && [...d.querySelectorAll('#modalBox button')].some(b => /Weiter/.test(b.textContent))) await click('Weiter'); await wait(100);
+    await click('Ja'); await wait(300); for(let i = 0; i < 6 && open(); i++){ if(!(await click('Bezahlen')) && !(await click('OK')) && !(await click('Ja')) && !(await click('Zahlen'))) break; await wait(150); }
+    await drain(); await pr;
+    check(S().bf.some(c => c.n === 'Grabkreatur'), `Conduit: Kreatur aus dem Friedhof gewirkt (${S().gy.map(c => c.n).join(',')})`);
+    check(ev('S.castLock && S.castLock.key === turnKey()'), 'Conduit: danach diesen Zug keine weiteren Zauber'); }
+  await reset(); {
+    const co = C('Conduit of Worlds'); put(co);
+    const g = N('Grabkreatur', 'Creature — Zombie', '', {pw:2, tg:2, mc:'{1}', cmc:1}); S().gy.push(g); ev('commit(); S.spellTurnKey = turnKey(); S.spellsCast = 1');
+    const pr = run(co, /Choose target nonland permanent card/); await wait(150); await clickCard('Grabkreatur'); await wait(100); if(open()) await click('Weiter'); await wait(150); await drain(); await pr;
+    check(S().gy.includes(g), 'Conduit: nach einem Zauber in diesem Zug nicht wirkbar'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
