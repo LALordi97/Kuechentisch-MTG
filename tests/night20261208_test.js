@@ -236,5 +236,21 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const pr = ss(dc, T['Deadly Cover-Up'].o.split('\n')[1]); await wait(200); await drain(); await pr;
     check(ev('BOT.gy.some(c => c.n === "Lightning Bolt")'), 'Deadly Cover-Up ohne Beweise: Friedhof bleibt'); }
 
+  // ---- Paket 8: Ghost Vacuum ----
+  ["Ghost Vacuum"].forEach(isAuto);
+  await reset(); {
+    const gv = C('Ghost Vacuum'); put(gv);
+    ev('BOT.gy.push(newCard({n:"KI Drache", type:"Creature — Dragon", o:"", pw:5, tg:5}), newCard({n:"KI Spruch", type:"Instant", o:""})); botChanged(); commit()');
+    const myDead = N('Mein Toter', 'Creature — Zombie', '', {pw:3, tg:3}); S().gy.push(myDead); ev('commit()');
+    let pr = run(gv, /Exile target card from a graveyard/); await wait(100); await clickCard('KI Drache'); await wait(150); await drain(); await pr;
+    pr = run(gv, /Exile target card from a graveyard/); await wait(100); await clickCard('KI Spruch'); await wait(150); await drain(); await pr;
+    pr = run(gv, /Exile target card from a graveyard/); await wait(100); await clickCard('Mein Toter'); await wait(150); await drain(); await pr;
+    check((gv.vacEx || []).length === 2, `Ghost Vacuum: zwei Kreaturenkarten gemerkt (${(gv.vacEx || []).length})`);
+    await run(gv, /Spirit/); await wait(200); await drain();
+    const dr = S().bf.find(c => c.n === 'KI Drache'), mt = S().bf.find(c => c.n === 'Mein Toter');
+    check(!!dr && !!mt, 'Ghost Vacuum: beide Kreaturen bei mir im Spiel');
+    check(dr && ev('power')(dr) === 1 && ev('tough')(dr) === 1 && kw(dr, 'flying') && ev('typeMatch')(dr, 'Spirit') && ev('typeMatch')(dr, 'Dragon'), 'Ghost Vacuum: 1/1 Spirit-Drache mit Flugmarke');
+    check(!ev('BOT.ex.some(c => c.n === "KI Drache")') && ev('BOT.ex.some(c => c.n === "KI Spruch")'), 'Ghost Vacuum: Spontanzauber bleibt im Exil'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

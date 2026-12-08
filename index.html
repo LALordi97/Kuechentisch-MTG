@@ -5434,6 +5434,7 @@ function markOnMove(c, from, to, wasFd){
     if(/^Enchanted creature loses all abilities and is a blue Frog creature/im.test(c.o || "") && (c.frogU || c.eq)){ const fu = c.frogU || c.eq; const e = S.bf.find(x => x.u === fu); if(e && e._frogO){ Object.assign(e, e._frogO); delete e._frogO; delete e.noAb; delete e._ab; delete e._abO; act(`${e.n} ist kein Frosch mehr`); } else if(c.frogPid) hitOpponent(c.frogPid, {kind:"unfrog", card:fu, src:c.n}); }
     if(c.tideT){ hitOpponent(c.tideT.pid, {kind:"restoreAll", card:c.tideT.u, src:c.n}); delete c.tideT; }
     if(c.animU){ const an = S.bf.find(x => x.u === c.animU); delete c.animU; if(an){ setTimeout(() => { if(S.bf.includes(an)){ moveCard(an.u, "gy"); abilEvent({kind:"youSac", c:an}); act(`${an.n} wird geopfert (${c.n} hat das Spiel verlassen)`); commit(); } }, 0); } } // Animate Dead (Nacht 06.12.2026)
+    delete c.vacSpirit; // Ghost Vacuum (Nacht 08.12.2026)
     if(Array.isArray(c.holdEx) && c.holdEx.length){ const hs = c.holdEx; delete c.holdEx; setTimeout(() => holdReturn(c, hs), 0); } // «until … leaves the battlefield» (Nacht 08.12.2026)
     if(c.cdHold){ const h = c.cdHold; delete c.cdHold; requestOpp(h.pid, {kind:"returnFromExile", n:h.n, toHand:h.z === "hand", src:c.n}); act(`${c.n}: ${h.n} kehrt zu ${oppByPid(h.pid)} zurück`); }
     S.bf.filter(x => x.tideBy === c.u).forEach(x => { if(x.noAb){ x.o = x._oBak; x.kw = x._kwBak || []; delete x.noAb; delete x._ab; delete x._abO; } delete x.tideBy; });
@@ -7803,6 +7804,8 @@ function matchStep2(p, src, full, SELF){
   if(/^if evidence was collected, exile a card from an opponent's graveyard$/i.test(p)) return [{t:"gyExile", who:"", n:1, oppOnly:true, ifCond:"evidence was collected"}]; // Deadly Cover-Up (Nacht 08.12.2026)
   if(/^(?:then )?search its owner's graveyard, hand, and library for any number of cards with that name and exile them$/i.test(p) && /If evidence was collected, exile a card from an opponent's graveyard/i.test(full || "")) return [{t:"sameNameExile", ifCond:"evidence was collected"}];
   if(/^search its controller's graveyard, hand, and library for any number of cards with the same name as that (?:permanent|creature)(?: card)? and exile them$/i.test(p)) return [{t:"sameNameExile"}]; // The End (Nacht 08.12.2026)
+  if(/^put each creature card exiled with this artifact onto the battlefield under your control with a flying counter on it$/i.test(p) && /Each of them is a 1\/1 Spirit in addition to its other types/i.test(full || "")) return [{t:"vacuum"}]; // Ghost Vacuum (Nacht 08.12.2026)
+  if(/^each of them is a 1\/1 Spirit in addition to its other types$/i.test(p)) return [{t:"skip"}];
   if(/^tap another target nonland permanent$/i.test(p) && /Its activated abilities can't be activated for as long as it remains tapped/i.test(full || "")) return [{t:"netTap"}]; // Braided Net (Nacht 08.12.2026)
   if(/^its activated abilities can't be activated for as long as it remains tapped$/i.test(p)) return [{t:"skip"}];
   if(/^put a shadow counter on target creature$/i.test(p)) return [{t:"choose", who:"target creature"}, {t:"lastKwc", kw:"shadow"}]; // Minas Morgul (Nacht 08.12.2026)
@@ -8493,7 +8496,7 @@ async function putSticker(src, st){
 /* Kreaturentyp prüfen: Maskwood Nexus, Mutavault, Stalactite Dagger, Lifecraft Engine, Changeling */
 function typeMatch(c, t){
   if(!c || !t) return false;
-  const ty = String(c.type || "") + offBfType(c) + ((c.kwc || []).includes("shadow") ? " Wraith" : ""); // Minas Morgul: mit Schatten-Marke ein Wraith (Nacht 08.12.2026)
+  const ty = String(c.type || "") + offBfType(c) + ((c.kwc || []).includes("shadow") ? " Wraith" : "") + (c.vacSpirit ? " Spirit" : ""); // Minas Morgul: mit Schatten-Marke ein Wraith (Nacht 08.12.2026)
   if(/\bLand\b/.test(ty) && !/\bBasic\b/.test(ty) && typeof S !== "undefined" && S && Array.isArray(S.bf) && moonActive() && /^(Plains|Island|Swamp|Mountain|Forest)$/i.test(t)) return String(t).toLowerCase() === moonType().toLowerCase();
   if(new RegExp(`\\b${t}\\b`, "i").test(ty)) return true;
   if(/^This land is every nonbasic land type/im.test(c.o || "") && /^(Cave|Desert|Gate|Lair|Locus|Mine|Power-Plant|Sphere|Tower|Urza's|Town|Planet)$/i.test(t)) return true;
@@ -9710,6 +9713,17 @@ async function runSteps(steps, src, ctx = {}){
           else if(h.pid && liveOpps().some(o => o.id === h.pid)){ const r = await requestOpp(h.pid, {kind:"exToGy", n:h.n, src:src.n}); if(!r || r.ok !== false) k++; }
         }
         ctx.much = k; act(`${src.n}: ${k} verbannte Karte(n) in den Friedhof`); commit(); break;
+      }
+      case "vacuum": { // Ghost Vacuum: verbannte Kreaturenkarten unter meiner Kontrolle ins Spiel, Flugmarke, 1/1 Spirit (Nacht 08.12.2026)
+        const list = Array.isArray(src.vacEx) ? src.vacEx : []; delete src.vacEx; let k = 0;
+        for(const ex of list){
+          let c = null;
+          if(ex.pid === me.id){ c = S.ex.find(x => x.u === ex.u); if(c){ delete c.fd; moveCard(c.u, "bf"); } }
+          else if(liveOpps().some(o => o.id === ex.pid)){ const r = await requestOpp(ex.pid, {kind:"giveExiled", n:ex.n, u:ex.u, src:src.n}); if(r && r.card){ receiveGive({card:{...r.card, ow:{id:ex.pid, name:oppByPid(ex.pid)}}, zone:"bf"}); c = S.bf[S.bf.length - 1]; } }
+          if(!c || !S.bf.includes(c)) continue;
+          c.kwc = [...(c.kwc || []), "flying"]; c.pwO = 1; c.tgO = 1; c.vacSpirit = true; k++;
+        }
+        act(`${src.n}: ${k} Kreatur(en) als 1/1-Geist mit Flugmarke ins Spiel`); commit(); break;
       }
       case "sameNameExile": { // The End, Deadly Cover-Up: alle Karten mit diesem Namen aus Friedhof, Hand, Bibliothek ins Exil; für Hand-Karten ziehen (Nacht 08.12.2026)
         let pid = null, name = null;
@@ -11054,6 +11068,7 @@ async function runSteps(steps, src, ctx = {}){
         else { const r = await requestOpp(res.pid, {kind:"gyExile", u:res.card.u, src:src.n}); info = r && r.card ? {...res.card, ...r.card} : res.card; act(`${src.n}: verbannt ${res.card.n} aus dem Friedhof von ${oppByPid(res.pid)}`); }
         if(/equal to the number of cards exiled with it/i.test(src.o || "") && info) src.exiledN = (src.exiledN || 0) + 1;
         if(info && CURATOR_RE.test(src.o || "")){ const bf = S.bf.find(x => x.u === src.u) || src; bf.curEx = [...new Set([...(bf.curEx || []), ...cardTypesOf(info)])]; act(`${src.n}: Kartentypen im Exil: ${bf.curEx.join(", ")}`); } // Keen-Eyed Curator (Nacht 26.11.2026)
+        if(/creature card exiled with this artifact onto the battlefield/i.test(src.o || "") && info && /Creature/.test(info.type || "")){ const bf = S.bf.find(x => x.u === src.u) || src; bf.vacEx = [...(bf.vacEx || []), {pid:res.pid, u:res.card.u, n:res.card.n}]; } // Ghost Vacuum (Nacht 08.12.2026)
         if(/exiled with/i.test(src.o || "") && info && /Creature/.test(info.type || "")){ src.exiledWith = [...(src.exiledWith || []), {n:info.n, type:info.type, o:String(info.o || ""), mc:info.mc, cmc:info.cmc}].slice(-20); }
         break;
       }
