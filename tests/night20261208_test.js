@@ -276,5 +276,20 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     w.__a = big; w.__bm = new w.Map([[big.u, ob]]); ev('computeCombat([window.__a], window.__bm)');
     check(ev('S.excessKey') === ev('turnKey()'), 'Rith: 5 Kampfschaden an geblockten 1/2 ist übermässig'); }
 
+  // ---- Paket 10: Angel of Serenity ----
+  ["Angel of Serenity"].forEach(isAuto);
+  await reset(); {
+    const an = C('Angel of Serenity', {pw:5, tg:6}); put(an);
+    opp('KI Troll', {pw:4, tg:4}); ev('BOT.gy.push(newCard({n:"KI Leiche", type:"Creature — Zombie", o:""})); botChanged(); commit()');
+    const myDead = N('Mein Held', 'Creature — Human', '', {pw:2, tg:2}); S().gy.push(myDead); ev('commit()');
+    const pr = run(an, /exile up to three/); await wait(150);
+    check(!cardsShown().some(t => /Angel of Serenity/.test(t)), 'Angel: sich selbst nicht wählbar');
+    await clickCard('KI Troll'); await wait(150); await clickCard('KI Leiche'); await wait(150); await clickCard('Mein Held'); await wait(200); await drain(); await pr;
+    check(ev('BOT.ex.some(c => c.n === "KI Troll")') && ev('BOT.ex.some(c => c.n === "KI Leiche")') && S().ex.some(c => c.n === 'Mein Held'), 'Angel: drei Karten verbannt');
+    check((an.angelEx || []).length === 3, `Angel: drei Karten gemerkt (${(an.angelEx || []).length})`);
+    w.__an = an; ev('moveCard(window.__an.u, "gy"); commit()'); await wait(250); await drain();
+    check(ev('BOT.hand.some(c => c.n === "KI Troll")') && ev('BOT.hand.some(c => c.n === "KI Leiche")'), 'Angel geht: KI-Karten auf die Hand der KI');
+    check(S().hand.some(c => c.n === 'Mein Held'), 'Angel geht: meine Karte auf meine Hand'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

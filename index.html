@@ -5444,6 +5444,7 @@ function markOnMove(c, from, to, wasFd){
     if(c.tideT){ hitOpponent(c.tideT.pid, {kind:"restoreAll", card:c.tideT.u, src:c.n}); delete c.tideT; }
     if(c.animU){ const an = S.bf.find(x => x.u === c.animU); delete c.animU; if(an){ setTimeout(() => { if(S.bf.includes(an)){ moveCard(an.u, "gy"); abilEvent({kind:"youSac", c:an}); act(`${an.n} wird geopfert (${c.n} hat das Spiel verlassen)`); commit(); } }, 0); } } // Animate Dead (Nacht 06.12.2026)
     delete c.vacSpirit; // Ghost Vacuum (Nacht 08.12.2026)
+    if(Array.isArray(c.angelEx) && c.angelEx.length){ const hs = c.angelEx; delete c.angelEx; setTimeout(() => { hs.forEach(h => { if(h.pid === me.id){ const x = S.ex.find(y => y.u === h.u); if(x){ delete x.fd; moveCard(x.u, "hand"); act(`${h.n} kehrt auf die Hand zurück (${c.n})`); } } else if(liveOpps().some(o => o.id === h.pid)){ requestOpp(h.pid, {kind:"returnFromExile", n:h.n, toHand:true, src:c.n}); act(`${c.n}: ${h.n} kehrt auf die Hand von ${oppByPid(h.pid)} zurück`); } }); commit(); }, 0); } // Angel of Serenity (Nacht 08.12.2026)
     if(Array.isArray(c.holdEx) && c.holdEx.length){ const hs = c.holdEx; delete c.holdEx; setTimeout(() => holdReturn(c, hs), 0); } // «until … leaves the battlefield» (Nacht 08.12.2026)
     if(c.cdHold){ const h = c.cdHold; delete c.cdHold; requestOpp(h.pid, {kind:"returnFromExile", n:h.n, toHand:h.z === "hand", src:c.n}); act(`${c.n}: ${h.n} kehrt zu ${oppByPid(h.pid)} zurück`); }
     S.bf.filter(x => x.tideBy === c.u).forEach(x => { if(x.noAb){ x.o = x._oBak; x.kw = x._kwBak || []; delete x.noAb; delete x._ab; delete x._abO; } delete x.tideBy; });
@@ -7815,6 +7816,8 @@ function matchStep2(p, src, full, SELF){
   if(/^search its controller's graveyard, hand, and library for any number of cards with the same name as that (?:permanent|creature)(?: card)? and exile them$/i.test(p)) return [{t:"sameNameExile"}]; // The End (Nacht 08.12.2026)
   if(/^put each creature card exiled with this artifact onto the battlefield under your control with a flying counter on it$/i.test(p) && /Each of them is a 1\/1 Spirit in addition to its other types/i.test(full || "")) return [{t:"vacuum"}]; // Ghost Vacuum (Nacht 08.12.2026)
   if(/^each of them is a 1\/1 Spirit in addition to its other types$/i.test(p)) return [{t:"skip"}];
+  if(/^(?:you may )?exile up to three other target creatures from the battlefield and\/or creature cards from graveyards$/i.test(p)) return [{t:"angelEx", n:3}]; // Angel of Serenity (Nacht 08.12.2026)
+  if(/^return the exiled cards to their owners' hands$/i.test(p) && /exile up to three other target creatures from the battlefield and\/or creature cards from graveyards/i.test((src && src.o) || full || "")) return [{t:"skip"}]; // beim Verlassen in moveCard
   if(/^tap another target nonland permanent$/i.test(p) && /Its activated abilities can't be activated for as long as it remains tapped/i.test(full || "")) return [{t:"netTap"}]; // Braided Net (Nacht 08.12.2026)
   if(/^its activated abilities can't be activated for as long as it remains tapped$/i.test(p)) return [{t:"skip"}];
   if(/^put a shadow counter on target creature$/i.test(p)) return [{t:"choose", who:"target creature"}, {t:"lastKwc", kw:"shadow"}]; // Minas Morgul (Nacht 08.12.2026)
@@ -9722,6 +9725,26 @@ async function runSteps(steps, src, ctx = {}){
           else if(h.pid && liveOpps().some(o => o.id === h.pid)){ const r = await requestOpp(h.pid, {kind:"exToGy", n:h.n, src:src.n}); if(!r || r.ok !== false) k++; }
         }
         ctx.much = k; act(`${src.n}: ${k} verbannte Karte(n) in den Friedhof`); commit(); break;
+      }
+      case "angelEx": { // Angel of Serenity: bis zu drei andere Kreaturen im Spiel und/oder Kreaturenkarten aus Friedhöfen verbannen (Nacht 08.12.2026)
+        const holder = S.bf.find(x => x.u === src.u) || src; const got = [];
+        for(let i = 0; i < st.n; i++){
+          const res = await abilModal(`${src.n}: Kreatur ${i + 1} von bis zu ${st.n} verbannen`, (box, done) => {
+            const groups = [{label:"Deine Kreaturen", pid:me.id, mine:true, cards:S.bf.filter(c => !c.fd && isCreature(c) && c !== holder)}, ...liveOpps().map(o => ({label:`Kreaturen von ${o.name}`, pid:o.id, cards:(isBotId(o.id) ? botOf(o.id).bf : (Array.isArray((others[o.id] || {}).bf) ? others[o.id].bf : [])).filter(c => c && !c.fd && /Creature/.test(c.type || ""))})),
+              {label:"Dein Friedhof", pid:me.id, mine:true, gy:true, cards:S.gy.filter(c => /Creature/.test(c.type || ""))}, ...liveOpps().map(o => ({label:`Friedhof von ${o.name}`, pid:o.id, gy:true, cards:(Array.isArray((others[o.id] || {}).gy) ? others[o.id].gy : []).filter(c => c && /Creature/.test(c.type || ""))}))];
+            groups.forEach(g => { const cs = g.cards.filter(c => !got.some(x => x.u === c.u)); if(!cs.length) return; box.append(Object.assign(document.createElement("h3"), {textContent:g.label})); const grid = document.createElement("div"); grid.className = "grid z-modal"; cs.forEach(c => grid.append(miniCard(c, !!g.mine, () => done({g, card:c})))); box.append(grid); });
+            box.append(btn("Fertig", () => done(null), "small"));
+          });
+          if(!res) break;
+          const {g, card} = res;
+          if(g.gy){ if(g.pid === me.id) moveCard(card.u, "ex"); else await requestOpp(g.pid, {kind:"gyExile", u:card.u, src:src.n}); }
+          else if(g.pid === me.id) actOnTarget({kind:"card", mine:true, card}, "exile", src);
+          else hitOpponent(g.pid, {kind:"exile", card:card.u, src:src.n});
+          if(!card.tok || g.gy) got.push({pid:g.pid, u:card.u, n:card.n});
+          act(`${src.n}: ${card.n} verbannt`); commit();
+        }
+        if(got.length){ if(S.bf.includes(holder)) holder.angelEx = [...(holder.angelEx || []), ...got]; else got.forEach(h => { if(h.pid === me.id){ const x = S.ex.find(y => y.u === h.u); if(x) moveCard(x.u, "hand"); } else requestOpp(h.pid, {kind:"returnFromExile", n:h.n, toHand:true, src:src.n}); }); }
+        break;
       }
       case "vacuum": { // Ghost Vacuum: verbannte Kreaturenkarten unter meiner Kontrolle ins Spiel, Flugmarke, 1/1 Spirit (Nacht 08.12.2026)
         const list = Array.isArray(src.vacEx) ? src.vacEx : []; delete src.vacEx; let k = 0;
@@ -15225,7 +15248,7 @@ function receiveReq(m){
   if(q.kind === "giveGyAll"){ const cards = S.gy.splice(0); act(`${by} verbannt deinen Friedhof (${cards.length} Karten, ${src})`); commit(); reply({cards:cards.map(fullCard)}); return; }
   if(q.kind === "giveFromGy"){ const c = S.gy.find(x => x.u === q.u); if(c && others[m.from]){ S.gy.splice(S.gy.indexOf(c), 1); sendGive(m.from, {...c, ow:{id:me.id, name:me.name}}, "bf"); act(`${by} holt ${c.n} aus deinem Friedhof (${src})`); commit(); } reply({ok:!!c}); return; }
   if(q.kind === "exToGy"){ const c = [...S.ex].reverse().find(x => x.n === q.n); if(c){ delete c.fd; moveCard(c.u, "gy"); act(`${c.n}: aus dem Exil in den Friedhof (${by}: ${src})`); commit(); } reply({ok:!!c}); return; } // Pinnacle Starcage (Nacht 08.12.2026)
-  if(q.kind === "returnFromExile"){ const c = [...S.ex].reverse().find(x => x.n === q.n); if(c){ moveCard(c.u, "bf"); if(q.tapped) c.tap = true; act(`${c.n} kommt zurück ins Spiel (${by}: ${src})`); commit(); } reply({ok:!!c}); return; }
+  if(q.kind === "returnFromExile"){ const c = [...S.ex].reverse().find(x => x.n === q.n); if(c){ delete c.fd; if(q.toHand){ moveCard(c.u, "hand"); act(`${c.n} kehrt auf die Hand zurück (${by}: ${src})`); commit(); reply({ok:true}); return; } moveCard(c.u, "bf"); if(q.tapped) c.tap = true; act(`${c.n} kommt zurück ins Spiel (${by}: ${src})`); commit(); } reply({ok:!!c}); return; }
   if(q.kind === "exileUntilNonland"){ let hit = null; const ex = []; while(S.library.length){ const c = S.library.shift(); if(!isLand(c)){ hit = c; break; } ex.push(c); S.ex.push(c); } act(`verbannt ${[...ex, hit].filter(Boolean).map(c => c.n).join(", ")} (${by}: ${src}${hit ? `, ${by} darf ${hit.n} wirken` : ""})`); commit(); reply(hit ? {card:fullCard(hit)} : null); return; }
   if(q.kind === "extraTurnAfter"){ S.extraAfterNext = true; act(`${by} steuert deinen nächsten Zug (${src}), danach nimmst du einen Zusatzzug`); toast(`<b>${esc(by)} (${esc(src)}):</b> ${esc(by)} steuert deinen nächsten Zug. Danach nimmst du einen Zusatzzug.`, 15000); commit(); reply({ok:true}); return; }
   if(q.kind === "cardText"){ const c = S.bf.find(x => x.u === q.u); reply(c ? {o:String(c.o || "").slice(0, 1500)} : null); return; }
@@ -15466,6 +15489,7 @@ function botReq(m){
   if(q.kind === "giveGyAll"){ const cards = BOT.gy.splice(0); botLog(`Friedhof verbannt (${cards.length})`); botChanged(); reply({cards:cards.map(fullCard)}); return; }
   if(q.kind === "giveFromGy"){ const c = BOT.gy.find(x => x.u === q.u); if(!c){ reply({ok:false}); return; } BOT.gy.splice(BOT.gy.indexOf(c), 1); const msg = {t:"give", card:{...c, ow:{id:BOT_ID, name:botName()}}, zone:"bf"}; if(m.from === me.id) receiveGive(msg); else route({...msg, to:m.from, from:BOT_ID, by:botName()}); botLog(`verliert ${c.n} aus dem Friedhof`); botChanged(); reply({ok:true}); return; }
   if(q.kind === "exToGy"){ const c = [...BOT.ex].reverse().find(x => x.n === q.n); if(c){ BOT.ex.splice(BOT.ex.indexOf(c), 1); if(!c.tok) BOT.gy.push(c); botLog(`${c.n}: aus dem Exil in den Friedhof`); botChanged(); } reply({ok:!!c}); return; } // Pinnacle Starcage (Nacht 08.12.2026)
+  if(q.kind === "returnFromExile" && q.toHand){ const c = [...BOT.ex].reverse().find(x => x.n === q.n); if(c){ BOT.ex.splice(BOT.ex.indexOf(c), 1); if(!c.tok) BOT.hand.push(c); botLog(`${c.n} kehrt auf die Hand zurück`); botChanged(); } reply({ok:!!c}); return; } // Angel of Serenity, cdHold aus der Hand (Nacht 08.12.2026)
   if(q.kind === "returnFromExile"){ const c = [...BOT.ex].reverse().find(x => x.n === q.n); if(c){ BOT.ex.splice(BOT.ex.indexOf(c), 1); c.tap = !!q.tapped; BOT.bf.push(c); botLog(`${c.n} kommt zurück`); botChanged(); } reply({ok:!!c}); return; }
   if(q.kind === "exileUntilNonland"){ let hit = null; while(BOT.library.length){ const c = BOT.library.shift(); if(!isLand(c)){ hit = c; break; } BOT.ex.push(c); } if(hit) botLog(`verliert ${hit.n} ins Exil`); botChanged(); reply(hit ? {card:fullCard(hit)} : null); return; }
   if(q.kind === "extraTurnAfter"){ botLog("nimmt nach dem nächsten Zug einen Zusatzzug"); reply({ok:true}); return; }
