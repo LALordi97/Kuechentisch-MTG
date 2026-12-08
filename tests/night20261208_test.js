@@ -1,0 +1,87 @@
+// Nacht 08.12.2026: offene Karten aus oracle_decks.json – Text aus night20261208_cards.json (Scryfall)
+const {JSDOM} = require('jsdom'); const fs = require('fs');
+let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
+const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
+const w = dom.window, d = w.document, $ = s => d.querySelector(s), ev = c => w.eval(c);
+w.addEventListener('error', e => console.log('ERR', e.message));
+let fails = 0; const check = (ok, msg) => { console.log((ok ? 'OK     ' : 'FEHLER ') + msg); if(!ok) fails++; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const T = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'night20261208_cards.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+const C = (n, x = {}) => { if(!T[n]) throw new Error('Karte fehlt: ' + n); return ev('newCard')({...T[n], img:null, ...x}); };
+const N = (n, type, o = '', x = {}) => ev('newCard')({n, type, o, img:null, ...x});
+const open = () => !$('#modal').hidden;
+const click = async t => { const b = [...d.querySelectorAll('#modalBox button')].find(b => b.textContent.trim().startsWith(t)); if(b){ b.click(); await wait(40); } return !!b; };
+const clickCard = async t => { const el = [...d.querySelectorAll('#modalBox .card')].find(e => e.textContent.includes(t)); if(el){ el.click(); await wait(40); } return !!el; };
+const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.textContent);
+(async () => {
+  $('#lName').value = 'Lukas'; $('#lSolo').click(); await wait(30); ev('closeModal()'); ev('LOOK.autoPay = false');
+  ev('startBot("Test", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})))'); ev('injectBot(); commit()'); await wait(30);
+  const S = () => ev('S');
+  const drain = async () => { for(let i = 0; i < 8 && open(); i++){ if(!(await click('Abbrechen')) && !(await click('Kein')) && !(await click('Nein')) && !(await click('Erledigt'))) break; await wait(40); } };
+  const reset0 = () => ev('S.bf = []; S.hand = []; S.gy = []; S.ex = []; S.cz = []; S.delayed = []; S.library = Array(10).fill(0).map(() => newCard({n:"Swamp", type:"Basic Land — Swamp", o:""})); S.pool = emptyPoolObj(); S.attacking = []; S.life = 20; BOT.bf = []; BOT.gy = []; BOT.ex = []; BOT.life = 20; BOT.library = Array(20).fill(0).map(() => newCard({n:"Island", type:"Basic Land — Island", o:""})); botChanged(); TURN = {active:me.id, n:20, starter:me.id, phase:2}; commit()');
+  const reset = async () => { await wait(80); await drain(); reset0(); ev('S.fogs = []; S.fogMeKey = null'); await wait(20); };
+  const put = (...c) => { S().bf.push(...c); ev('commit()'); };
+  const opp = (n, x = {}) => { w.__o = N(n, 'Creature — Bear', '', {pw:2, tg:2, ...x}); ev('BOT.bf.push(window.__o); botChanged(); commit()'); return w.__o; };
+  const abil = (c, re) => ev('parseAbilities')(c).find(a => re.test((a.line || '') + ' ' + (a.text || '')));
+  const run = async (c, re, ctx = {}) => { const a = abil(c, re); if(!a) throw new Error('Fähigkeit fehlt: ' + c.n + ' ' + re); const pr = ev('runAbility')(c, a, ctx); await wait(150); return pr; };
+  const pt = c => `${ev('power')(c)}/${ev('tough')(c)}`;
+  const kw = (c, k) => ev('kwHas')(c, k);
+  const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
+
+  const BID = ev('BOT_ID');
+  const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
+  const botAtk = (blocks = {}) => { ev('OPP_ATK = {key:turnKey(), cards:BOT.bf.filter(c => isCreature(c))}'); ev('window.__bl = new Map()'); for(const [a, b] of Object.entries(blocks)){ w.__a = a; w.__b = b; ev('window.__bl.set(window.__a, window.__b)'); } return ev('resolveCombat(OPP_ATK.cards, window.__bl, true)'); };
+
+  const isAuto = n => { w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); };
+  const fire = async (e, yes = 0) => { w.__e = e; ev('abilEvent(window.__e)'); await wait(250); for(let i = 0; i < yes; i++){ await click('Ja'); await wait(150); } await drain(); };
+  const clickCardIn = async t => clickCard(t);
+  const botHand = () => ev('BOT.hand.length');
+
+  // ---- Paket 1: Cloud's Limit Break, Gluntch ----
+  ["Cloud's Limit Break", "Gluntch, the Bestower"].forEach(isAuto);
+
+  // Cloud's Limit Break, Blade Beam: je Spieler höchstens eine getappte Kreatur
+  await reset(); {
+    const mine = N('Mein Bär', 'Creature — Bear', '', {pw:2, tg:2}); mine.tap = true; put(mine);
+    const o1 = opp('Gegner A'), o2 = opp('Gegner B'), o3 = opp('Gegner C'); o1.tap = true; o2.tap = true; ev('botChanged(); commit()');
+    const cl = C("Cloud's Limit Break");
+    const pr = ss(cl, 'Destroy any number of target tapped creatures with different controllers.'); await wait(100);
+    const shown = cardsShown().join('|');
+    check(!/Gegner C/.test(shown) && /Gegner A/.test(shown), `Blade Beam: nur getappte Kreaturen wählbar (${shown})`);
+    await clickCard('Gegner A'); await wait(80);
+    await clickCard('Gegner B'); await wait(80);   // gleicher Spieler → abgelehnt
+    await clickCard('Mein Bär'); await wait(150);
+    await drain(); await pr;
+    const bn = ev('BOT.bf.map(c => c.n)').join(',');
+    check(!/Gegner A/.test(bn) && /Gegner B/.test(bn) && /Gegner C/.test(bn), `Blade Beam: von der KI nur eine Kreatur zerstört (${bn})`);
+    check(!S().bf.includes(mine), 'Blade Beam: meine getappte Kreatur auch zerstört'); }
+
+  // Gluntch: Marken auf meine Kreatur, KI zieht, kein dritter Spieler im Zweierspiel
+  await reset(); {
+    const g = C('Gluntch, the Bestower', {pw:1, tg:1}); put(g);
+    const b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(b);
+    const h0 = botHand(), lib0 = ev('BOT.library.length');
+    const a = abil(g, /end step/); check(!!a, 'Gluntch: Endschritt-Auslöser erkannt');
+    const pr = run(g, /end step/); await wait(100);
+    check(await click('Du'), 'Gluntch: erster Spieler wählbar'); await wait(80);
+    await clickCard('Bär'); await wait(80);
+    const btns = [...d.querySelectorAll('#modalBox button')].map(b => b.textContent);
+    check(!btns.some(t => /^Du$/.test(t.trim())), `Gluntch: zweiter Spieler nicht nochmals ich (${btns.join(',')})`);
+    await click('KI'); await wait(150); await drain(); await pr;
+    check(b.c === 2, `Gluntch: zwei +1/+1-Marken auf dem Bär (${b.c})`);
+    check(ev('BOT.library.length') === lib0 - 1 || botHand() === h0 + 1, `Gluntch: KI zieht eine Karte (${ev('BOT.library.length')}/${lib0})`);
+    check(!S().bf.some(c => /Treasure/.test(c.n)), 'Gluntch: im Zweierspiel keine Schätze'); }
+
+  // Gluntch: KI bekommt die Marken (beste Kreatur), ich ziehe
+  await reset(); {
+    const g = C('Gluntch, the Bestower', {pw:1, tg:1}); put(g);
+    const small = opp('Kleiner', {pw:1, tg:1}), big = opp('Grosser', {pw:5, tg:5});
+    const hand0 = S().hand.length;
+    const pr = run(g, /end step/); await wait(100);
+    await click('KI'); await wait(100);
+    await click('Du'); await wait(150); await drain(); await pr;
+    check((big.c || 0) === 2 && !(small.c), `Gluntch: KI legt die Marken auf ihre grösste Kreatur (${big.c}/${small.c})`);
+    check(S().hand.length === hand0 + 1, `Gluntch: ich ziehe (${S().hand.length - hand0})`); }
+
+  console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
+})();

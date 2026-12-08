@@ -6592,6 +6592,7 @@ function matchStep2(p, src, full, SELF){
   p = p.replace(/^you (create|search|return|exile|destroy|scry|surveil|mill|sacrifice|shuffle)\b/i, "$1");
   const repeat = /repeat this process/i.test(full || "");
   p = p.replace(/^(he|she) deals /i, "it deals ");
+  if(/They put two \+1\/\+1 counters on a creature they control\. Choose a second player to draw a card\. Then choose a third player to create two Treasure tokens/i.test(full || "")){ if(/^choose a player$/i.test(p)) return [{t:"gluntch"}]; if(/^(they put two \+1\/\+1 counters on a creature they control|choose a second player to draw a card|(?:then )?choose a third player to create two treasure tokens)$/i.test(p)) return [{t:"skip"}]; } // Gluntch, the Bestower (Nacht 08.12.2026)
   // Nacht 06.12.2026
   if(/^each player shuffles the cards from their hand into their library$/i.test(p) && /then draws that many cards/i.test(full || "")) return [{t:"psyche"}]; // Molten Psyche
   if(/^(?:then )?draws that many cards$/i.test(p) && /^Each player shuffles the cards from their hand into their library, then draws that many cards/im.test(full || "")) return [{t:"skip"}];
@@ -7775,6 +7776,7 @@ function matchStep2(p, src, full, SELF){
   // Ziel wählen (Galvanic Discharge)
   if((m = p.match(/^choose (up to one )?target (.+)$/i))) return [W({t:"choose", who:"target " + m[2], opt:!!m[1]})];
   // Zerstören / Verbannen / Zurückschicken / Tappen
+  if((m = p.match(/^(destroy|exile) any number of target (tapped )?creatures with different controllers$/i))) return [{t:"diffCtrlAct", act:m[1].toLowerCase(), who:"target " + (m[2] || "") + "creature"}]; // Cloud's Limit Break (Nacht 08.12.2026)
   if(!/cards? from (a|your|an opponent's|any|a single)? ?graveyards?$/i.test(p) && (m = p.match(new RegExp(`^(destroy|exile|tap|untap) ${TGT_RE} (.+)$`, "i")))) return [W({t:"targetAct", act:m[1].toLowerCase(), opt:!!m[2], who:"target " + m[3]})];
   if((m = p.match(/^(?:then )?destroy all other creatures if its power is exactly (\d+)$/i))) return [{t:"massAct", act:"destroy", who:"creatures", exceptSrc:true, ifPow:+m[1]}];
   if((m = p.match(/^(destroy|exile) (all|each) (.+)$/i))) return [W({t:"massAct", act:m[1].toLowerCase(), who:m[3]})];
@@ -9661,6 +9663,44 @@ async function runSteps(steps, src, ctx = {}){
         const label = {destroy:"zerstören", exile:"verbannen", bounce:"auf die Hand", tap:"tappen", untap:"enttappen"}[st.act];
         const t = await pickTarget(`${src.n}: ${label}`, st.who, st.opt);
         if(t){ ctx.target = t; ctx.last = t.card; if(st.act === "exile" && /the exiled card's owner creates/i.test(src.o || "")) src.skyEx = {pid: t.mine ? ((t.card.ow && t.card.ow.id) || me.id) : t.pid, mv:Number(t.card.cmc) || 0}; actOnTarget(t, st.act, src); }
+        break;
+      }
+      case "gluntch": { // Gluntch: drei verschiedene Spieler – zwei +1/+1-Marken, eine Karte, zwei Schätze (Nacht 08.12.2026)
+        const used = [];
+        const oppBf = pid => (isBotId(pid) ? botOf(pid).bf : (Array.isArray((others[pid] || {}).bf) ? others[pid].bf : [])).filter(c => c && !c.fd && /Creature/.test(c.type || ""));
+        const pickOne = title => abilModal(title, (box, done) => {
+          const row = document.createElement("div"); row.className = "row";
+          [{id:me.id, name:"Du"}, ...liveOpps()].filter(p => !used.includes(p.id)).forEach(p => row.append(btn(p.name, () => done(p.id), "small")));
+          box.append(row, btn("Niemand", () => done(null), "small"));
+        });
+        const a = await pickOne(`${src.n}: Wer legt zwei +1/+1-Marken auf eine eigene Kreatur?`);
+        if(a){ used.push(a);
+          if(a === me.id){ const t = await pickTarget(`${src.n}: zwei +1/+1-Marken auf …`, "target creature you control", true); if(t && t.mine){ t.card.c = (t.card.c || 0) + plusCtrN(t.card, 2); abilEvent({kind:"countersOn", c:t.card}); act(`${src.n}: zwei +1/+1-Marken auf ${t.card.n}`); } }
+          else { const cs = oppBf(a); let c = null;
+            if(isBotId(a)) c = cs.slice().sort((x, y) => threatScore(y) - threatScore(x))[0] || null;
+            else if(cs.length) c = await abilModal(`${src.n}: Kreatur von ${oppByPid(a)} (wählt eigentlich ${oppByPid(a)})`, (box, done) => { const g = document.createElement("div"); g.className = "grid z-modal"; cs.forEach(x => g.append(miniCard(x, false, () => done(x)))); box.append(g, btn("Keine", () => done(null), "small")); });
+            if(c){ hitOpponent(a, {kind:"ctr", amount:2, card:c.u, src:src.n}); act(`${src.n}: zwei +1/+1-Marken auf ${c.n} von ${oppByPid(a)}`); } else act(`${src.n}: ${oppByPid(a)} hat keine Kreatur`); }
+          commit(); }
+        const b = await pickOne(`${src.n}: Wer zieht eine Karte?`);
+        if(b){ used.push(b); if(b === me.id){ draw(1); act(`${src.n}: du ziehst eine Karte`); } else { await requestOpp(b, {kind:"draw", n:1, src:src.n}); act(`${src.n}: ${oppByPid(b)} zieht eine Karte`); } commit(); }
+        if(liveOpps().length + 1 > used.length){
+          const c3 = await pickOne(`${src.n}: Wer erzeugt zwei Schatz-Token?`);
+          if(c3){ if(c3 === me.id) await makeTokens({n:"2", desc:"Treasure", extra:"", tapped:false}, src, ctx); else await requestOpp(c3, {kind:"token", n:2, desc:"Treasure", extra:"", tapped:false, src:src.n}); act(`${src.n}: ${c3 === me.id ? "du erhältst" : oppByPid(c3) + " erhält"} zwei Schätze`); }
+        } else act(`${src.n}: kein dritter Spieler für die Schätze`);
+        break;
+      }
+      case "diffCtrlAct": { // «any number of target … with different controllers»: je Spieler höchstens ein Ziel (Nacht 08.12.2026)
+        const used = new Set(); let n = 0;
+        const label = st.act === "exile" ? "verbannen" : "zerstören";
+        for(let i = 0; i < 12; i++){
+          const t = await pickTarget(`${src.n}: ${label} (je Spieler höchstens eine)`, st.who, true);
+          if(!t) break;
+          const pid = t.mine ? me.id : t.pid;
+          if(used.has(pid)){ toast("Von diesem Spieler ist schon eine Kreatur gewählt."); continue; }
+          used.add(pid); n++; actOnTarget(t, st.act, src); commit();
+          if(used.size >= 1 + liveOpps().length) break;
+        }
+        act(`${src.n}: ${n} Kreatur(en) ${st.act === "exile" ? "verbannt" : "zerstört"}`);
         break;
       }
       case "massAct": {
