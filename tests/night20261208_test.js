@@ -411,5 +411,20 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     ev('moveCard(window.__ke.u, "hand"); commit()'); await wait(50);
     check(ev('typeMatch')(ke, 'Scout') && ke.o === T['Kellan, Planar Trailblazer'].o && !kw(ke, 'double strike'), `Kellan: auf der Hand wieder Scout ohne Zusätze (${ke.type} | ${ke.kw} | ${S().hand.includes(ke)})`); }
 
+  // ---- Paket 19: Ozai ----
+  ["Ozai, the Phoenix King"].forEach(isAuto);
+  await reset(); {
+    const oz = C('Ozai, the Phoenix King', {pw:7, tg:7}); put(oz);
+    check(kw(oz, 'trample') && kw(oz, 'haste'), 'Ozai: Trampelschaden und Eile aus der Schlüsselwort-Zeile');
+    ev('S.pool = emptyPoolObj(); S.pool.G = 2; S.pool.U = 1; emptyPool("Phasenwechsel")');
+    check(ev('S.pool.R') === 3 && !ev('S.pool.G') && !ev('S.pool.U'), `Ozai: 3 unverbrauchtes Mana wird rot statt zu verfallen (${JSON.stringify(ev('S.pool'))})`);
+    check(!kw(oz, 'flying'), 'Ozai: mit 3 Mana noch keine Flugfähigkeit');
+    ev('S.pool.R = 6');
+    check(kw(oz, 'flying') && kw(oz, 'indestructible'), 'Ozai: mit 6 Mana Fliegen und Unzerstörbarkeit');
+    ev('S.pool = emptyPoolObj()');
+    w.__e = {kind:'attack', c:oz}; ev('abilEvent(window.__e)'); await wait(100); await drain();
+    check(ev('S.pool.R') === 4, `Ozai: Firebending 4 beim Angriff (${ev('S.pool.R')})`);
+    ev('S.pool = emptyPoolObj()'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
