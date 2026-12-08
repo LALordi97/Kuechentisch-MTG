@@ -6656,6 +6656,8 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(new RegExp(`^[Ii]f (?:${SELF}|it) is an? ([A-Z]\\w+), it becomes an? ([A-Z][A-Za-z ]+?) with (?:base power and toughness (\\d+)\\/(\\d+) and ([a-z ,]+)|"(.+)")$`)))) return [{t:"levelBecome", need:m[1], types:m[2], pw:m[3] != null ? +m[3] : null, tg:m[4] != null ? +m[4] : null, gains:m[5] || null, gainsText:m[6] || null}]; // Frodo, Sauron's Bane (Nacht 08.12.2026)
   if((m = p.match(/^that player loses the game if the Ring has tempted you (\w+) or more times this game$/i)) && /Otherwise, the Ring tempts you/i.test(full || "")) return [{t:"ringLose", n:nWord(m[1]) || +m[1] || 4}]; // Frodo als Rogue
   if(/^otherwise, the Ring tempts you$/i.test(p) && /loses the game if the Ring has tempted you/i.test(full || "")) return [{t:"skip"}];
+  if(/^each player chooses a card in their hand$/i.test(p) && /The owner of each creature card revealed this way with the lowest mana value puts it onto the battlefield/i.test(full || "")) return [{t:"gambit"}]; // Stronghold Gambit (Nacht 08.12.2026)
+  if(/^((?:then )?each player reveals their chosen card|the owner of each creature card revealed this way with the lowest mana value puts it onto the battlefield)$/i.test(p) && /Each player chooses a card in their hand/i.test(full || "")) return [{t:"skip"}];
   if(/^there's an additional combat phase after this phase$/i.test(p)) return [{t:"extraCombatHere"}]; // Moraug (Nacht 08.12.2026)
   if(/^at the beginning of that combat, untap all creatures you control$/i.test(p)) return [{t:"xCombatUntapNote"}];
   if(/^choose target nonland permanent card in your graveyard$/i.test(p) && /If you haven't cast a spell this turn, you may cast that card\. If you do, you can't cast additional spells this turn/i.test(full || "")) return [{t:"conduit"}]; // Conduit of Worlds (Nacht 08.12.2026)
@@ -9789,6 +9791,21 @@ async function runSteps(steps, src, ctx = {}){
         if(!t || !t.mine) break;
         applyCopy(c, t.card, me.id, {}); c.n = st.name; if(line && !String(c.o || "").includes(line)) c.o = (c.o ? c.o + "\n" : "") + line; delete c._ab; delete c._abO;
         act(`${st.name} wird eine Kopie von ${t.card.n} (Name und Angriffs-Fähigkeit bleiben)`); commit(); break;
+      }
+      case "gambit": { // Stronghold Gambit: jeder wählt eine Handkarte, aufdecken, Kreaturen mit dem niedrigsten Manawert kommen ins Spiel (Nacht 08.12.2026)
+        const picks = [];
+        const mine = S.hand.length ? await pickCards(`${src.n}: wähle eine Karte aus deiner Hand`, S.hand.slice(), 1, {none:"Keine", min:1}) : [];
+        if(mine && mine[0]) picks.push({pid:me.id, card:mine[0]});
+        for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"chooseHandCard", src:src.n}); if(r && r.card) picks.push({pid:o.id, card:r.card}); }
+        act(`${src.n}: aufgedeckt – ${picks.map(x => `${x.pid === me.id ? "du" : oppByPid(x.pid)}: ${x.card.n}`).join(", ") || "nichts"}`);
+        const cr = picks.filter(x => /\bCreature\b/.test(x.card.type || "") && !/\bLand\b/.test(x.card.type || ""));
+        if(!cr.length){ act(`${src.n}: keine Kreaturenkarte aufgedeckt`); break; }
+        const low = Math.min(...cr.map(x => Number(x.card.cmc) || 0));
+        for(const x of cr.filter(x => (Number(x.card.cmc) || 0) === low)){
+          if(x.pid === me.id){ if(S.hand.includes(x.card)){ moveCard(x.card.u, "bf"); act(`${src.n}: ${x.card.n} kommt ins Spiel`); } }
+          else { await requestOpp(x.pid, {kind:"handToBf", u:x.card.u, src:src.n}); act(`${src.n}: ${x.card.n} von ${oppByPid(x.pid)} kommt ins Spiel`); }
+        }
+        commit(); break;
       }
       case "ringLose": { // Frodo als Rogue: Spieler verliert, wenn der Ring dich N-mal versucht hat, sonst versucht dich der Ring (Nacht 08.12.2026)
         const pid = ctx.pid || (ctx.ev && ctx.ev.pid) || (liveOpps().length === 1 ? liveOpps()[0].id : null);
@@ -15437,6 +15454,8 @@ function receiveReq(m){
       box.append(Object.assign(document.createElement("p"), {textContent:`Bis zum nächsten Zug von ${by} dürfen nur ${by} und der gewählte Spieler Zauber wirken und angreifen.`}));
       const row = document.createElement("div"); row.className = "row"; ps.forEach(p => row.append(btn(p.pid === me.id ? `Ich (${String(p.name).slice(0, 24)})` : String(p.name).slice(0, 24), () => done(p.pid), "primary"))); box.append(row);
     }); reply({pid: pid || me.id}); }); return; }
+  if(q.kind === "chooseHandCard"){ queuedNow(async () => { const p = S.hand.length ? await pickCards(`${by} (${src}): wähle eine Karte aus deiner Hand (wird aufgedeckt)`, S.hand.slice(), 1, {none:"Keine", min:1}) : []; const c = p && p[0]; reply(c ? {card:{u:c.u, n:c.n, type:c.type, cmc:c.cmc || 0, mc:c.mc || ""}} : null); }); return; } // Stronghold Gambit (Nacht 08.12.2026)
+  if(q.kind === "handToBf"){ const c = S.hand.find(x => x.u === q.u); if(c){ moveCard(c.u, "bf"); act(`${c.n} kommt aus der Hand ins Spiel (${by}: ${src})`); commit(); } reply({ok:!!c}); return; }
   if(q.kind === "pickOne"){ const cards = (Array.isArray(q.cards) ? q.cards : []).slice(0, 3); queuedNow(async () => {
     const u = await abilModal(`${by} (${src}): welche Karte behält ihr? ${by} übernimmt die anderen`, (box, done) => {
       const grid = document.createElement("div"); grid.className = "grid z-modal"; cards.forEach(c => { const el = cardEl({...c}, false, "hand"); el.style.setProperty("--w", "96px"); el.style.cursor = "pointer"; el.addEventListener("click", () => done(c.u)); grid.append(el); }); box.append(grid);
@@ -15666,6 +15685,8 @@ function botReq(m){
   if(q.kind === "revealPerm"){ const rev = []; let hit = null; while(BOT.library.length){ const c = BOT.library.shift(); if(isPermanentType(c)){ hit = c; break; } rev.push(c); } BOT.library.push(...shuffle(rev)); if(hit){ hit.tap = false; BOT.bf.push(hit); } botLog(hit ? `bringt ${hit.n} ins Spiel` : "findet keine bleibende Karte"); botChanged(); reply({card:hit ? hit.n : null}); return; }
   if(q.kind === "choosePlayer"){ botLog("wählt sich selbst"); reply({pid:BOT_ID}); return; }
   if(q.kind === "natureOffer"){ const us = []; (Array.isArray(q.groups) ? q.groups : []).forEach(g => { const cs = (Array.isArray(g.cards) ? g.cards : []).filter(c => !us.includes(c.u)).sort((a, b) => ((a.pid === BOT_ID) - (b.pid === BOT_ID)) || (a.pid === BOT_ID ? (Number(a.cmc) || 0) - (Number(b.cmc) || 0) : (Number(b.cmc) || 0) - (Number(a.cmc) || 0))); us.push(cs[0] ? cs[0].u : null); }); botLog("wählt die Karten für die Bibliothek"); reply({us}); return; }
+  if(q.kind === "chooseHandCard"){ const cr = BOT.hand.filter(c => /\bCreature\b/.test(c.type || "")).sort((a, b) => threatScore(b) - threatScore(a)); const c = cr[0] || BOT.hand.slice().sort((a, b) => (Number(a.cmc) || 0) - (Number(b.cmc) || 0))[0]; reply(c ? {card:{u:c.u, n:c.n, type:c.type, cmc:c.cmc || 0, mc:c.mc || ""}} : null); return; } // Stronghold Gambit (Nacht 08.12.2026)
+  if(q.kind === "handToBf"){ const c = BOT.hand.find(x => x.u === q.u); if(c){ BOT.hand.splice(BOT.hand.indexOf(c), 1); c.tap = false; c.sick = true; BOT.bf.push(c); botLog(`${c.n} kommt aus der Hand ins Spiel`); botChanged(); } reply({ok:!!c}); return; }
   if(q.kind === "pickOne"){ const cards = Array.isArray(q.cards) ? q.cards : []; const own = cards.filter(c => BOT.bf.some(x => x.u === c.u)); const best = [...(own.length ? own : cards)].sort((a, b) => (Number(b.cmc) || 0) - (Number(a.cmc) || 0))[0]; botLog(best ? `behält ${best.n}` : "wählt nichts"); reply({u:best ? best.u : null}); return; }
   if(q.kind === "giveHandCard"){ const c = BOT.hand.find(x => x.u === q.u); if(c){ BOT.hand.splice(BOT.hand.indexOf(c), 1); botLog(`verliert ${c.n} aus der Hand`); botChanged(); } reply(c ? {card:fullCard(c)} : null); return; }
   if(q.kind === "pickPile"){ const up = Array.isArray(q.up) ? q.up : [], dn = Math.max(0, parseInt(q.downN, 10) || 0); const val = up.reduce((a, c) => a + (/\bLand\b/.test(c.type || "") ? 1 : 1 + (Number(c.cmc) || 0) / 2), 0); const pile = val <= dn * 2 ? "up" : "down"; botLog(`gibt den ${pile === "down" ? "verdeckten" : "offenen"} Stapel`); reply({pile}); return; }

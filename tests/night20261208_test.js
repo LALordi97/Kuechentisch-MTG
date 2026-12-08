@@ -514,5 +514,18 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     await runTrig(fr, /loses the game if the Ring/, {pid:BID, ev:{kind:'combatDamage', c:fr, pid:BID, much:2}}); await drain();
     check(ev('BOT.life') <= 0, `Frodo: nach vier Versuchungen verliert die KI (${ev('BOT.life')})`); ev('S.ringN = 0'); }
 
+  // ---- Paket 25: Stronghold Gambit ----
+  ["Stronghold Gambit"].forEach(isAuto);
+  for(const myPick of ['Hand-Elf', 'Hand-Blitz']){ await reset(); {
+    const elf = N('Hand-Elf', 'Creature — Elf', '', {pw:1, tg:1, cmc:1, mc:'{G}'}), bolt = N('Hand-Blitz', 'Instant', 'Deal 3 damage.', {cmc:1, mc:'{R}'}); S().hand.push(elf, bolt);
+    ev('BOT.hand = [newCard({n:"KI-Riese", type:"Creature — Giant", o:"", pw:5, tg:5, cmc:5, mc:"{4}{R}"}), newCard({n:"KI-Spruch", type:"Sorcery", o:"", cmc:2, mc:"{1}{R}"})]; botChanged(); commit()');
+    const sg = C('Stronghold Gambit'); const pr = ss(sg, T['Stronghold Gambit'].o); await wait(150);
+    await clickCard(myPick); await wait(250); await drain(); await pr;
+    if(myPick === 'Hand-Elf'){
+      check(S().bf.includes(elf) && ev('BOT.hand.some(c => c.n === "KI-Riese")'), 'Stronghold Gambit: mein Elf (Manawert 1) kommt ins Spiel, der KI-Riese nicht');
+    } else {
+      check(!S().bf.includes(bolt) && S().hand.includes(bolt) && ev('BOT.bf.some(c => c.n === "KI-Riese")'), 'Stronghold Gambit: ohne meine Kreatur kommt der KI-Riese ins Spiel');
+    } } }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
