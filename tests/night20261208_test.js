@@ -385,5 +385,16 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const pr = run(co, /Choose target nonland permanent card/); await wait(150); await clickCard('Grabkreatur'); await wait(100); if(open()) await click('Weiter'); await wait(150); await drain(); await pr;
     check(S().gy.includes(g), 'Conduit: nach einem Zauber in diesem Zug nicht wirkbar'); }
 
+  // ---- Paket 17: Perch Protection ----
+  ["Perch Protection"].forEach(isAuto);
+  for(const gift of [false, true]){ await reset(); ev('S.lifeLock = null; S.protect = null');
+    const old = N('Alter Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(old);
+    const pp = C('Perch Protection'); pp.gift = gift;
+    await ss(pp, T['Perch Protection'].o.split('\n')[1]); await drain();
+    const birds = S().bf.filter(c => c.tok && /Bird/.test(c.type || c.n));
+    check(birds.length === 4, `Perch Protection (${gift ? 'mit' : 'ohne'} Geschenk): vier Vögel (${birds.length})`);
+    check(!!old.phased === gift && !!ev('S.lifeLock') === gift && !!ev('S.protect') === gift, `Perch Protection (${gift ? 'mit' : 'ohne'} Geschenk): Ausphasen/Leben fix/Schutz ${gift ? 'ja' : 'nein'} (${!!old.phased}/${!!ev('S.lifeLock')}/${!!ev('S.protect')})`); }
+  ev('S.lifeLock = null; S.protect = null');
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
