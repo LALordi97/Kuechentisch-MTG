@@ -176,5 +176,21 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     w.__bf = bf; ev('moveCard(window.__bf.u, "gy"); commit()'); await wait(150);
     check(ev('BOT.bf.some(c => c.n === "KI Löwe")'), 'Bronzebeak stirbt: Löwe kommt zurück'); }
 
+  // ---- Paket 5: Minas Morgul (Shadow) ----
+  ["Minas Morgul, Dark Fortress"].forEach(isAuto);
+  await reset(); {
+    const mm = C('Minas Morgul, Dark Fortress'); put(mm);
+    const bear = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(bear);
+    const pr = run(mm, /shadow counter/); await wait(100); await clickCard('Bär'); await wait(150); await drain(); await pr;
+    check(kw(bear, 'shadow'), 'Minas Morgul: Bär hat eine Schatten-Marke');
+    check(ev('typeMatch')(bear, 'Wraith') && ev('typeMatch')(bear, 'Bear'), 'Minas Morgul: Bär ist zusätzlich ein Wraith');
+    const blk = N('Blocker', 'Creature — Wall', '', {pw:0, tg:4});
+    check(!ev('canBlock')(blk, bear), 'Shadow: Kreatur ohne Schatten kann nicht blocken');
+    check(!ev('canBlock')(bear, blk), 'Shadow: Kreatur mit Schatten kann keine ohne Schatten blocken');
+    const ob = opp('KI Ork', {pw:2, tg:2});
+    const pr2 = run(mm, /shadow counter/); await wait(100); await clickCard('KI Ork'); await wait(150); await drain(); await pr2;
+    check(ev('BOT.bf.find(c => c.n === "KI Ork").kwc || []').includes('shadow'), 'Minas Morgul: Schatten-Marke auch auf KI-Kreatur');
+    check(ev('canBlock')(ev('BOT.bf.find(c => c.n === "KI Ork")'), bear), 'Shadow: zwei Schatten-Kreaturen dürfen sich blocken'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

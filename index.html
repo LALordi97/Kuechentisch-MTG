@@ -3193,6 +3193,7 @@ function delneyFor(c){
 }
 function canBlock(blocker, attacker){
   if(auraNoBlock(blocker)) return false; // Pacifism u. ä. (Nacht 29.11.2026)
+  if(kwHas(attacker, "shadow") !== kwHas(blocker, "shadow")) return false; // Shadow (Minas Morgul, Nacht 08.12.2026)
   if(attacker.skrelv && attacker.skrelv.key === turnKey() && colorsOfMc(blocker.mc).includes(attacker.skrelv.col)) return false; // Skrelv (Nacht 08.12.2026)
   if(kwHas(attacker, "skulk") && power(blocker) > power(attacker)) return false; // Skulk (Nacht 05.12.2026)
   if(kwInst(attacker, "intimidate") && !/\bArtifact\b/.test(blocker.type || "") && !colorsOfMc(blocker.mc).some(k => colorsOfMc(attacker.mc).includes(k))) return false; // Intimidate (Nacht 05.12.2026)
@@ -7794,6 +7795,8 @@ function matchStep2(p, src, full, SELF){
   // Zerstören / Verbannen / Zurückschicken / Tappen
   if(/^put each card exiled with this (?:artifact|enchantment|creature) into its owner's graveyard$/i.test(p) && /until this (?:artifact|enchantment|creature) leaves the battlefield/i.test((src && src.o) || full || "")) return [{t:"holdToGy"}]; // Pinnacle Starcage (Nacht 08.12.2026)
   if(/^(?:then )?create a 2\/2 colorless Robot artifact creature token for each card put into a graveyard this way$/i.test(p) && /Put each card exiled with this artifact into its owner's graveyard/i.test(full || "")) return [{t:"token", n:"that many", tapped:false, desc:"2/2 colorless Robot artifact creature", extra:""}];
+  if(/^put a shadow counter on target creature$/i.test(p)) return [{t:"choose", who:"target creature"}, {t:"lastKwc", kw:"shadow"}]; // Minas Morgul (Nacht 08.12.2026)
+  if(/^for as long as that creature has a shadow counter on it, it's a Wraith in addition to its other types$/i.test(p)) return [{t:"skip"}]; // typeMatch
   if(/^choose a color$/i.test(p) && /Another target creature you control gains toxic 1 and hexproof from that color until end of turn\. It can't be blocked by creatures of that color this turn/i.test(full || "")) return [{t:"skrelv"}]; // Skrelv (Nacht 08.12.2026)
   if(/^(another target creature you control gains toxic 1 and hexproof from that color until end of turn|it can't be blocked by creatures of that color this turn)$/i.test(p) && /Choose a color\. Another target creature you control gains toxic 1/i.test(full || "")) return [{t:"skip"}];
   if(/^for each opponent, exile up to one target nonland permanent that player controls until (?:this creature|it) leaves the battlefield$/i.test(p)) return [{t:"perOppHold"}]; // Bronzebeak Foragers (Nacht 08.12.2026)
@@ -8480,7 +8483,7 @@ async function putSticker(src, st){
 /* Kreaturentyp prüfen: Maskwood Nexus, Mutavault, Stalactite Dagger, Lifecraft Engine, Changeling */
 function typeMatch(c, t){
   if(!c || !t) return false;
-  const ty = String(c.type || "") + offBfType(c);
+  const ty = String(c.type || "") + offBfType(c) + ((c.kwc || []).includes("shadow") ? " Wraith" : ""); // Minas Morgul: mit Schatten-Marke ein Wraith (Nacht 08.12.2026)
   if(/\bLand\b/.test(ty) && !/\bBasic\b/.test(ty) && typeof S !== "undefined" && S && Array.isArray(S.bf) && moonActive() && /^(Plains|Island|Swamp|Mountain|Forest)$/i.test(t)) return String(t).toLowerCase() === moonType().toLowerCase();
   if(new RegExp(`\\b${t}\\b`, "i").test(ty)) return true;
   if(/^This land is every nonbasic land type/im.test(c.o || "") && /^(Cave|Desert|Gate|Lair|Locus|Mine|Power-Plant|Sphere|Tower|Urza's|Town|Planet)$/i.test(t)) return true;
@@ -12135,7 +12138,7 @@ async function runSteps(steps, src, ctx = {}){
         act(`${src.n}: ${o.name} verbannt ${got.map(c => c.n).join(", ") || "nichts"}`); const cr = got.filter(c => c && /\bCreature\b/.test(c.type || ""));
         if(cr.length){ const p = cr.length === 1 ? cr : await pickCards(`${src.n}: welche Kreatur unter deiner Kontrolle ins Spiel?`, cr, 1, {none:"Erste"}); const c = (p && p[0]) || cr[0]; if(S.ex.includes(c)){ moveCard(c.u, "bf"); act(`${src.n}: ${c.n} kommt unter deiner Kontrolle ins Spiel`); } } else act(`${src.n}: keine Kreaturenkarte dabei`);
         commit(); break; }
-      case "lastKwc": { const c = ctx.last; if(c && S.bf.includes(c)){ c.kwc = [...(c.kwc || []), st.kw]; act(`${src.n}: ${st.kw}-Marke auf ${c.n}`); } else if(ctx.target && !ctx.target.mine && ctx.target.card){ hitOpponent(ctx.target.pid, {kind:"kwc", kw:st.kw, card:ctx.target.card.u, src:src.n}); } break; }
+      case "lastKwc": { const c = ctx.last || (ctx.target && ctx.target.mine && ctx.target.card); if(c && S.bf.includes(c)){ c.kwc = [...(c.kwc || []), st.kw]; act(`${src.n}: ${st.kw}-Marke auf ${c.n}`); } else if(ctx.target && !ctx.target.mine && ctx.target.card){ hitOpponent(ctx.target.pid, {kind:"kwc", kw:st.kw, card:ctx.target.card.u, src:src.n}); } break; }
       case "rebirth": { const t = ctx.target; if(!t || t.kind !== "card") break; if(t.mine && S.bf.includes(t.card)){ t.card.rebirth = turnKey(); act(`${src.n}: ${t.card.n} kehrt bis Zugende nach dem Sterben getappt zurück`); } else { const bc = isBotId(t.pid) ? botOf(t.pid).bf.find(x => x.u === t.card.u) : null; if(bc){ bc.rebirth = turnKey(); act(`${src.n}: ${bc.n} kehrt bis Zugende nach dem Sterben getappt zurück`); } else act(`${src.n}: ${t.card.n} (${oppByPid(t.pid)}) kehrt nach dem Sterben getappt zurück – bitte beim Besitzer ausführen`); } break; }
       case "manaEchoes": { const c = ctx.ev && ctx.ev.c; if(!c) break; const n = S.bf.filter(x => !x.fd && isCreature(x) && shareCrType(x, c)).length; if(!n){ act(`${src.n}: keine Kreatur mit gemeinsamem Typ`); break; } if(!(await confirmMay(src, `${n}× {C} in den Pool`))) break; poolAdd(Array(n).fill("C")); act(`${src.n}: ${n}× {C} in den Pool`); commit(); break; }
       case "klauth": { let left = S.bf.filter(c => !c.fd && isCreature(c) && (S.attacking || []).includes(c.u)).reduce((a, c) => a + Math.max(0, power(c)), 0); const got = [];
