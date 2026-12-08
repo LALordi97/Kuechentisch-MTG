@@ -736,7 +736,7 @@ function startGame(){
   const comps = companionCandidates();
   S.deck.forEach(t => { if(t.sb || comps.includes(t)) return; if(t.attr || /\bAttraction\b/.test(t.type || "")){ const a = newCard(t); a.lights = t.lights; attr.push(a); return; } (t.cmdr ? cz : lib).push(newCard(t)); });
   S.wished = []; S.gameSpells = 0; S.blessing = false; S.lostAnnounced = false; S.decked = false;
-  Object.assign(S, {library:shuffle(lib), hand:[], bf:[], gy:[], ex:[], cz, st:[], poison:0, cmd:{}, turn:0, speed:0, speedKey:null, rebound:[], fogs:[], tamiyoU:null, life: cz.length ? 40 : 20, startLife: cz.length ? 40 : 20, pool:emptyPoolObj(), marks:{E:0, XP:0, RAD:0}, pregameDone:false, pregameRev:[], emblems:[], attrDeck:shuffle(attr), compUsed:false, lifeLock:null, protect:null, delayed:[], locks:[]});
+  Object.assign(S, {library:shuffle(lib), hand:[], bf:[], gy:[], ex:[], cz, st:[], poison:0, cmd:{}, turn:0, speed:0, speedKey:null, rebound:[], fogs:[], tamiyoU:null, stagger:[], life: cz.length ? 40 : 20, startLife: cz.length ? 40 : 20, pool:emptyPoolObj(), marks:{E:0, XP:0, RAD:0}, pregameDone:false, pregameRev:[], emblems:[], attrDeck:shuffle(attr), compUsed:false, lifeLock:null, protect:null, delayed:[], locks:[]});
   lifeLogReset();
   pickCompanion(comps[0] || null, false);
   const sbN = S.deck.filter(t => t.sb).length;
@@ -3647,7 +3647,7 @@ function computeCombat(attackers, blocks){
   attackers.forEach(a => {
     if(a.mazeKey === turnKey()){ lines.push(`${a.n}: Kampfschaden verhindert (Maze of Ith)`); return; }
     const b = blocks.get(a.u);
-    const ap = fogged(a) ? 0 : archDmg(power(a), S.bf.includes(a)) * (kwHas(a, "double strike") ? 2 : 1); // fogged: Nacht 05.12.2026
+    const ap = fogged(a) ? 0 : archDmg(power(a), S.bf.includes(a)) * (kwHas(a, "double strike") ? 2 : 1) * (S.bf.includes(a) ? 2 ** staggerK((S.atkTo || {})[a.u] || (liveOpps().length === 1 ? liveOpps()[0].id : null)) : 1); // fogged: Nacht 05.12.2026; Stagger: Nacht 08.12.2026
     if(kwHas(a, "lifelink")) gain += ap;
     if(!b && MASTER_RE.test(noReminder(a.o || "")) && !a.noAb){ to1.push(a); lines.push(`${a.n}: nicht geblockt – Leben des Verteidigers wird 1, kein Kampfschaden`); return; } // Master of Cruelties (Nacht 05.12.2026)
     if(!b){ if(ap > 0) links.push({c:a, n:ap}); dmg += ap; if(a.cmdr) cmdDmg += ap; if(ap > 0) hits.push({a, amount:ap}); lines.push(fogged(a) ? `${a.n}: Kampfschaden verhindert` : `${a.n} trifft für ${ap}`); return; }
@@ -4235,6 +4235,7 @@ function hitOpponent(pid, hdef){
     { const sol = S.bf.filter(x => !x.fd && SOLPHIM_RE.test(x.o || "")); if(sol.length){ hdef = {...hdef, amount:(parseInt(hdef.amount, 10) || 0) * Math.pow(2, sol.length)}; act(`${sol[0].n}: doppelter Schaden (${hdef.amount})`); } } // Solphim (Nacht 30.11.2026)
     if(plus){ hdef = {...hdef, amount:(parseInt(hdef.amount, 10) || 0) + plus}; act(`${S.bf.filter(x => /that much damage plus \d+ instead/i.test(x.o || "")).map(x => x.n).join(", ")}: +${plus} Schaden`); }
     { const a0 = parseInt(hdef.amount, 10) || 0, a1 = archDmg(a0, true); if(a1 !== a0){ hdef = {...hdef, amount:a1}; act(`Komplott: ${a0} → ${a1} Schaden`); } }
+    { const k = staggerK(pid); if(k){ const a0 = parseInt(hdef.amount, 10) || 0; hdef = {...hdef, amount:a0 * 2 ** k}; act(`Stagger: ${a0} → ${hdef.amount} Schaden an ${oppByPid(pid)}`); } }
   }
   if(["damage", "loss"].includes(hdef.kind || "damage") && !hdef.card && (parseInt(hdef.amount, 10) || 0) > 0){ const k = bloodletterK(); if(k){ const a0 = parseInt(hdef.amount, 10) || 0; hdef = {...hdef, amount:a0 * 2 ** k}; act(`Bloodletter of Aclazotz: ${a0} → ${hdef.amount} Lebensverlust`); } }
   if((hdef.kind || "damage") === "damage" && !hdef.card && (parseInt(hdef.amount, 10) || 0) > 0 && typeof abilEvent === "function") { const sc = hdef.src && S.bf.find(c => c.n === hdef.src); setTimeout(() => abilEvent({kind:"noncombatOpp", much:parseInt(hdef.amount, 10), pid, c:sc || null}), 0); }
@@ -4476,6 +4477,7 @@ function passTurn(){
 function onMyTurnStart(){
   if(S.tamiyoU){ delete S.tamiyoU; act("Tamiyo: Kartenziehen bei Kampfschaden endet"); } // Nacht 05.12.2026
   if(S.molten){ S.molten = false; act("Approach My Molten Realm endet: kein doppelter Schaden mehr"); }
+  if(Array.isArray(S.stagger) && S.stagger.length){ S.stagger = []; act("Stagger endet: kein doppelter Schaden mehr"); } // Lightning, Army of One (Nacht 08.12.2026)
   if(S.extraAfterNext){ S.extraAfterNext = false; S.extraTurns = (S.extraTurns || 0) + 1; act("Nach diesem Zug folgt dein Zusatzzug (Emrakul)"); }
   S.turn = (S.turn || 0) + 1;
   if(S.turn === 1) pregameFirstTurnReminder();
@@ -4674,6 +4676,8 @@ function fogAllCombat(){ return fogsNow().some(f => !f.col && !f.notTy); }
 function oppDmgPrevent(n){ if(noPrevent()) return Math.max(0, +n || 0); if(fogMe()) return 0; const k = archActive().filter(x => NCSMN_RE.test(x.o || "")).length; return Math.max(0, (+n || 0) - k); }
 function noteDmgToMe(n){ if(!(n > 0) || !S) return; const k = turnKey(); if(S.dmgTK !== k){ S.dmgTK = k; S.dmgN = 0; } S.dmgN += n; }
 /* Komplott-Schadensänderungen: I Call for Slaughter (+1 für meine Quellen diesen Zug), Approach My Molten Realm (doppelt bis zu meinem nächsten Zug) */
+/* Stagger (Lightning, Army of One): bis zu meinem nächsten Zug doppelter Schaden an diesem Spieler und seinen bleibenden Karten (Nacht 08.12.2026) */
+function staggerK(pid){ return pid && typeof S !== "undefined" && S && Array.isArray(S.stagger) ? S.stagger.filter(x => x === pid).length : 0; }
 function archDmg(n, mine){ let v = +n || 0; if(v <= 0 || !S) return v; if(mine && S.slaughterKey === turnKey()) v += 1; if(S.molten) v *= 2; v = giselaDmg(v, mine); return v; }
 // Delight in the Hunt: Schaden an meinen Kreaturen wird diesen Zug verhindert
 function myCreaturesShielded(c){ return !!S && (S.shieldKey === turnKey() || (!!c && c.shieldKey === turnKey())); } // c: einzelne Karte (Mutational Advantage, Nacht 06.12.2026)
@@ -7776,6 +7780,7 @@ function matchStep2(p, src, full, SELF){
   // Ziel wählen (Galvanic Discharge)
   if((m = p.match(/^choose (up to one )?target (.+)$/i))) return [W({t:"choose", who:"target " + m[2], opt:!!m[1]})];
   // Zerstören / Verbannen / Zurückschicken / Tappen
+  if(/^until your next turn, if a source would deal damage to that player or a permanent that player controls, it deals double that damage instead$/i.test(p)) return [{t:"stagger"}]; // Lightning, Army of One (Nacht 08.12.2026)
   if((m = p.match(/^(destroy|exile) any number of target (tapped )?creatures with different controllers$/i))) return [{t:"diffCtrlAct", act:m[1].toLowerCase(), who:"target " + (m[2] || "") + "creature"}]; // Cloud's Limit Break (Nacht 08.12.2026)
   if(!/cards? from (a|your|an opponent's|any|a single)? ?graveyards?$/i.test(p) && (m = p.match(new RegExp(`^(destroy|exile|tap|untap) ${TGT_RE} (.+)$`, "i")))) return [W({t:"targetAct", act:m[1].toLowerCase(), opt:!!m[2], who:"target " + m[3]})];
   if((m = p.match(/^(?:then )?destroy all other creatures if its power is exactly (\d+)$/i))) return [{t:"massAct", act:"destroy", who:"creatures", exceptSrc:true, ifPow:+m[1]}];
@@ -9664,6 +9669,12 @@ async function runSteps(steps, src, ctx = {}){
         const t = await pickTarget(`${src.n}: ${label}`, st.who, st.opt);
         if(t){ ctx.target = t; ctx.last = t.card; if(st.act === "exile" && /the exiled card's owner creates/i.test(src.o || "")) src.skyEx = {pid: t.mine ? ((t.card.ow && t.card.ow.id) || me.id) : t.pid, mv:Number(t.card.cmc) || 0}; actOnTarget(t, st.act, src); }
         break;
+      }
+      case "stagger": { // Lightning, Army of One (Nacht 08.12.2026)
+        const pid = ctx.pid || (ctx.ev && ctx.ev.pid) || (liveOpps().length === 1 ? liveOpps()[0].id : null);
+        if(!pid || pid === me.id){ manual.push(st.src || "Stagger"); break; }
+        S.stagger = [...(Array.isArray(S.stagger) ? S.stagger : []), pid];
+        act(`${src.n}: bis zu deinem nächsten Zug doppelter Schaden an ${oppByPid(pid)} und seinen bleibenden Karten`); break;
       }
       case "gluntch": { // Gluntch: drei verschiedene Spieler – zwei +1/+1-Marken, eine Karte, zwei Schätze (Nacht 08.12.2026)
         const used = [];

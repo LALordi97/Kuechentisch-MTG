@@ -83,5 +83,24 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check((big.c || 0) === 2 && !(small.c), `Gluntch: KI legt die Marken auf ihre grösste Kreatur (${big.c}/${small.c})`);
     check(S().hand.length === hand0 + 1, `Gluntch: ich ziehe (${S().hand.length - hand0})`); }
 
+  // ---- Paket 2: Lightning, Army of One (Stagger) ----
+  ["Lightning, Army of One"].forEach(isAuto);
+  await reset(); {
+    const li = C('Lightning, Army of One', {pw:3, tg:3}); put(li);
+    await run(li, /double that damage/, {pid:BID, ev:{kind:'combatDamage', c:li, pid:BID, much:3}}); await drain();
+    check(JSON.stringify(ev('S.stagger')) === JSON.stringify([BID]), `Stagger: KI gemerkt (${JSON.stringify(ev('S.stagger'))})`);
+    ev(`hitOpponent(BOT_ID, {kind:"damage", amount:2, src:"Shock"})`); await wait(80);
+    check(ev('BOT.life') === 16, `Stagger: 2 Schaden an die KI werden 4 (${ev('BOT.life')})`);
+    const ob = opp('Grizzly', {pw:2, tg:3}); w.__ob = ob;
+    ev(`hitOpponent(BOT_ID, {kind:"damage", amount:2, card:window.__ob.u, src:"Shock"})`); await wait(80);
+    const still = ev("BOT.bf.includes(window.__ob)"); const dm = JSON.stringify(ob);
+    check(!still, `Stagger: 2 Schaden töten die KI-Kreatur 2/3 (${still})`);
+    const bear = N('Angreifer', 'Creature — Bear', '', {pw:3, tg:3}); put(bear); w.__b = bear;
+    check(ev('computeCombat([window.__b], new Map()).dmg') === 6, `Stagger: mein ungeblockter 3/3 trifft die KI für 6 (${ev('computeCombat([window.__b], new Map()).dmg')})`);
+    w.__o = opp('Orc', {pw:3, tg:3}); check(ev('computeCombat([window.__o], new Map()).dmg') === 3, 'Stagger: Schaden der KI an mich unverändert');
+    ev('onMyTurnStart()'); await wait(50); await drain();
+    check(!(ev('S.stagger') || []).length, 'Stagger endet zu Beginn meines Zuges');
+    check(ev('computeCombat([window.__b], new Map()).dmg') === 3, 'Stagger: danach wieder normaler Schaden'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
