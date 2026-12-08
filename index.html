@@ -4701,6 +4701,8 @@ function noteExcess(c, amount, src){
   const lethal = pwk ? (Number(c.c ?? c.loy) || 0) : (src && kwHas(src, "deathtouch") ? 1 : Math.max(0, tough(c) - (Number(c.dmg) || 0)));
   if(amount > lethal) S.excessKey = turnKey();
 }
+/* «costs {N} less»: generischen Anteil einer Manakosten-Zeichenkette senken (Firion, Nacht 08.12.2026) */
+function lessGeneric(mc, n){ let left = n; const out = String(mc || "").replace(/\{(\d+)\}/g, (all, g) => { const v = Math.max(0, +g - left); left -= +g - v; return v ? `{${v}}` : ""; }); return out || "{0}"; }
 /* Stagger (Lightning, Army of One): bis zu meinem nächsten Zug doppelter Schaden an diesem Spieler und seinen bleibenden Karten (Nacht 08.12.2026) */
 function staggerK(pid){ return pid && typeof S !== "undefined" && S && Array.isArray(S.stagger) ? S.stagger.filter(x => x === pid).length : 0; }
 function archDmg(n, mine){ let v = +n || 0; if(v <= 0 || !S) return v; if(mine && S.slaughterKey === turnKey()) v += 1; if(S.molten) v *= 2; v = giselaDmg(v, mine); return v; }
@@ -7835,6 +7837,7 @@ function matchStep2(p, src, full, SELF){
   if(/^((?:you may )?look at and play those cards for as long as they remain exiled|if you cast a spell this way, you may spend mana as though it were mana of any type to cast it)$/i.test(p) && /Target opponent exiles the top X cards of their library face down/i.test(full || "")) return [{t:"skip"}];
   if(/^look at the top card of each opponent's library and exile those cards face down$/i.test(p)) return [{t:"lobeliaEx"}]; // Lobelia, Defender of Bag End (Nacht 08.12.2026)
   if(new RegExp(`^until end of turn, you may play a card exiled with (?:${SELF}|this creature) without paying its mana cost$`, "i").test(p)) return [{t:"lobeliaPlay"}];
+  if(/^sacrifice that token at the beginning of the next upkeep$/i.test(p)) return [{t:"delaySacTok", when:"upkeep"}]; // Firion (Nacht 08.12.2026)
   if(/^tap target creature defending player controls$/i.test(p) && /If that creature has greater power than this creature, put a number of \+1\/\+1 counters on this creature equal to the difference/i.test(full || "")) return [{t:"shuriken"}]; // Conformer Shuriken (Nacht 08.12.2026)
   if(/^if that creature has greater power than this creature, put a number of \+1\/\+1 counters on this creature equal to the difference$/i.test(p)) return [{t:"skip"}];
   if(/^tap another target nonland permanent$/i.test(p) && /Its activated abilities can't be activated for as long as it remains tapped/i.test(full || "")) return [{t:"netTap"}]; // Braided Net (Nacht 08.12.2026)
@@ -9749,6 +9752,7 @@ async function runSteps(steps, src, ctx = {}){
         }
         ctx.much = k; act(`${src.n}: ${k} verbannte Karte(n) in den Friedhof`); commit(); break;
       }
+      case "delaySacTok": { const tk = ctx.last && ctx.last.tok ? ctx.last : (Array.isArray(ctx.lastMany) ? ctx.lastMany[ctx.lastMany.length - 1] : null); if(!tk) break; S.delayed = [...(S.delayed || []), {when:st.when, action:"sacrifice", u:tk.u, n:tk.n, src:src.n}]; act(`${src.n}: ${tk.n} wird zu Beginn des nächsten Versorgungssegments geopfert`); break; } // Firion (Nacht 08.12.2026)
       case "shuriken": { // Conformer Shuriken: Kreatur des Verteidigers tappen, bei grösserer Stärke +1/+1-Marken in Höhe der Differenz (Nacht 08.12.2026)
         const real = S.bf.find(x => x.u === src.u) || src;
         const t = await pickTarget(`${src.n}: Kreatur des Verteidigers tappen`, "target creature an opponent controls", false);
@@ -13797,6 +13801,7 @@ async function runSteps(steps, src, ctx = {}){
         let base = null, pid = me.id;
         if(/^target/i.test(st.who)){ const t = await pickTarget(`${src.n}: wovon eine Token-Kopie?`, st.who, false); if(!t || t.kind !== "card") break; base = t.card; pid = t.pid; }
         else base = st.who === "self" ? (S.bf.includes(src) ? src : null) : ctx.last;
+        if(!base && st.who === "it" && ctx.ev && ctx.ev.c && ctx.ev.c !== src && S.bf.includes(ctx.ev.c)) base = ctx.ev.c; // Firion: «copy of it» = die eingetretene Karte (Nacht 08.12.2026)
         if(!base && st.who === "it" && src && S.gy.includes(src)) base = src; // Vaultborn Tyrant: «copy of it» im Stirbt-Auslöser (Nacht 03.12.2026)
         if(!base) break;
         const info = pid === me.id ? base : ((S.deck || []).find(d => d.n === base.n) || base);
@@ -13805,7 +13810,7 @@ async function runSteps(steps, src, ctx = {}){
         if(st.xIs){ const xm = st.xIs.match(/^one plus the number of instant and sorcery spells you've cast this turn$/i); n = xm ? 1 + (S.isKey === turnKey() ? (S.isCount || 0) : 0) : (xExpr(st.xIs, src) || 1); }
         const made = [];
         const ex = String(st.except || ""), pt = ex.match(/it's an? (\d+)\/(\d+)/i), sub = ex.match(/(?:it's an? (?:\d+\/\d+ )?(?:[a-z]+ )?)?([A-Z]\w+) creature in addition to its other/), kwx = (ex.match(/it has ([a-z ]+?)(?:\.|$)/i) || [, ""])[1].split(/,\s*|\s+and\s+/).filter(Boolean).map(k => k[0].toUpperCase() + k.slice(1));
-        for(let i = 0; i < n; i++){ const c = newCard({n:base.n, img:base.img, back:base.back, type:(/^Token\b/.test(base.type || "") ? base.type : "Token " + (/it's an artifact in addition to its other types/i.test(ex) && !/\bArtifact\b/.test(base.type || "") ? "Artifact " : "") + (base.type || "")) + (sub ? " " + sub[1] : ""), o:info.o || "", mc:(base.mc || "") + (/ red /.test(" " + ex + " ") ? "{R}" : ""), cmc:base.cmc || 0, pw:pt ? +pt[1] : base.pwO ?? base.pw, tg:pt ? +pt[2] : base.tgO ?? base.tg, kw:[...new Set([...(base.kw || []), ...kwx])], tk:info.tk || [], tok:true}); S.bf.push(c); markOnMove(c, null, "bf"); ctx.last = c; made.push(c); }
+        for(let i = 0; i < n; i++){ const c = newCard({n:base.n, img:base.img, back:base.back, type:(/^Token\b/.test(base.type || "") ? base.type : "Token " + (/it's an artifact in addition to its other types/i.test(ex) && !/\bArtifact\b/.test(base.type || "") ? "Artifact " : "") + (base.type || "")) + (sub ? " " + sub[1] : ""), o:info.o || "", mc:(base.mc || "") + (/ red /.test(" " + ex + " ") ? "{R}" : ""), cmc:base.cmc || 0, pw:pt ? +pt[1] : base.pwO ?? base.pw, tg:pt ? +pt[2] : base.tgO ?? base.tg, kw:[...new Set([...(base.kw || []), ...kwx])], tk:info.tk || [], tok:true}); { const el = ex.match(/This Equipment's equip abilities cost \{(\d+)\} less to activate/i); if(el) c.equipLess = +el[1]; } /* Firion (Nacht 08.12.2026) */ S.bf.push(c); markOnMove(c, null, "bf"); ctx.last = c; made.push(c); }
         ctx.lastMany = made;
         act(`${src.n}: erzeugt ${n}× Token-Kopie von ${base.n}`);
         break;
@@ -14010,6 +14015,7 @@ function trigMatches(ab, src, ev){
   if(/^an opponent attacks you with two or more creatures$/i.test(cond) && /^draws their second card each turn, or casts their second spell each turn/i.test(ab.text || "")) return (ev.kind === "attackedYou" && (ev.n || 0) >= 2) || (ev.kind === "oppDraw" && ev.nth === 2) || (ev.kind === "oppCast" && ev.nth === 2);
   if(/^an opponent casts a spell with mana value, power, or toughness equal to the chosen number$/i.test(cond) || (/^an opponent casts a spell with mana value$/i.test(cond) && /^power, or toughness equal to the chosen number/i.test(ab.text || ""))){ if(ev.kind !== "oppCast" || !ev.c || src.chosen == null) return false; const n = +src.chosen; return [ev.c.cmc, ev.c.pw, ev.c.tg].some(v => v != null && +v === n); }
   if((m0 = cond.match(/^(you|an opponent) casts? an artifact, instant, or sorcery spell$/i))) return (m0[1].toLowerCase() === "you" ? ev.kind === "cast" : ev.kind === "oppCast") && !!ev.c && /\b(Artifact|Instant|Sorcery)\b/.test(ev.c.type || "");
+  { const nt = cond.match(/^a nontoken (Equipment|Aura|Vehicle|artifact|enchantment) you control enters$/i); if(nt) return ev.kind === "enter" && !ev.opp && !!ev.c && !ev.c.tok && S.bf.includes(ev.c) && (/^[a-z]/.test(nt[1]) ? new RegExp(`\\b${nt[1]}\\b`, "i").test(ev.c.type || "") : typeMatch(ev.c, nt[1])); } // Firion (Nacht 08.12.2026)
   if(/^a land you control enters tapped$/i.test(cond)) return ev.kind === "enter" && !ev.opp && !!ev.c && isLand(ev.c) && !!ev.c.tap;
   if(/^you attack with this creature and\/or your commander$/i.test(cond)) return ev.kind === "attack" && ev.first && (S.attacking || []).some(u => u === src.u || (S.bf.find(x => x.u === u) || {}).cmdr);
   if(ev.kind === "block") return (ev.c === src && new RegExp(`^(?:this creature|${SELF}) blocks$`, "i").test(cond)) || (/^a creature you control blocks$/i.test(cond) && S.bf.includes(ev.c));
@@ -14845,7 +14851,7 @@ function abilMenuItems(c, zone){
       })});
     }
     { const n = crewN(c); if(n && !crewedNow(c)) items.push({l:`Bemannen (Crew ${n})`, f:() => queued(() => crewVehicle(c, n))}); } // Nacht 05.12.2026
-    abs.filter(a => a.kind === "equip").forEach(a => items.push({l:`Ausrüsten ${puresteelOn() ? "{0}" : a.cost}`, f:() => queued(async () => { const t = await pickTarget(`${c.n} ausrüsten an …`, "target creature you control", false); if(!t) return; const fa = forgeFree(); if(puresteelOn()) act(`Metalcraft: Ausrüsten für {0}`); else if(fa){ S.forgeKey = turnKey(); act(`${fa.n}: erstes Ausrüsten in diesem Zug für {0}`); } else if(!(await payFor({n:`Ausrüsten ${c.n}`, mc:a.cost, type:"Ability"}))) return; c.eq = t.card.u; act(`rüstet ${t.card.n} mit ${c.n} aus`); commit(); })}));
+    abs.filter(a => a.kind === "equip").map(a => c.equipLess ? {...a, cost:lessGeneric(a.cost, c.equipLess)} : a).forEach(a => items.push({l:`Ausrüsten ${puresteelOn() ? "{0}" : a.cost}`, f:() => queued(async () => { const t = await pickTarget(`${c.n} ausrüsten an …`, "target creature you control", false); if(!t) return; const fa = forgeFree(); if(puresteelOn()) act(`Metalcraft: Ausrüsten für {0}`); else if(fa){ S.forgeKey = turnKey(); act(`${fa.n}: erstes Ausrüsten in diesem Zug für {0}`); } else if(!(await payFor({n:`Ausrüsten ${c.n}`, mc:a.cost, type:"Ability"}))) return; c.eq = t.card.u; act(`rüstet ${t.card.n} mit ${c.n} aus`); commit(); })}));
   }
   if(zone === "hand"){
     { const sm = noReminder(c.o || "").match(/^Suspend (\d+)\s*[—-]\s*((?:\{[^}]+\})+)/m); if(sm) items.push({l:`Suspend ${sm[1]} (${sm[2]})`, f:() => queued(() => suspendCard(c, +sm[1], sm[2]))}); } // Nacht 05.12.2026

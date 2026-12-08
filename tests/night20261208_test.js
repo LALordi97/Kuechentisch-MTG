@@ -342,5 +342,20 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     await clickCard('Gemahlener Troll'); await wait(100); if(open()) await click('Weiter'); await wait(150); await drain();
     check(S().bf.some(c => c.n === 'Gemahlener Troll') && S().gy.some(c => c.n === 'Gemahlener Elf'), 'Grave-Reaver: Troll ins Spiel, Elf bleibt im Friedhof'); }
 
+  // ---- Paket 15: Firion ----
+  ["Firion, Wild Rose Warrior"].forEach(isAuto);
+  await reset(); {
+    const fi = C('Firion, Wild Rose Warrior', {pw:3, tg:3}); put(fi);
+    const sw = N('Langschwert', 'Artifact — Equipment', 'Equipped creature gets +2/+0.\nEquip {3}', {mc:'{2}', cmc:2}); S().hand.push(sw); w.__sw = sw;
+    ev('moveCard(window.__sw.u, "bf"); commit()'); await wait(400); await drain();
+    const tk = S().bf.find(c => c.tok && c.n === 'Langschwert');
+    check(!!tk && tk.equipLess === 2, `Firion: Token-Kopie mit Ausrüsten {2} billiger (${tk && tk.equipLess})`);
+    w.__tk = tk; const items = ev('abilMenuItems(window.__tk, "bf")') || [];
+    check(items.some(i => /Ausrüsten \{1\}/.test(i.l || '')), `Firion: Menü zeigt «Ausrüsten {1}» (${items.map(i => i.l).filter(l => /Ausr/.test(l)).join(',')})`);
+    check((ev('S.delayed') || []).some(x => x.when === 'upkeep' && x.u === tk.u && x.action === 'sacrifice'), 'Firion: Token wird beim nächsten Versorgungssegment geopfert');
+    ev('runDelayed("upkeep", false)'); await wait(50);
+    check(!S().bf.includes(tk) && S().bf.includes(sw), 'Firion: Token im nächsten Versorgungssegment geopfert, Original bleibt'); }
+  check(ev('lessGeneric("{3}{R}", 2)') === '{1}{R}' && ev('lessGeneric("{1}", 2)') === '{0}', 'lessGeneric: {3}{R} −2 = {1}{R}, {1} −2 = {0}');
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
