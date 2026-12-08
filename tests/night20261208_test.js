@@ -439,5 +439,23 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     w.__si = si; ev('moveCard(window.__si.u, "hand"); commit()'); await wait(50);
     check(si.n === 'Sunfrill Imitator' && Number(si.pw) === 3, `Sunfrill: auf der Hand wieder normal (${si.pw})`); }
 
+  // ---- Paket 21: Muldrotha ----
+  ["Muldrotha, the Gravetide"].forEach(isAuto);
+  await reset(); {
+    const mu = C('Muldrotha, the Gravetide', {pw:6, tg:6}); put(mu); ev('S.muld = null; S.landsPlayed = 0; S.castLock = null');
+    const cr = N('Grab-Elf', 'Creature — Elf', '', {pw:1, tg:1, mc:'{0}', cmc:0}), cr2 = N('Grab-Bär', 'Creature — Bear', '', {pw:2, tg:2, mc:'{0}', cmc:0}), ac = N('Grab-Stein', 'Artifact Creature — Golem', '', {pw:1, tg:1, mc:'{0}', cmc:0});
+    S().gy.push(cr, cr2, ac); ev('commit()');
+    const menu = c => { w.__c = c; return (ev('abilMenuItems(window.__c, "gy")') || []).map(i => i.l); };
+    check(menu(cr).includes('Wirken (Muldrotha)'), `Muldrotha: Kreatur im Friedhof hat «Wirken (Muldrotha)» (${menu(cr).join(',')} | ${ev('TURN.active === me.id')})`);
+    w.__c = cr; ev('abilMenuItems(window.__c, "gy").find(i => i.l === "Wirken (Muldrotha)").f()'); await wait(400);
+    for(let i = 0; i < 4 && open(); i++){ if(!(await click('Bezahlen')) && !(await click('OK')) && !(await click('Ja'))) break; await wait(150); }
+    await drain();
+    w.__cr = cr; check(S().bf.includes(cr), `Muldrotha: Elf aus dem Friedhof gewirkt (${JSON.stringify(ev('findCard(window.__cr.u) && findCard(window.__cr.u).z'))} ${open() && d.querySelector('#modalBox').textContent.slice(0,150)})`);
+    check(!menu(cr2).includes('Wirken (Muldrotha)'), 'Muldrotha: zweite Kreatur in diesem Zug nicht mehr');
+    check(menu(ac).includes('Wirken (Muldrotha)'), 'Muldrotha: Artefaktkreatur noch als Artefakt möglich');
+    ev('TURN.active = BOT_ID');
+    check(!menu(ac).includes('Wirken (Muldrotha)'), 'Muldrotha: nicht im Zug eines anderen Spielers');
+    ev('TURN.active = me.id'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
