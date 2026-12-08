@@ -736,7 +736,7 @@ function startGame(){
   const comps = companionCandidates();
   S.deck.forEach(t => { if(t.sb || comps.includes(t)) return; if(t.attr || /\bAttraction\b/.test(t.type || "")){ const a = newCard(t); a.lights = t.lights; attr.push(a); return; } (t.cmdr ? cz : lib).push(newCard(t)); });
   S.wished = []; S.gameSpells = 0; S.blessing = false; S.lostAnnounced = false; S.decked = false;
-  Object.assign(S, {library:shuffle(lib), hand:[], bf:[], gy:[], ex:[], cz, st:[], poison:0, cmd:{}, turn:0, speed:0, speedKey:null, rebound:[], fogs:[], tamiyoU:null, stagger:[], life: cz.length ? 40 : 20, startLife: cz.length ? 40 : 20, pool:emptyPoolObj(), marks:{E:0, XP:0, RAD:0}, pregameDone:false, pregameRev:[], emblems:[], attrDeck:shuffle(attr), compUsed:false, lifeLock:null, protect:null, delayed:[], locks:[]});
+  Object.assign(S, {library:shuffle(lib), hand:[], bf:[], gy:[], ex:[], cz, st:[], poison:0, cmd:{}, turn:0, speed:0, speedKey:null, rebound:[], fogs:[], tamiyoU:null, stagger:[], ringN:0, life: cz.length ? 40 : 20, startLife: cz.length ? 40 : 20, pool:emptyPoolObj(), marks:{E:0, XP:0, RAD:0}, pregameDone:false, pregameRev:[], emblems:[], attrDeck:shuffle(attr), compUsed:false, lifeLock:null, protect:null, delayed:[], locks:[]});
   lifeLogReset();
   pickCompanion(comps[0] || null, false);
   const sbN = S.deck.filter(t => t.sb).length;
@@ -6653,6 +6653,9 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^(?:you may )?have it become a copy of another target ([A-Z]\w+) you control, except its name is (.+?) and it has this ability$/i))) return [{t:"selfCopyKeep", ty:m[1], name:m[2], may:/^you may/i.test(p)}]; // Sunfrill Imitator (Nacht 08.12.2026)
   if(/^(?:you may )?cast target instant or sorcery card from your graveyard$/i.test(p) && /If that spell would be put into your graveyard, exile it instead\. Do this only once each turn/i.test(full || "")) return [{t:"emetCast"}]; // Emet-Selch (Nacht 08.12.2026)
   if(/^(if that spell would be put into your graveyard, exile it instead|do this only once each turn)$/i.test(p) && /cast target instant or sorcery card from your graveyard/i.test(full || "")) return [{t:"skip"}];
+  if((m = p.match(new RegExp(`^[Ii]f (?:${SELF}|it) is an? ([A-Z]\\w+), it becomes an? ([A-Z][A-Za-z ]+?) with (?:base power and toughness (\\d+)\\/(\\d+) and ([a-z ,]+)|"(.+)")$`)))) return [{t:"levelBecome", need:m[1], types:m[2], pw:m[3] != null ? +m[3] : null, tg:m[4] != null ? +m[4] : null, gains:m[5] || null, gainsText:m[6] || null}]; // Frodo, Sauron's Bane (Nacht 08.12.2026)
+  if((m = p.match(/^that player loses the game if the Ring has tempted you (\w+) or more times this game$/i)) && /Otherwise, the Ring tempts you/i.test(full || "")) return [{t:"ringLose", n:nWord(m[1]) || +m[1] || 4}]; // Frodo als Rogue
+  if(/^otherwise, the Ring tempts you$/i.test(p) && /loses the game if the Ring has tempted you/i.test(full || "")) return [{t:"skip"}];
   if(/^there's an additional combat phase after this phase$/i.test(p)) return [{t:"extraCombatHere"}]; // Moraug (Nacht 08.12.2026)
   if(/^at the beginning of that combat, untap all creatures you control$/i.test(p)) return [{t:"xCombatUntapNote"}];
   if(/^choose target nonland permanent card in your graveyard$/i.test(p) && /If you haven't cast a spell this turn, you may cast that card\. If you do, you can't cast additional spells this turn/i.test(full || "")) return [{t:"conduit"}]; // Conduit of Worlds (Nacht 08.12.2026)
@@ -9787,6 +9790,11 @@ async function runSteps(steps, src, ctx = {}){
         applyCopy(c, t.card, me.id, {}); c.n = st.name; if(line && !String(c.o || "").includes(line)) c.o = (c.o ? c.o + "\n" : "") + line; delete c._ab; delete c._abO;
         act(`${st.name} wird eine Kopie von ${t.card.n} (Name und Angriffs-Fähigkeit bleiben)`); commit(); break;
       }
+      case "ringLose": { // Frodo als Rogue: Spieler verliert, wenn der Ring dich N-mal versucht hat, sonst versucht dich der Ring (Nacht 08.12.2026)
+        const pid = ctx.pid || (ctx.ev && ctx.ev.pid) || (liveOpps().length === 1 ? liveOpps()[0].id : null);
+        if((S.ringN || 0) >= st.n && pid && pid !== me.id){ const life = isBotId(pid) ? botOf(pid).life : Number((others[pid] || {}).life) || 0; hitOpponent(pid, {kind:"loss", amount:Math.max(1, life), src:src.n}); act(`${src.n}: der Ring hat dich ${S.ringN}-mal versucht – ${oppByPid(pid)} verliert das Spiel`); commit(); break; }
+        S.ringN = (S.ringN || 0) + 1; act(`${src.n}: der Ring führt dich in Versuchung (${S.ringN}. Mal)`); abilEvent({kind:"ringTempts"}); break;
+      }
       case "emetCast": { // Emet-Selch: einmal pro Zug Spontanzauber/Hexerei aus dem Friedhof wirken (Manakosten, −{2} je Emet-Selch), danach ins Exil (Nacht 08.12.2026)
         const key = `${turnKey()}|${src.u}`; if(S.emetKey === key){ act(`${src.n}: diesen Zug schon genutzt`); break; }
         const list = S.gy.filter(c => /\b(Instant|Sorcery)\b/.test(c.type || ""));
@@ -12346,7 +12354,7 @@ async function runSteps(steps, src, ctx = {}){
       case "emergence": { const opts = [...S.bf.filter(c => !c.fd && isCreature(c)), ...S.hand.filter(c => isCreature(c))]; if(!opts.length){ act(`${src.n}: keine Kreatur gewählt`); break; }
         const p = await pickCards(`${src.n}: Kreatur wählen oder Kreaturenkarte aus der Hand zeigen`, opts, 1, {}); const c = (p && p[0]) || opts[0]; const n = Math.max(0, S.bf.includes(c) ? power(c) : (Number(c.pw) || 0)); act(`${src.n}: ${S.bf.includes(c) ? "wählt" : "zeigt"} ${c.n} (Stärke ${n})`);
         const t = await pickTarget(`${src.n}: ${n} Schaden an …`, "target creature", false); if(!t) break; ctx.target = t; damageTarget(t, n, src); commit(); break; }
-      case "ringTempt": { act(`${src.n}: der Ring führt dich in Versuchung`); abilEvent({kind:"ringTempts"}); break; }
+      case "ringTempt": { S.ringN = (S.ringN || 0) + 1; act(`${src.n}: der Ring führt dich in Versuchung (${S.ringN}. Mal)`); abilEvent({kind:"ringTempts"}); break; }
       case "nineLives": { const n = Math.max(0, (src.revival || 0) - 1); S.delayed = Array.isArray(S.delayed) ? S.delayed : []; S.delayed.push({when:"end", action:"gyBackCtr", u:src.u, n:src.n, src:src.n, ctr:n, cn:"revival"}); act(`${src.n}: kommt am Beginn des nächsten Endsegments mit ${n} Wiederbelebungsmarke(n) zurück`); break; }
       // Nacht 26.11.2026 (2)
       case "kefka": { const ts = new Set();

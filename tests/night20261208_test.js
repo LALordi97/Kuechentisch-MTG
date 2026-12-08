@@ -495,5 +495,24 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(S().gy.includes(dv2), 'Emet-Selch: nur einmal pro Zug');
     w.__dv2 = dv2; w.__dv2._fromZone = 'gy'; check(ev('costMods(window.__dv2).less') === 2 || JSON.stringify(ev('costMods(window.__dv2)')).includes('Emet'), `Emet-Selch: Zauber aus dem Friedhof kosten {2} weniger (${JSON.stringify(ev('costMods(window.__dv2)'))})`); }
 
+  // ---- Paket 24: Frodo, Sauron's Bane ----
+  const runTrig = async (c, re, ctx = {}) => { const a = ev('parseAbilities')(c).find(x => x.kind === 'trig' && re.test((x.line || '') + ' ' + (x.text || ''))); if(!a) throw new Error('Auslöser fehlt: ' + c.n); const pr = ev('runAbility')(c, a, ctx); await wait(150); return pr; };
+  ["Frodo, Sauron's Bane"].forEach(isAuto);
+  await reset(); {
+    ev('S.ringN = 0');
+    const fr = C("Frodo, Sauron's Bane", {pw:1, tg:2}); put(fr);
+    await run(fr, /becomes a Halfling Rogue/); await drain();
+    check(ev('typeMatch')(fr, 'Citizen') && !ev('typeMatch')(fr, 'Rogue'), 'Frodo: als Citizen bewirkt die Rogue-Stufe nichts');
+    await run(fr, /becomes a Halfling Scout/); await drain();
+    check(ev('typeMatch')(fr, 'Scout') && pt(fr) === '2/3' && kw(fr, 'lifelink'), `Frodo: Halfling Scout 2/3 mit Lebensverknüpfung (${fr.type} ${pt(fr)})`);
+    await run(fr, /becomes a Halfling Rogue/); await drain();
+    check(ev('typeMatch')(fr, 'Rogue') && !!abil(fr, /loses the game if the Ring/), 'Frodo: Rogue mit Kampfschaden-Auslöser');
+    w.__fr = fr; check(ev('cardCheck(window.__fr).status') === 'auto', `Frodo als Rogue: automatisch (${ev('cardCheck(window.__fr).status')})`);
+    await runTrig(fr, /loses the game if the Ring/, {pid:BID, ev:{kind:'combatDamage', c:fr, pid:BID, much:2}}); await drain();
+    check(ev('S.ringN') === 1 && ev('BOT.life') > 0, `Frodo: ohne vier Versuchungen versucht dich der Ring (${ev('S.ringN')})`);
+    ev('S.ringN = 4');
+    await runTrig(fr, /loses the game if the Ring/, {pid:BID, ev:{kind:'combatDamage', c:fr, pid:BID, much:2}}); await drain();
+    check(ev('BOT.life') <= 0, `Frodo: nach vier Versuchungen verliert die KI (${ev('BOT.life')})`); ev('S.ringN = 0'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
