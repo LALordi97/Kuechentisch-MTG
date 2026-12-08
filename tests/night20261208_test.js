@@ -426,5 +426,18 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(ev('S.pool.R') === 4, `Ozai: Firebending 4 beim Angriff (${ev('S.pool.R')})`);
     ev('S.pool = emptyPoolObj()'); }
 
+  // ---- Paket 20: Sunfrill Imitator ----
+  ["Sunfrill Imitator"].forEach(isAuto);
+  await reset(); {
+    const si = C('Sunfrill Imitator', {pw:3, tg:3}); put(si);
+    const rex = N('Grosser Rex', 'Creature — Dinosaur', 'Trample', {pw:7, tg:6, kw:['Trample']}); put(rex);
+    w.__e = {kind:'attack', c:si}; ev('abilEvent(window.__e)'); await wait(250);
+    if(open() && !cardsShown().length) await click('Ja'); await wait(150);
+    await clickCard('Grosser Rex'); await wait(200); await drain();
+    check(si.n === 'Sunfrill Imitator' && pt(si) === '7/6' && kw(si, 'trample'), `Sunfrill: Kopie des Rex mit eigenem Namen (${si.n} ${pt(si)})`);
+    check(!!abil(si, /become a copy of another target Dinosaur/), 'Sunfrill: behält die Angriffs-Fähigkeit');
+    w.__si = si; ev('moveCard(window.__si.u, "hand"); commit()'); await wait(50);
+    check(si.n === 'Sunfrill Imitator' && Number(si.pw) === 3, `Sunfrill: auf der Hand wieder normal (${si.pw})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
