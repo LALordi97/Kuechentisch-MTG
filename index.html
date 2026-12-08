@@ -6614,6 +6614,7 @@ function matchStep2(p, src, full, SELF){
   const repeat = /repeat this process/i.test(full || "");
   p = p.replace(/^(he|she) deals /i, "it deals ");
   if(/They put two \+1\/\+1 counters on a creature they control\. Choose a second player to draw a card\. Then choose a third player to create two Treasure tokens/i.test(full || "")){ if(/^choose a player$/i.test(p)) return [{t:"gluntch"}]; if(/^(they put two \+1\/\+1 counters on a creature they control|choose a second player to draw a card|(?:then )?choose a third player to create two treasure tokens)$/i.test(p)) return [{t:"skip"}]; } // Gluntch, the Bestower (Nacht 08.12.2026)
+  if(/^(?:that player shuffles, then draws a card for each card exiled from their hand this way|that player shuffles|(?:then )?(?:that player )?draws a card for each card exiled from their hand this way)$/i.test(p) && /any number of cards with (?:that name|the same name as that (?:permanent|creature))/i.test(full || "")) return [{t:"skip"}];
   // Nacht 06.12.2026
   if(/^each player shuffles the cards from their hand into their library$/i.test(p) && /then draws that many cards/i.test(full || "")) return [{t:"psyche"}]; // Molten Psyche
   if(/^(?:then )?draws that many cards$/i.test(p) && /^Each player shuffles the cards from their hand into their library, then draws that many cards/im.test(full || "")) return [{t:"skip"}];
@@ -7799,6 +7800,9 @@ function matchStep2(p, src, full, SELF){
   // Zerstören / Verbannen / Zurückschicken / Tappen
   if(/^put each card exiled with this (?:artifact|enchantment|creature) into its owner's graveyard$/i.test(p) && /until this (?:artifact|enchantment|creature) leaves the battlefield/i.test((src && src.o) || full || "")) return [{t:"holdToGy"}]; // Pinnacle Starcage (Nacht 08.12.2026)
   if(/^(?:then )?create a 2\/2 colorless Robot artifact creature token for each card put into a graveyard this way$/i.test(p) && /Put each card exiled with this artifact into its owner's graveyard/i.test(full || "")) return [{t:"token", n:"that many", tapped:false, desc:"2/2 colorless Robot artifact creature", extra:""}];
+  if(/^if evidence was collected, exile a card from an opponent's graveyard$/i.test(p)) return [{t:"gyExile", who:"", n:1, oppOnly:true, ifCond:"evidence was collected"}]; // Deadly Cover-Up (Nacht 08.12.2026)
+  if(/^(?:then )?search its owner's graveyard, hand, and library for any number of cards with that name and exile them$/i.test(p) && /If evidence was collected, exile a card from an opponent's graveyard/i.test(full || "")) return [{t:"sameNameExile", ifCond:"evidence was collected"}];
+  if(/^search its controller's graveyard, hand, and library for any number of cards with the same name as that (?:permanent|creature)(?: card)? and exile them$/i.test(p)) return [{t:"sameNameExile"}]; // The End (Nacht 08.12.2026)
   if(/^tap another target nonland permanent$/i.test(p) && /Its activated abilities can't be activated for as long as it remains tapped/i.test(full || "")) return [{t:"netTap"}]; // Braided Net (Nacht 08.12.2026)
   if(/^its activated abilities can't be activated for as long as it remains tapped$/i.test(p)) return [{t:"skip"}];
   if(/^put a shadow counter on target creature$/i.test(p)) return [{t:"choose", who:"target creature"}, {t:"lastKwc", kw:"shadow"}]; // Minas Morgul (Nacht 08.12.2026)
@@ -9707,6 +9711,25 @@ async function runSteps(steps, src, ctx = {}){
         }
         ctx.much = k; act(`${src.n}: ${k} verbannte Karte(n) in den Friedhof`); commit(); break;
       }
+      case "sameNameExile": { // The End, Deadly Cover-Up: alle Karten mit diesem Namen aus Friedhof, Hand, Bibliothek ins Exil; für Hand-Karten ziehen (Nacht 08.12.2026)
+        let pid = null, name = null;
+        if(ctx.sameName){ pid = ctx.sameName.pid; name = ctx.sameName.name; }
+        else if(ctx.target && ctx.target.kind === "card" && ctx.target.card){ pid = ctx.target.mine ? me.id : ctx.target.pid; name = ctx.target.card.n; }
+        if(!pid || !name || ctx.target && ctx.target.card && ctx.target.card.tok && !ctx.sameName){ if(!name) manual.push(st.src || "gleichnamige Karten verbannen"); break; }
+        const nm = String(name).toLowerCase(), hit = c => c && (String(c.n).toLowerCase() === nm || String(c.n).split(" // ")[0].toLowerCase() === nm);
+        if(pid === me.id){
+          let fromHand = 0, k = 0;
+          [...S.gy.filter(hit), ...S.hand.filter(hit), ...S.library.filter(hit)].forEach(c => { if(S.hand.includes(c)) fromHand++; moveCard(c.u, "ex"); k++; });
+          S.library = shuffle(S.library); if(fromHand) draw(fromHand);
+          act(`${src.n}: ${k}× «${name}» von dir verbannt${fromHand ? `, du ziehst ${fromHand}` : ""}`);
+        } else if(liveOpps().some(o => o.id === pid)){
+          const r = await requestOpp(pid, {kind:"nameZones", name, src:src.n});
+          const us = (r && Array.isArray(r.cards) ? r.cards : []).map(c => c.u);
+          const g = await requestOpp(pid, {kind:"exileNamed", us, src:src.n});
+          act(`${src.n}: ${us.length}× «${name}» von ${oppByPid(pid)} verbannt${g && g.drew ? ` – zieht ${g.drew} Karte(n)` : ""}`);
+        }
+        commit(); break;
+      }
       case "netTap": { // Braided Net: tappen, aktivierte Fähigkeiten gesperrt, solange getappt (Nacht 08.12.2026)
         let t = await pickTarget(`${src.n}: tappen`, "target nonland permanent", false);
         if(t && t.mine && t.card === src){ toast(`${src.n}: Ziel muss eine andere bleibende Karte sein.`); t = null; }
@@ -11019,13 +11042,13 @@ async function runSteps(steps, src, ctx = {}){
       case "gyExile": {
         const f = cardFilter(st.who || "card");
         const res = await abilModal(`${src.n}: Karte aus einem Friedhof ins Exil`, (box, done) => {
-          const groups = [{label:"Dein Friedhof", pid:me.id, cards:S.gy.filter(f)}, ...liveOpps().map(o => ({label:`Friedhof von ${o.name}`, pid:o.id, cards:(Array.isArray(others[o.id].gy) ? others[o.id].gy : []).filter(c => c && f(c))}))];
+          const groups = [{label:"Dein Friedhof", pid:me.id, cards:st.oppOnly ? [] : S.gy.filter(f)}, ...liveOpps().map(o => ({label:`Friedhof von ${o.name}`, pid:o.id, cards:(Array.isArray(others[o.id].gy) ? others[o.id].gy : []).filter(c => c && f(c))}))];
           groups.forEach(g => { if(!g.cards.length) return; box.append(Object.assign(document.createElement("h3"), {textContent:g.label})); const grid = document.createElement("div"); grid.className = "grid z-modal"; g.cards.forEach(c => grid.append(miniCard(c, g.pid === me.id, () => done({pid:g.pid, card:c})))); box.append(grid); });
           if(!groups.some(g => g.cards.length)) box.append(Object.assign(document.createElement("p"), {className:"muted", textContent:"Alle Friedhöfe sind leer."}));
           box.append(btn("Keine", () => done(null), "small"));
         });
         if(!res) break;
-        ctx.last = res.card;
+        ctx.last = res.card; ctx.sameName = {pid:res.pid, name:res.card.n}; // Deadly Cover-Up (Nacht 08.12.2026)
         let info = res.pid === me.id ? res.card : null;
         if(res.pid === me.id){ moveCard(res.card.u, "ex"); act(`${src.n}: verbannt ${res.card.n} aus deinem Friedhof`); }
         else { const r = await requestOpp(res.pid, {kind:"gyExile", u:res.card.u, src:src.n}); info = r && r.card ? {...res.card, ...r.card} : res.card; act(`${src.n}: verbannt ${res.card.n} aus dem Friedhof von ${oppByPid(res.pid)}`); }

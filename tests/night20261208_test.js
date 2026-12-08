@@ -209,5 +209,32 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const pr2 = run(bn, /Tap another target nonland permanent/); await wait(100); await clickCard('Mein Stab'); await wait(150); await drain(); await pr2;
     check(mine.tap && mine.netLock, 'Braided Net: eigene Karte getappt und gesperrt'); }
 
+  // ---- Paket 7: The End, Deadly Cover-Up ----
+  ["The End", "Deadly Cover-Up"].forEach(isAuto);
+  await reset(); {
+    opp('Goblin Guide', {pw:2, tg:2});
+    ev('BOT.gy.push(newCard({n:"Goblin Guide", type:"Creature — Goblin", o:""})); BOT.hand.push(newCard({n:"Goblin Guide", type:"Creature — Goblin", o:""}), newCard({n:"Shock", type:"Instant", o:""})); BOT.library.push(newCard({n:"Goblin Guide", type:"Creature — Goblin", o:""})); botChanged(); commit()');
+    const h0 = ev('BOT.hand.length'), l0 = ev('BOT.library.length');
+    const te = C('The End'); const pr = ss(te, T['The End'].o.split('\n')[1]); await wait(150);
+    await clickCard('Goblin Guide'); await wait(200); await drain(); await pr;
+    const cnt = z => ev(`BOT.${z}.filter(c => c.n === "Goblin Guide").length`);
+    check(cnt('bf') === 0 && cnt('gy') === 0 && cnt('hand') === 0 && cnt('library') === 0, `The End: alle Goblin Guide weg (bf ${cnt('bf')}, gy ${cnt('gy')}, hand ${cnt('hand')}, lib ${cnt('library')})`);
+    check(cnt('ex') === 4, `The End: vier Goblin Guide im Exil (${cnt('ex')})`);
+    check(ev('BOT.hand.length') === h0, `The End: KI zieht eine Karte für die Hand-Karte (${ev('BOT.hand.length')}/${h0})`); }
+  await reset(); {
+    ev('BOT.gy.push(newCard({n:"Lightning Bolt", type:"Instant", o:""})); BOT.hand.push(newCard({n:"Lightning Bolt", type:"Instant", o:""})); botChanged(); commit()');
+    const myC = N('Mein Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(myC); opp('KI Bär');
+    const dc = C('Deadly Cover-Up'); dc.evidence = true;
+    const pr = ss(dc, T['Deadly Cover-Up'].o.split('\n')[1]); await wait(150);
+    check(!cardsShown().some(t => /Mein Bär/.test(t)), 'Deadly Cover-Up: nur Friedhöfe der Gegner');
+    await clickCard('Lightning Bolt'); await wait(200); await drain(); await pr;
+    check(!S().bf.includes(myC) && !ev('BOT.bf.some(c => c.n === "KI Bär")'), 'Deadly Cover-Up: alle Kreaturen zerstört');
+    check(ev('BOT.ex.filter(c => c.n === "Lightning Bolt").length') === 2 && !ev('BOT.hand.some(c => c.n === "Lightning Bolt")'), 'Deadly Cover-Up: beide Lightning Bolt im Exil'); }
+  await reset(); {
+    ev('BOT.gy.push(newCard({n:"Lightning Bolt", type:"Instant", o:""})); botChanged(); commit()'); opp('KI Bär');
+    const dc = C('Deadly Cover-Up'); dc.evidence = false;
+    const pr = ss(dc, T['Deadly Cover-Up'].o.split('\n')[1]); await wait(200); await drain(); await pr;
+    check(ev('BOT.gy.some(c => c.n === "Lightning Bolt")'), 'Deadly Cover-Up ohne Beweise: Friedhof bleibt'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
