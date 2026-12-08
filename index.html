@@ -7824,6 +7824,8 @@ function matchStep2(p, src, full, SELF){
   if(/^((?:you may )?look at and play those cards for as long as they remain exiled|if you cast a spell this way, you may spend mana as though it were mana of any type to cast it)$/i.test(p) && /Target opponent exiles the top X cards of their library face down/i.test(full || "")) return [{t:"skip"}];
   if(/^look at the top card of each opponent's library and exile those cards face down$/i.test(p)) return [{t:"lobeliaEx"}]; // Lobelia, Defender of Bag End (Nacht 08.12.2026)
   if(new RegExp(`^until end of turn, you may play a card exiled with (?:${SELF}|this creature) without paying its mana cost$`, "i").test(p)) return [{t:"lobeliaPlay"}];
+  if(/^tap target creature defending player controls$/i.test(p) && /If that creature has greater power than this creature, put a number of \+1\/\+1 counters on this creature equal to the difference/i.test(full || "")) return [{t:"shuriken"}]; // Conformer Shuriken (Nacht 08.12.2026)
+  if(/^if that creature has greater power than this creature, put a number of \+1\/\+1 counters on this creature equal to the difference$/i.test(p)) return [{t:"skip"}];
   if(/^tap another target nonland permanent$/i.test(p) && /Its activated abilities can't be activated for as long as it remains tapped/i.test(full || "")) return [{t:"netTap"}]; // Braided Net (Nacht 08.12.2026)
   if(/^its activated abilities can't be activated for as long as it remains tapped$/i.test(p)) return [{t:"skip"}];
   if(/^put a shadow counter on target creature$/i.test(p)) return [{t:"choose", who:"target creature"}, {t:"lastKwc", kw:"shadow"}]; // Minas Morgul (Nacht 08.12.2026)
@@ -8788,6 +8790,7 @@ const TWINFLAME_RE = /^If a source you control would deal damage to an opponent 
 const VSOCIAL_RE = /^As long as an opponent lost life this turn, each other ([A-Z][a-z]+) you control enters with an additional \+1\/\+1 counter on it\.?$/m; // Vampire Socialite (manaEnter)
 const WATER_RE = /^If an opponent would mill one or more cards, they mill that many cards plus (\w+) instead\.?$/m; // The Water Crystal (requestOpp)
 const GRANT_EQ_RE = /^Equipped creature has "(\{[^"]+?\}: [^"]+)"\.?$/m; // Umbral Mantle (grantedActs)
+const GRANT_EQ_TRIG_RE = /^Equipped creature has "(Whenever this creature attacks, tap target creature defending player controls\. If that creature has greater power than this creature, put a number of \+1\/\+1 counters on this creature equal to the difference\.)"\.?$/m; // Conformer Shuriken (Nacht 08.12.2026)
 const GRANT_EQ2_RE = /^Equipped creature has "(\{[^"]+?\}: [^"]+)" and "(Whenever [^"]+)"\.?$/m; // Thornbite Staff (Nacht 06.12.2026): Fähigkeit und Auslöser
 const EQ_MANA_RE = /^Equipped creature gets [+-]\d+\/[+-]\d+ and has ([a-z ]+?) and "\{T\}: Add \{([WUBRGC])\}\."\.?$/m; // Summoning Materia (Nacht 08.12.2026): Schlüsselwort und Mana-Fähigkeit
 const MATERIA_TOP_RE = /^As long as this Equipment is attached to a creature, you may cast creature spells from the top of your library\.?$/m; // Summoning Materia
@@ -9734,6 +9737,16 @@ async function runSteps(steps, src, ctx = {}){
           else if(h.pid && liveOpps().some(o => o.id === h.pid)){ const r = await requestOpp(h.pid, {kind:"exToGy", n:h.n, src:src.n}); if(!r || r.ok !== false) k++; }
         }
         ctx.much = k; act(`${src.n}: ${k} verbannte Karte(n) in den Friedhof`); commit(); break;
+      }
+      case "shuriken": { // Conformer Shuriken: Kreatur des Verteidigers tappen, bei grösserer Stärke +1/+1-Marken in Höhe der Differenz (Nacht 08.12.2026)
+        const real = S.bf.find(x => x.u === src.u) || src;
+        const t = await pickTarget(`${src.n}: Kreatur des Verteidigers tappen`, "target creature an opponent controls", false);
+        if(!t || t.kind !== "card" || t.mine) break;
+        const diff = power(t.card) - power(real);
+        hitOpponent(t.pid, {kind:"tap", card:t.card.u, src:src.n});
+        if(diff > 0 && S.bf.includes(real)){ real.c = (real.c || 0) + plusCtrN(real, diff); abilEvent({kind:"countersOn", c:real}); act(`${src.n}: ${t.card.n} getappt, ${diff} +1/+1-Marke(n) auf ${real.n}`); }
+        else act(`${src.n}: ${t.card.n} getappt`);
+        commit(); break;
       }
       case "robbery": { // Outrageous Robbery: oberste X Karten eines Gegners verdeckt ins Exil, ich darf sie dauerhaft spielen, Mana beliebiger Art (Nacht 08.12.2026)
         const X = ctx.X ?? (await needX()); const t = await pickTarget(`${src.n}: welcher Gegner?`, "target opponent", false); if(!t || !t.pid || t.pid === me.id) break;
@@ -14437,6 +14450,7 @@ function abilEvent(ev, extraSrc){
   // Eminence: wirkt auch aus der Kommandozone (Nacht 23.11.2026)
   (S.cz || []).forEach(src => { if(!src || srcs.includes(src)) return; const em = String(src.o || "").split("\n").filter(l => /^Eminence — /.test(l)).map(l => l.replace(/^Eminence — /, "").trim()); if(!em.length) return;
     parseAbilities(src).forEach(ab => { if(ab.kind === "trig" && em.some(l => l.startsWith(String(ab.line || ab.text || "").slice(0, 25)) || String(ab.line || "").includes(l.slice(0, 25))) && trigMatches(ab, src, ev)) fire.push({src, ab}); }); });
+  S.bf.forEach(x => { if(x.fd || !x.eq) return; const tm = String(x.o || "").match(GRANT_EQ_TRIG_RE); const e = tm && S.bf.find(y => y.u === x.eq); if(!e || !isCreature(e)) return; const fake = newCard({...e, o:tm[1]}); fake.u = e.u; parseAbilities(fake).forEach(ab => { if(ab.kind === "trig" && trigMatches(ab, fake, ev.c === e ? {...ev, c:fake} : ev)) fire.push({src:fake, ab}); }); }); // Conformer Shuriken (Nacht 08.12.2026)
   S.bf.forEach(x => { if(x.fd || !x.eq) return; const tm = String(x.o || "").match(GRANT_EQ2_RE); const e = tm && S.bf.find(y => y.u === x.eq); if(!e) return; const fake = newCard({n:e.n, type:e.type, o:tm[2]}); fake.u = e.u; parseAbilities(fake).forEach(ab => { if(ab.kind === "trig" && trigMatches(ab, fake, ev)) fire.push({src:fake, ab}); }); }); // Thornbite Staff (Nacht 06.12.2026)
   S.bf.forEach(x => { if(x.fd || !x.eq || !GHASTLORD_RE.test(x.o || "")) return; const e = S.bf.find(y => y.u === x.eq); if(!e) return; // Helm of the Ghastlord (Nacht 06.12.2026): je Farbe ein verliehener Auslöser
     String(x.o).split("\n").forEach(l => { const hm = l.match(HELM_LINE_RE); if(!hm || !colorsOfMc(e.mc).includes(COLW[hm[1].toLowerCase()])) return; const fake = newCard({n:e.n, type:e.type, o:hm[4]}); fake.u = e.u; parseAbilities(fake).forEach(ab => { if(ab.kind === "trig" && trigMatches(ab, fake, ev)) fire.push({src:fake, ab}); }); }); });
@@ -15023,7 +15037,7 @@ function oppDrawScan(){
 const HANDLED_STATIC = [
   DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
   /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,
-  VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, INNKEEPER_WARD_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026
+  VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, INNKEEPER_WARD_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, GRANT_EQ_TRIG_RE, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026
   NO_GAIN_ALL_RE, NO_GAIN_OPP_RE, NO_PREVENT_RE, LINK_RE, NONCOLOR_LORD_RE, JUBI_RE, RADROACH_RE, MASTER_RE, ALONE_RE, TEMPLE_RE, GOLDSPAN_RE, TITHES_ATK_RE, TITHES_BLK_RE, UMBRA_RE, /^Enchanted creature gets \+1\/\+1 and has "Whenever this creature deals damage to an opponent, you may draw a card\."\.?$/, // Nacht 05.12.2026 (Snake Umbra: Bonus über attachBoost, Auslöser über die verliehenen Auslöser in abilEvent)
   /^Instant and sorcery spells you control have split second\.?/, // Samut (wie das Schlüsselwort «Split second»: die App kennt keine eigene Sperre)
   /^You may have [A-Z][^.]*? enter as a copy of any creature on the battlefield, except its name is /, BILBO_THIEF_RE, ASHIOK_RE, VEYRAN_RE, LWAX_NOUNTAP_RE, B2B_RE, MULTI_TYPE_LORD_RE, OTHER_CHOSEN_LORD_RE, CHOSEN_SELF_RE, POISON_PUMP_RE, // Nacht 03.12.2026

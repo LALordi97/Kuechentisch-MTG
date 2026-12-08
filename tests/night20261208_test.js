@@ -320,5 +320,17 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     w.__be = be; check(ev('manaChoices(window.__be)').some(o => o.add.join('') === 'G'), 'Summoning Materia: ausgerüstete Kreatur hat «{T}: Add {G}»');
     check(menu(), 'Summoning Materia: ausgerüstet – Menü «Oberste Karte wirken (Kreatur)»'); }
 
+  // ---- Paket 13: Conformer Shuriken ----
+  ["Conformer Shuriken"].forEach(isAuto);
+  await reset(); {
+    const cs = C('Conformer Shuriken'); const be = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(cs, be); cs.eq = be.u; ev('commit()');
+    const big = opp('KI Riese', {pw:5, tg:5});
+    w.__e = {kind:'attack', c:be}; ev('abilEvent(window.__e)'); await wait(300);
+    if(open() && !cardsShown().length) await click('Ja'); await wait(200);
+    const shown = cardsShown().join('|');
+    if(open()) await clickCard('KI Riese'); await wait(200); await drain();
+    check(ev('BOT.bf.find(c => c.n === "KI Riese").tap') === true, `Shuriken: KI-Riese getappt (${shown.slice(0, 80)})`);
+    check(be.c === 3, `Shuriken: drei +1/+1-Marken auf dem Bär (${be.c})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
