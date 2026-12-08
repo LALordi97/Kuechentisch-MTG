@@ -6405,6 +6405,7 @@ function costMods(spell){
   };
   let less = 0, more = 0; const why = [];
   { const af = String(spell.o || "").match(/^Affinity for ([a-z]+?)s?\b/im); if(af){ const ty = af[1][0].toUpperCase() + af[1].slice(1).toLowerCase(); const n = S.bf.filter(x => !x.fd && typeMatch(x, ty)).length; if(n){ less += n; why.push(`Affinity −${n}`); } } } // Nacht 05.12.2026
+  if(spell._fromZone === "gy" || spell.fromGy){ const em = S.bf.filter(x => !x.fd && !x.noAb && EMET_COST_RE.test(x.o || "")); if(em.length){ less += 2 * em.length; why.push(`${em[0].n} −${2 * em.length}`); } } // Emet-Selch (Nacht 08.12.2026)
   if((spell._fromZone && spell._fromZone !== "hand") || spell.fromGy){ const bb = S.bf.filter(x => !x.fd && !x.noAb && BILBO_THIEF_RE.test(x.o || "")); if(bb.length){ less += bb.length; why.push(`${bb[0].n} −${bb.length}`); } } // Bilbo (Nacht 03.12.2026)
   const own = String(spell.o || "").match(/This spell costs \{(X|\d+)\} less to cast(?:, where X is ([^.]+)|(?: for each ([^.]+)))?/i);
   if(SHADOW_MORT_RE.test(spell.o || "")){ const v = Math.max(0, (S.startLife || ((S.cz || []).length || String(S.cmdText || "").trim() || S.bf.some(c => c.cmdr) ? 40 : 20)) - S.life); if(v){ less += v; why.push(`${spell.n} −${v}`); } } // Shadow of Mortality (Nacht 30.11.2026)
@@ -6650,6 +6651,8 @@ function matchStep2(p, src, full, SELF){
   if(/^(?:that player shuffles, then draws a card for each card exiled from their hand this way|that player shuffles|(?:then )?(?:that player )?draws a card for each card exiled from their hand this way)$/i.test(p) && /any number of cards with (?:that name|the same name as that (?:permanent|creature))/i.test(full || "")) return [{t:"skip"}];
   if((m = p.match(new RegExp(`^[Ii]f (?:${SELF}|it) is an? ([A-Z]\\w+), it becomes an? (?:(\\d+)\\/(\\d+) )?([A-Z][A-Za-z ]+?) and gains (.+)$`)))){ const g = m[5].replace(/\.$/, ""); return [{t:"levelBecome", need:m[1], pw:m[2] != null ? +m[2] : null, tg:m[3] != null ? +m[3] : null, types:m[4], gains:/^"/.test(g) ? null : g, gainsText:/^"/.test(g) ? g.replace(/^"|"$/g, "") : null}]; } // Kellan, Planar Trailblazer (Nacht 08.12.2026)
   if((m = p.match(/^(?:you may )?have it become a copy of another target ([A-Z]\w+) you control, except its name is (.+?) and it has this ability$/i))) return [{t:"selfCopyKeep", ty:m[1], name:m[2], may:/^you may/i.test(p)}]; // Sunfrill Imitator (Nacht 08.12.2026)
+  if(/^(?:you may )?cast target instant or sorcery card from your graveyard$/i.test(p) && /If that spell would be put into your graveyard, exile it instead\. Do this only once each turn/i.test(full || "")) return [{t:"emetCast"}]; // Emet-Selch (Nacht 08.12.2026)
+  if(/^(if that spell would be put into your graveyard, exile it instead|do this only once each turn)$/i.test(p) && /cast target instant or sorcery card from your graveyard/i.test(full || "")) return [{t:"skip"}];
   if(/^there's an additional combat phase after this phase$/i.test(p)) return [{t:"extraCombatHere"}]; // Moraug (Nacht 08.12.2026)
   if(/^at the beginning of that combat, untap all creatures you control$/i.test(p)) return [{t:"xCombatUntapNote"}];
   if(/^choose target nonland permanent card in your graveyard$/i.test(p) && /If you haven't cast a spell this turn, you may cast that card\. If you do, you can't cast additional spells this turn/i.test(full || "")) return [{t:"conduit"}]; // Conduit of Worlds (Nacht 08.12.2026)
@@ -8706,6 +8709,7 @@ const POWER_LESS_CANTBLOCK_RE = /^Creatures with power less than this creature's
 const FIREBEND_RE = /^(?:[a-z ]+, )*firebending (\d+)/im; // auch in Schlüsselwort-Zeilen wie «Trample, firebending 4, haste» (Ozai, Nacht 08.12.2026)
 const MULDROTHA_RE = /^During each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard\.?$/m; // Muldrotha, the Gravetide (Nacht 08.12.2026)
 function muldUsed(){ if(!S.muld || S.muld.key !== turnKey()) S.muld = {key:turnKey(), used:[]}; return S.muld.used; }
+const EMET_COST_RE = /^Spells you cast from your graveyard cost \{2\} less to cast\.?$/m; // Emet-Selch of the Third Seat (Nacht 08.12.2026)
 const OZAI_RE = /^If you would lose unspent mana, that mana becomes red instead\.?$/m; // Ozai, the Phoenix King (Nacht 08.12.2026)
 const OZAI_KW_RE = /^(?:[A-Z][\w']*|This creature) has ([a-z ,]+?) as long as you have (\w+) or more unspent mana\.?$/m;
 const EVENDO_RE = /^During your turn, as long as you've sacrificed a nontoken permanent this turn, you may play cards exiled with this creature\.?$/m;
@@ -9782,6 +9786,19 @@ async function runSteps(steps, src, ctx = {}){
         if(!t || !t.mine) break;
         applyCopy(c, t.card, me.id, {}); c.n = st.name; if(line && !String(c.o || "").includes(line)) c.o = (c.o ? c.o + "\n" : "") + line; delete c._ab; delete c._abO;
         act(`${st.name} wird eine Kopie von ${t.card.n} (Name und Angriffs-Fähigkeit bleiben)`); commit(); break;
+      }
+      case "emetCast": { // Emet-Selch: einmal pro Zug Spontanzauber/Hexerei aus dem Friedhof wirken (Manakosten, −{2} je Emet-Selch), danach ins Exil (Nacht 08.12.2026)
+        const key = `${turnKey()}|${src.u}`; if(S.emetKey === key){ act(`${src.n}: diesen Zug schon genutzt`); break; }
+        const list = S.gy.filter(c => /\b(Instant|Sorcery)\b/.test(c.type || ""));
+        if(!list.length){ act(`${src.n}: kein Spontanzauber / keine Hexerei im Friedhof`); break; }
+        const p = await pickCards(`${src.n}: welche Karte aus dem Friedhof wirken?`, list, 1, {none:"Keine"});
+        const c = p && p[0]; if(!c || !S.gy.includes(c)) break;
+        const em = S.bf.filter(x => !x.fd && !x.noAb && EMET_COST_RE.test(x.o || "")).length;
+        const mana = lessGeneric(c.mc || "", 2 * em);
+        if(mana !== "{0}" && !(await payFor({n:c.n, mc:mana, type:"Ability", _fromZone:"gy"}))) break;
+        S.emetKey = key; act(`${src.n}: wirkt ${c.n} aus dem Friedhof${em ? ` (−{${2 * em}})` : ""} – danach ins Exil`); markOnCast(c);
+        moveCard(c.u, "ex"); c.fromGy = true; try{ await abilSpellResolve(c); } finally { delete c.fromGy; }
+        commit(); break;
       }
       case "extraCombatHere": { if(TURN.active !== me.id) break; const main = TURN.phase === 4; addExtraCombat(main); act(`${src.n}: zusätzliche Kampfphase nach dieser Phase`); toast(`<b>${esc(src.n)}:</b> Zusätzliche Kampfphase – die App führt dich nochmals in den Kampf.`, 8000); commit(); break; } // Moraug (Nacht 08.12.2026)
       case "xCombatUntapNote": { if(TURN.active !== me.id) break; addExtraCombat(false); S.xCombat.n--; S.xCombat.untap = (S.xCombat.untap || 0) + 1; break; } // nur Merker, die Kampfphase kommt aus «extraCombatHere»
@@ -14136,7 +14153,7 @@ function trigMatches(ab, src, ev){
   if(/^one or more nonland cards are milled$/i.test(cond)) return ev.kind === "milled" && (ev.nonland || 0) > 0; // The Wise Mothman (Nacht 02.12.2026)
   if(/^a creature you control leaves the battlefield$/i.test(cond)) return ev.kind === "leaveBf" && !!ev.mineLeft && ev.c !== src; // The Ozolith (Nacht 01.12.2026)
   if(/^a player loses life$/i.test(cond)) return ev.kind === "oppLoseLife" || ev.kind === "youLoseLife"; // The Master of Lake-town (Nacht 01.12.2026)
-  if(ev.kind === "oppLoseLife") return /^an opponent loses life$/i.test(cond);
+  if(ev.kind === "oppLoseLife") return /^(?:an opponent loses life|one or more opponents lose life)$/i.test(cond); // «one or more»: Emet-Selch (Nacht 08.12.2026)
   if(ev.kind === "combatDamage"){
     const SELFc = selfPat(src);
     if(new RegExp(`^${SELFc} deals combat damage to (a player|an opponent|a player or (?:a )?planeswalker|a player or battle|one or more players)$`, "i").test(cond)) return ev.c === src;
@@ -15152,7 +15169,7 @@ const HANDLED_STATIC = [
   PLUS1_RE, TWICE_CTR_RE, DSEASON_RE, HERALD_COST_RE, HEDGE_RE, REAVER_RE, ISSHIN_RE, PRODIGY_RE, TOK_MANA_G_RE, TOK_MANA_ANY_RE, /^Choose a Background\b/i, // Nacht 25.11.2026
   SELF_IF_CTRL_RE, TOKEN_KW_RE, ANARCHO_RE, GISELA_RE, GISELA2_RE, GEORGIOU_RE, PRISON_RE, FONT_RE, HOWL_RE, KAMI_DRAW_RE, FORGE_RE, FORGE_INSTANT_RE,
   // Nacht 23.11.2026
-  OTHER_TYPE_LORD_KW_RE, KW_IF_ANOTHER_RE, ATTACKING_TYPE_KW_RE, ETHEREAL_RE, POWER_LESS_CANTBLOCK_RE, TOP_CREATURE_RE, AUGUR_TOP_RE, EQ_MANA_RE, MATERIA_TOP_RE, OZAI_RE, OZAI_KW_RE, MULDROTHA_RE, MORAUG_RE, FIREBEND_RE, GRANT_GAIN_PUMP_RE, DRIVNOD_RE, EVENDO_RE,
+  OTHER_TYPE_LORD_KW_RE, KW_IF_ANOTHER_RE, ATTACKING_TYPE_KW_RE, ETHEREAL_RE, POWER_LESS_CANTBLOCK_RE, TOP_CREATURE_RE, AUGUR_TOP_RE, EQ_MANA_RE, MATERIA_TOP_RE, OZAI_RE, OZAI_KW_RE, MULDROTHA_RE, MORAUG_RE, EMET_COST_RE, FIREBEND_RE, GRANT_GAIN_PUMP_RE, DRIVNOD_RE, EVENDO_RE,
   // Nacht 21.11.2026 (night21Kw u. a.)
   CASE_SOLVE_RE, TYPE_LORD_RE, UNBLOCK_SELF_RE, CANTBLOCK_UNBLOCK_RE, HASTE_LOWLIFE_RE, HELM_RE, BRUVAC_RE, BILBO_RE, CHATTER_RE, BLOODLETTER_RE, WATERSKIN_RE,
   // Nacht 20.11.2026 (nightBoost/nightKw)

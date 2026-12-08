@@ -476,5 +476,24 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!ev('S.xCombat'), 'Moraug: Landfall ausserhalb des Hauptsegments ohne zusätzliche Kampfphase');
     ev('TURN.phase = 2; S.xCombat = null'); }
 
+  // ---- Paket 23: Emet-Selch ----
+  ["Emet-Selch of the Third Seat"].forEach(isAuto);
+  await reset(); {
+    ev('S.emetKey = null');
+    const es = C('Emet-Selch of the Third Seat', {pw:3, tg:4}); put(es);
+    const dv = N('Grab-Divination', 'Sorcery', 'Draw two cards.', {mc:'{2}{U}', cmc:3}); S().gy.push(dv); ev('S.pool = emptyPoolObj(); S.pool.U = 1; commit()');
+    const h0 = S().hand.length;
+    w.__e = {kind:'oppLoseLife', much:2, pid:BID, opp:true}; ev('abilEvent(window.__e)'); await wait(300);
+    if(open() && !cardsShown().length) await click('Ja'); await wait(150);
+    await clickCard('Grab-Divination'); await wait(300);
+    for(let i = 0; i < 4 && open(); i++){ if(!(await click('Bezahlen')) && !(await click('OK')) && !(await click('Ja'))) break; await wait(150); }
+    await drain();
+    check(S().hand.length === h0 + 2, `Emet-Selch: Divination aus dem Friedhof für {U} gewirkt, zwei Karten gezogen (${S().hand.length - h0})`);
+    check(S().ex.includes(dv) && !S().gy.includes(dv), 'Emet-Selch: danach im Exil');
+    const dv2 = N('Grab-Divination 2', 'Sorcery', 'Draw two cards.', {mc:'{2}{U}', cmc:3}); S().gy.push(dv2); ev('commit()');
+    ev('abilEvent(window.__e)'); await wait(300); if(open() && !cardsShown().length) await click('Ja'); await wait(150); await drain();
+    check(S().gy.includes(dv2), 'Emet-Selch: nur einmal pro Zug');
+    w.__dv2 = dv2; w.__dv2._fromZone = 'gy'; check(ev('costMods(window.__dv2).less') === 2 || JSON.stringify(ev('costMods(window.__dv2)')).includes('Emet'), `Emet-Selch: Zauber aus dem Friedhof kosten {2} weniger (${JSON.stringify(ev('costMods(window.__dv2)'))})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
