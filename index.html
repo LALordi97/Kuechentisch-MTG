@@ -5223,7 +5223,18 @@ const VIZIER_RE = /^If one or more -1\/-1 counters would be put on a creature yo
 const ISSHIN_RE = /^If a creature attacking causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/im, PRODIGY_RE = /^If a triggered ability of a Shaman or another Wizard you control triggers, that ability triggers an additional time\.?$/im; // Nacht 25.11.2026
 const HERALD_TOP_RE = /look at the top card of your library\. If it's a creature card of the chosen type, you may reveal it and put it into your hand/i, HERALD_COST_RE = /^Creature spells (?:you cast )?of the chosen type cost \{(\d+)\} less to cast\.?$/i; // Herald's Horn (Nacht 25.11.2026)
 const HEDGE_RE = /^Whenever one or more land cards are put into your graveyard from your library, put them onto the battlefield tapped\.?$/im; // Hedge Shredder (Nacht 25.11.2026)
+const REAVER_RE = /^Whenever one or more creature cards are put into your graveyard from your library, put one of them onto the battlefield\.?$/im; // Colossal Grave-Reaver (Nacht 08.12.2026)
+function reaverMill(milled){
+  const rs = S.bf.filter(x => !x.fd && REAVER_RE.test(x.o || "")); if(!rs.length) return;
+  rs.forEach(r => queued(async () => {
+    const cs = milled.filter(c => /\bCreature\b/.test(c.type || "") && S.gy.includes(c)); if(!cs.length) return;
+    const p = cs.length === 1 ? cs : await pickCards(`${r.n}: welche Kreaturenkarte ins Spiel?`, cs, 1, {none:"Keine", min:1});
+    const c = p && p[0]; if(!c || !S.gy.includes(c)) return;
+    moveCard(c.u, "bf"); act(`${r.n}: ${c.n} aus dem Friedhof ins Spiel`); commit();
+  }));
+}
 function hedgeLands(milled){
+  if(Array.isArray(milled) && milled.length) reaverMill(milled); // Colossal Grave-Reaver (Nacht 08.12.2026)
   if(!Array.isArray(milled) || !milled.length || !S.bf.some(x => !x.fd && HEDGE_RE.test(x.o || ""))) return;
   const ls = milled.filter(c => isLand(c) && S.gy.includes(c)); if(!ls.length) return;
   ls.forEach(c => { moveCard(c.u, "bf"); const b = S.bf.find(x => x.u === c.u); if(b) b.tap = true; });
@@ -15053,7 +15064,7 @@ const HANDLED_STATIC = [
   TYPE_LORD2_RE, ACORN_LORD_RE, HAMMER_RE, DURING_TURN_KW_RE, CHOSEN_FEAR_RE, CMDR_WARD_RE, DRACO_RE,
   // Nacht 24.11.2026
   /^Compleated\b/, SIEGE_RE, CONSTRICTOR_RE, CONSTRICTOR2_RE, BLESS_LOCK_RE, WASTE_NOT_RE, WOLVERINE_RE, WSTAFF_RE, PAIR_KW_RE, // Nacht 04.12.2026
-  PLUS1_RE, TWICE_CTR_RE, DSEASON_RE, HERALD_COST_RE, HEDGE_RE, ISSHIN_RE, PRODIGY_RE, TOK_MANA_G_RE, TOK_MANA_ANY_RE, /^Choose a Background\b/i, // Nacht 25.11.2026
+  PLUS1_RE, TWICE_CTR_RE, DSEASON_RE, HERALD_COST_RE, HEDGE_RE, REAVER_RE, ISSHIN_RE, PRODIGY_RE, TOK_MANA_G_RE, TOK_MANA_ANY_RE, /^Choose a Background\b/i, // Nacht 25.11.2026
   SELF_IF_CTRL_RE, TOKEN_KW_RE, ANARCHO_RE, GISELA_RE, GISELA2_RE, GEORGIOU_RE, PRISON_RE, FONT_RE, HOWL_RE, KAMI_DRAW_RE, FORGE_RE, FORGE_INSTANT_RE,
   // Nacht 23.11.2026
   OTHER_TYPE_LORD_KW_RE, KW_IF_ANOTHER_RE, ATTACKING_TYPE_KW_RE, ETHEREAL_RE, POWER_LESS_CANTBLOCK_RE, TOP_CREATURE_RE, AUGUR_TOP_RE, EQ_MANA_RE, MATERIA_TOP_RE, FIREBEND_RE, GRANT_GAIN_PUMP_RE, DRIVNOD_RE, EVENDO_RE,

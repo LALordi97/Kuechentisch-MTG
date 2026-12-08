@@ -332,5 +332,15 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(ev('BOT.bf.find(c => c.n === "KI Riese").tap') === true, `Shuriken: KI-Riese getappt (${shown.slice(0, 80)})`);
     check(be.c === 3, `Shuriken: drei +1/+1-Marken auf dem Bär (${be.c})`); }
 
+  // ---- Paket 14: Colossal Grave-Reaver ----
+  ["Colossal Grave-Reaver"].forEach(isAuto);
+  await reset(); {
+    const gr = C('Colossal Grave-Reaver', {pw:7, tg:6}); put(gr);
+    ev('S.library.unshift(newCard({n:"Gemahlener Troll", type:"Creature — Troll", o:"", pw:4, tg:4}), newCard({n:"Gemahlener Elf", type:"Creature — Elf", o:"", pw:1, tg:1}), newCard({n:"Gemahlener Spruch", type:"Sorcery", o:""})); commit()');
+    await run(gr, /mill three cards/); await wait(200);
+    check(cardsShown().some(t => /Gemahlener Troll/.test(t)) && !cardsShown().some(t => /Spruch/.test(t)), 'Grave-Reaver: Auswahl nur unter gemahlenen Kreaturen');
+    await clickCard('Gemahlener Troll'); await wait(100); if(open()) await click('Weiter'); await wait(150); await drain();
+    check(S().bf.some(c => c.n === 'Gemahlener Troll') && S().gy.some(c => c.n === 'Gemahlener Elf'), 'Grave-Reaver: Troll ins Spiel, Elf bleibt im Friedhof'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
