@@ -192,5 +192,22 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(ev('BOT.bf.find(c => c.n === "KI Ork").kwc || []').includes('shadow'), 'Minas Morgul: Schatten-Marke auch auf KI-Kreatur');
     check(ev('canBlock')(ev('BOT.bf.find(c => c.n === "KI Ork")'), bear), 'Shadow: zwei Schatten-Kreaturen dürfen sich blocken'); }
 
+  // ---- Paket 6: Braided Net ----
+  ["Braided Net // Braided Quipu"].forEach(isAuto);
+  await reset(); {
+    const bn = C('Braided Net // Braided Quipu'); put(bn); bn.c = 3; bn.cn = 'net';
+    const pw = opp('KI Walker', {}); ev('BOT.bf[0].type = "Legendary Planeswalker — Test"; BOT.bf[0].o = "+1: You gain 1 life."; BOT.bf[0].c = 3; botChanged(); commit()');
+    const pr = run(bn, /Tap another target nonland permanent/); await wait(100); await clickCard('KI Walker'); await wait(150); await drain(); await pr;
+    const kp = () => ev('BOT.bf.find(c => c.n === "KI Walker")');
+    check(kp().tap && kp().netLock, 'Braided Net: KI-Planeswalker getappt und gesperrt');
+    check(ev('abilLocked(BOT.bf.find(c => c.n === "KI Walker"))'), 'Braided Net: KI darf keine Fähigkeit aktivieren');
+    const l0 = ev('BOT.life'); ev('botPlaneswalkers()'); await wait(50);
+    check(ev('BOT.life') === l0 && kp().c === 3, `Braided Net: KI nutzt den Planeswalker nicht (${kp().c})`);
+    kp().tap = false;
+    check(!ev('abilLocked(BOT.bf.find(c => c.n === "KI Walker"))') && !kp().netLock, 'Braided Net: nach dem Enttappen wieder frei');
+    const mine = N('Mein Stab', 'Artifact', '{1}: You gain 1 life.'); put(mine);
+    const pr2 = run(bn, /Tap another target nonland permanent/); await wait(100); await clickCard('Mein Stab'); await wait(150); await drain(); await pr2;
+    check(mine.tap && mine.netLock, 'Braided Net: eigene Karte getappt und gesperrt'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

@@ -2442,7 +2442,7 @@ function botAuraAttach(c){
   if(own[0]){ c.eq = own[0].u; botLog(`${c.n} verzaubert ${own[0].n}`); }
 }
 function botEquip(){
-  BOT.bf.filter(e => /\bEquipment\b/.test(e.type || "") && !(e.eq && BOT.bf.some(x => x.u === e.eq && isCreature(x)))).forEach(e => {
+  BOT.bf.filter(e => /\bEquipment\b/.test(e.type || "") && !abilLocked(e) && !(e.eq && BOT.bf.some(x => x.u === e.eq && isCreature(x)))).forEach(e => {
     const m = String(e.o || "").match(/^Equip\s*((?:\{[^}]+\})+)\s*$/m); if(!m) return;
     const crs = BOT.bf.filter(x => isCreature(x) && !BOT.bf.some(y => y !== e && y.eq === x.u && /\bEquipment\b/.test(y.type || ""))).sort((a, b) => (power(b) + (kwHas(b, "flying") ? 2 : 0) + (b.sick ? -1 : 0)) - (power(a) + (kwHas(a, "flying") ? 2 : 0) + (a.sick ? -1 : 0)));
     if(!crs[0]) return; const plan = planPayment(m[1]); if(!plan) return;
@@ -2496,7 +2496,7 @@ function botCycle(reserve = 0){
 function botActivate(reserve = 0){
   let guard = 0;
   for(const c of BOT.bf.slice()){
-    if(guard++ > 20 || !BOT.bf.includes(c) || c.actKey === turnKey()) continue;
+    if(guard++ > 20 || !BOT.bf.includes(c) || c.actKey === turnKey() || abilLocked(c)) continue;
     for(const ab of botActAbilities(c)){
       if(ab.tap && (c.tap || (isCreature(c) && c.sick && !kwHas(c, "haste")))) continue;
       const fx = botPwEffect(c, ab); const good = (fx.rem && (fx.rem.kind === "edict" || (fx.remT && threatScore(fx.remT) >= 2.5))) || fx.dr || fx.tk || (fx.bf && fx.bf > 0); if(!good) continue;
@@ -2516,7 +2516,7 @@ function botActivate(reserve = 0){
 }
 function botPlaneswalkers(){
   BOT.bf.filter(c => /\bPlaneswalker\b/.test(c.type || "") && !isCreature(c)).forEach(p => {
-    if(p.loyKey === turnKey()) return;
+    if(p.loyKey === turnKey() || abilLocked(p)) return;
     if(p.c == null || p.c === 0 && p.loy != null && !p.cn){ p.c = parseInt(p.loy, 10) || 0; p.cn = "loyalty"; }
     const abs = botPwAbilities(p).map(a => ({...a, fx:botPwEffect(p, a)})); if(!abs.length) return;
     const known = a => !!(a.fx.rem || a.fx.dr || a.fx.bf || a.fx.tk);
@@ -3583,7 +3583,7 @@ async function botTurn(){
     if(jail) botLog(`enttappt nichts (${jail.n})`);
     const botWasTapped = BOT.bf.filter(c => c.tap); // Mesmeric Orb (Nacht 06.12.2026)
     BOT.bf.forEach(c => { if(c.frz){ delete c.frz; if(c.tap){ botLog(`${c.n} bleibt getappt (enttappt diesmal nicht)`); c.sick = false; delete c.tkwOff; delete c.phased; delete c.pump; return; } } // Nacht 30.11.2026
-      if(!jail && !auraNoUntap(c)) c.tap = false; else if(c.tap && auraNoUntap(c)) botLog(`${c.n} bleibt getappt (Aura)`); c.sick = false; delete c.tkwOff; delete c.phased; delete c.pump; });
+      if(!jail && !auraNoUntap(c)){ c.tap = false; delete c.netLock; } else if(c.tap && auraNoUntap(c)) botLog(`${c.n} bleibt getappt (Aura)`); c.sick = false; delete c.tkwOff; delete c.phased; delete c.pump; });
     { const orbs = S.bf.filter(x => !x.fd && !x.noAb && ORB_RE.test(x.o || "")).length, k = botWasTapped.filter(c => !c.tap && BOT.bf.includes(c)).length * orbs; if(k){ const m2 = BOT.library.splice(0, k); BOT.gy.push(...m2); botLog(`mahlt ${m2.length} (Mesmeric Orb: ${k / orbs} bleibende Karte(n) enttappt)`); } }
     botLog(`beginnt Zug ${BOT.turn}`);
     if(!(BOT.turn === 1 && BOT.onPlay)) { if(!botDraw(1)){ const id0 = BOT_ID; setTimeout(() => { if(TURN.active === id0) advanceTurn(); }, 400); return; } { const fd = fontDraws(); if(fd){ botDraw(fd); botLog(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); } } for(let i = puzzleBoxes(); i > 0; i--){ const n = BOT.hand.length; BOT.library.push(...BOT.hand.splice(0)); botDraw(n); botLog(`Teferi's Puzzle Box: legt ${n} Handkarten unter die Bibliothek und zieht ${n}`); } }
@@ -4285,6 +4285,7 @@ function applyHitToCard(c, m, isBot){
   if(m.kind === "frog"){ if(!c._frogO) c._frogO = {o:c.o, kw:c.kw, pw:c.pw, tg:c.tg, type:c.type}; c.o = ""; c.kw = []; c.noAb = true; c.pw = 1; c.tg = 1; c.type = "Creature — Frog"; c.mc = "{U}"; delete c._ab; delete c._abO; return `${name} ist ein 1/1-Frosch ohne Fähigkeiten`; }
   if(m.kind === "unfrog"){ if(c._frogO){ Object.assign(c, c._frogO); delete c._frogO; delete c.noAb; delete c._ab; delete c._abO; } return `${name} ist kein Frosch mehr`; }
   if(m.kind === "restoreAll"){ if(c.noAb && c._oBak != null){ c.o = c._oBak; c.kw = c._kwBak || []; delete c.noAb; delete c._ab; delete c._abO; } return `${name} hat seine Fähigkeiten zurück`; }
+  if(m.kind === "netLock"){ c.tap = true; c.netLock = true; return `${name}: getappt, aktivierte Fähigkeiten gesperrt, solange getappt`; } // Braided Net (Nacht 08.12.2026)
   if(m.kind === "abilLock"){ c.abilLockKey = turnKey(); return `${name}: aktivierte Fähigkeiten sind diesen Zug gesperrt`; }
   if(m.kind === "partition"){ move("ex"); const e = S.ex.find(x => x.u === c.u) || S.ex[S.ex.length - 1]; if(e){ e.castKey = "perm"; e.playOk = true; e.taxMore = Math.max(0, Math.min(9, parseInt(m.amount, 10) || 0)); } return `${name} wird verbannt – du darfst es aus dem Exil wieder spielen (kostet {${parseInt(m.amount, 10) || 0}} mehr)`; }
   if(m.kind === "karnAnim"){ karnAnimate(c, String(m.by || "")); return `${name} wird eine ${c.cmc || 0}/${c.cmc || 0}-Artefaktkreatur`; }
@@ -4490,6 +4491,7 @@ function onMyTurnStart(){
   S.bf.forEach(c => { delete c.phased; if(c._noUntap){ if(c.stun > 0 && c.tap){ c.stun--; act(`${c.n}: Betäubungsmarke entfernt statt Enttappen (noch ${c.stun})`); } else if(c.tap) act(`${c.n} bleibt getappt (${auraNoUntap(c) ? "Aura" : "Choke"})`); delete c._noUntap; return; } if(c.exertKey != null && c.exertKey === S.turn - 1){ act(`${c.n} bleibt getappt (angestrengt)`); return; } if(c.tap && c.lwaxTgt && LWAX_NOUNTAP_RE.test(c.o || "") && S.bf.some(x => x.u === c.lwaxTgt)){ act(`${c.n} bleibt getappt (Verbindung bleibt; zum Lösen von Hand enttappen)`); return; } if(c.lwaxTgt && !c.tap) delete c.lwaxTgt; // Lwaxana Troi (Nacht 03.12.2026)
     if(!/doesn't untap during your untap step/i.test(c.o || "")) c.tap = false; });
   wasTapped.filter(c => !c.tap && S.bf.includes(c)).forEach(c => untapEvent(c));
+  S.bf.forEach(c => { if(c.netLock && !c.tap) delete c.netLock; }); // Braided Net (Nacht 08.12.2026)
   S.protect = null; if(S.lifeLock && !S.lifeLock.eot) S.lifeLock = null;
   if(Array.isArray(S.locks)) S.locks = S.locks.filter(l => !l.untilNext);
   if(S.darkPower){ S.darkPower = null; act("A Display of My Dark Power endet"); }
@@ -4688,6 +4690,8 @@ function holdReturn(src, hs){
   });
   commit();
 }
+/* Trickbind-Sperre (diesen Zug) oder Braided Net (solange getappt) – für die KI (Nacht 08.12.2026) */
+function abilLocked(c){ if(c && c.netLock && !c.tap) delete c.netLock; return !!c && (c.abilLockKey === turnKey() || (!!c.netLock && !!c.tap)); }
 /* Stagger (Lightning, Army of One): bis zu meinem nächsten Zug doppelter Schaden an diesem Spieler und seinen bleibenden Karten (Nacht 08.12.2026) */
 function staggerK(pid){ return pid && typeof S !== "undefined" && S && Array.isArray(S.stagger) ? S.stagger.filter(x => x === pid).length : 0; }
 function archDmg(n, mine){ let v = +n || 0; if(v <= 0 || !S) return v; if(mine && S.slaughterKey === turnKey()) v += 1; if(S.molten) v *= 2; v = giselaDmg(v, mine); return v; }
@@ -7795,6 +7799,8 @@ function matchStep2(p, src, full, SELF){
   // Zerstören / Verbannen / Zurückschicken / Tappen
   if(/^put each card exiled with this (?:artifact|enchantment|creature) into its owner's graveyard$/i.test(p) && /until this (?:artifact|enchantment|creature) leaves the battlefield/i.test((src && src.o) || full || "")) return [{t:"holdToGy"}]; // Pinnacle Starcage (Nacht 08.12.2026)
   if(/^(?:then )?create a 2\/2 colorless Robot artifact creature token for each card put into a graveyard this way$/i.test(p) && /Put each card exiled with this artifact into its owner's graveyard/i.test(full || "")) return [{t:"token", n:"that many", tapped:false, desc:"2/2 colorless Robot artifact creature", extra:""}];
+  if(/^tap another target nonland permanent$/i.test(p) && /Its activated abilities can't be activated for as long as it remains tapped/i.test(full || "")) return [{t:"netTap"}]; // Braided Net (Nacht 08.12.2026)
+  if(/^its activated abilities can't be activated for as long as it remains tapped$/i.test(p)) return [{t:"skip"}];
   if(/^put a shadow counter on target creature$/i.test(p)) return [{t:"choose", who:"target creature"}, {t:"lastKwc", kw:"shadow"}]; // Minas Morgul (Nacht 08.12.2026)
   if(/^for as long as that creature has a shadow counter on it, it's a Wraith in addition to its other types$/i.test(p)) return [{t:"skip"}]; // typeMatch
   if(/^choose a color$/i.test(p) && /Another target creature you control gains toxic 1 and hexproof from that color until end of turn\. It can't be blocked by creatures of that color this turn/i.test(full || "")) return [{t:"skrelv"}]; // Skrelv (Nacht 08.12.2026)
@@ -9700,6 +9706,13 @@ async function runSteps(steps, src, ctx = {}){
           else if(h.pid && liveOpps().some(o => o.id === h.pid)){ const r = await requestOpp(h.pid, {kind:"exToGy", n:h.n, src:src.n}); if(!r || r.ok !== false) k++; }
         }
         ctx.much = k; act(`${src.n}: ${k} verbannte Karte(n) in den Friedhof`); commit(); break;
+      }
+      case "netTap": { // Braided Net: tappen, aktivierte Fähigkeiten gesperrt, solange getappt (Nacht 08.12.2026)
+        let t = await pickTarget(`${src.n}: tappen`, "target nonland permanent", false);
+        if(t && t.mine && t.card === src){ toast(`${src.n}: Ziel muss eine andere bleibende Karte sein.`); t = null; }
+        if(!t || t.kind !== "card") break;
+        if(t.mine){ t.card.tap = true; t.card.netLock = true; } else hitOpponent(t.pid, {kind:"netLock", card:t.card.u, src:src.n});
+        act(`${src.n}: ${t.card.n} getappt – keine aktivierten Fähigkeiten, solange getappt`); commit(); break;
       }
       case "skrelv": { // Skrelv, Defector Mite (Nacht 08.12.2026)
         const col = await abilModal(`${src.n}: Farbe wählen`, (box, done) => { const row = document.createElement("div"); row.className = "row"; [["W", "Weiss"], ["U", "Blau"], ["B", "Schwarz"], ["R", "Rot"], ["G", "Grün"]].forEach(([k, l]) => row.append(btn(l, () => done(k), "small"))); box.append(row, btn("Abbrechen", () => done(null), "small")); });
@@ -14575,6 +14588,8 @@ async function activateAbility(c, ab){
   { const lk = S.bf.includes(c) ? actLockBy(c) : null; if(lk){ toast(`<b>${esc(lk)}:</b> aktivierte Fähigkeiten von ${esc(c.n)} sind gesperrt.`); return; } }
   if(c.detainBy){ toast(`<b>${esc(c.n)}</b> ist festgehalten (Detain): keine aktivierten Fähigkeiten bis zum nächsten Zug von ${esc(oppByPid(c.detainBy))}.`); return; }
   if(c.abilLockKey === turnKey()){ toast(`<b>${esc(c.n)}:</b> aktivierte Fähigkeiten sind diesen Zug gesperrt (Trickbind).`); return; }
+  if(c.netLock && !c.tap) delete c.netLock;
+  if(c.netLock && c.tap){ toast(`<b>${esc(c.n)}:</b> aktivierte Fähigkeiten sind gesperrt, solange die Karte getappt bleibt (Braided Net).`); return; }
   if(S.bf.includes(c) && isCreature(c) && oppHasName("Linvala, Keeper of Silence")){ toast(`<b>Linvala, Keeper of Silence:</b> Fähigkeiten deiner Kreaturen können nicht aktiviert werden.`); return; }
   if(S.bf.includes(c) && karnLock(c)){ toast(`<b>Karn, the Great Creator:</b> Fähigkeiten deiner Artefakte können nicht aktiviert werden.`); return; }
   let reduce = red ? (+red[1]) * (xExpr(red[2], c) || 0) : 0, minOne = false;
