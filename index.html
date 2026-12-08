@@ -4676,6 +4676,16 @@ function fogAllCombat(){ return fogsNow().some(f => !f.col && !f.notTy); }
 function oppDmgPrevent(n){ if(noPrevent()) return Math.max(0, +n || 0); if(fogMe()) return 0; const k = archActive().filter(x => NCSMN_RE.test(x.o || "")).length; return Math.max(0, (+n || 0) - k); }
 function noteDmgToMe(n){ if(!(n > 0) || !S) return; const k = turnKey(); if(S.dmgTK !== k){ S.dmgTK = k; S.dmgN = 0; } S.dmgN += n; }
 /* Komplott-Schadensänderungen: I Call for Slaughter (+1 für meine Quellen diesen Zug), Approach My Molten Realm (doppelt bis zu meinem nächsten Zug) */
+/* «exile … until this … leaves the battlefield» (Oblivion Ring, Banishing Light, Pinnacle Starcage): Karten kommen zurück, wenn die Quelle das Spiel verlässt (Nacht 08.12.2026) */
+const UNTIL_LEAVE_RE = /\s+until (?:this \w+|[A-Z][^,.]*?|it) leaves the battlefield$/i;
+function holdNote(src, t){ if(!src || !t || !t.card) return; src.holdEx = [...(Array.isArray(src.holdEx) ? src.holdEx : []), t.mine ? {mine:true, u:t.card.u, n:t.card.n} : {pid:t.pid, u:t.card.u, n:t.card.n}]; }
+function holdReturn(src, hs){
+  hs.forEach(h => {
+    if(h.mine){ const c = S.ex.find(x => x.u === h.u); if(c){ delete c.fd; moveCard(c.u, "bf"); act(`${h.n} kehrt zurück (${src.n} hat das Spiel verlassen)`); } }
+    else if(h.pid && liveOpps().some(o => o.id === h.pid)){ requestOpp(h.pid, {kind:"returnFromExile", n:h.n, src:src.n}); act(`${src.n}: ${h.n} kehrt zu ${oppByPid(h.pid)} zurück`); }
+  });
+  commit();
+}
 /* Stagger (Lightning, Army of One): bis zu meinem nächsten Zug doppelter Schaden an diesem Spieler und seinen bleibenden Karten (Nacht 08.12.2026) */
 function staggerK(pid){ return pid && typeof S !== "undefined" && S && Array.isArray(S.stagger) ? S.stagger.filter(x => x === pid).length : 0; }
 function archDmg(n, mine){ let v = +n || 0; if(v <= 0 || !S) return v; if(mine && S.slaughterKey === turnKey()) v += 1; if(S.molten) v *= 2; v = giselaDmg(v, mine); return v; }
@@ -5418,6 +5428,7 @@ function markOnMove(c, from, to, wasFd){
     if(/^Enchanted creature loses all abilities and is a blue Frog creature/im.test(c.o || "") && (c.frogU || c.eq)){ const fu = c.frogU || c.eq; const e = S.bf.find(x => x.u === fu); if(e && e._frogO){ Object.assign(e, e._frogO); delete e._frogO; delete e.noAb; delete e._ab; delete e._abO; act(`${e.n} ist kein Frosch mehr`); } else if(c.frogPid) hitOpponent(c.frogPid, {kind:"unfrog", card:fu, src:c.n}); }
     if(c.tideT){ hitOpponent(c.tideT.pid, {kind:"restoreAll", card:c.tideT.u, src:c.n}); delete c.tideT; }
     if(c.animU){ const an = S.bf.find(x => x.u === c.animU); delete c.animU; if(an){ setTimeout(() => { if(S.bf.includes(an)){ moveCard(an.u, "gy"); abilEvent({kind:"youSac", c:an}); act(`${an.n} wird geopfert (${c.n} hat das Spiel verlassen)`); commit(); } }, 0); } } // Animate Dead (Nacht 06.12.2026)
+    if(Array.isArray(c.holdEx) && c.holdEx.length){ const hs = c.holdEx; delete c.holdEx; setTimeout(() => holdReturn(c, hs), 0); } // «until … leaves the battlefield» (Nacht 08.12.2026)
     if(c.cdHold){ const h = c.cdHold; delete c.cdHold; requestOpp(h.pid, {kind:"returnFromExile", n:h.n, toHand:h.z === "hand", src:c.n}); act(`${c.n}: ${h.n} kehrt zu ${oppByPid(h.pid)} zurück`); }
     S.bf.filter(x => x.tideBy === c.u).forEach(x => { if(x.noAb){ x.o = x._oBak; x.kw = x._kwBak || []; delete x.noAb; delete x._ab; delete x._abO; } delete x.tideBy; });
   }
@@ -7780,6 +7791,8 @@ function matchStep2(p, src, full, SELF){
   // Ziel wählen (Galvanic Discharge)
   if((m = p.match(/^choose (up to one )?target (.+)$/i))) return [W({t:"choose", who:"target " + m[2], opt:!!m[1]})];
   // Zerstören / Verbannen / Zurückschicken / Tappen
+  if(/^put each card exiled with this (?:artifact|enchantment|creature) into its owner's graveyard$/i.test(p) && /until this (?:artifact|enchantment|creature) leaves the battlefield/i.test((src && src.o) || full || "")) return [{t:"holdToGy"}]; // Pinnacle Starcage (Nacht 08.12.2026)
+  if(/^(?:then )?create a 2\/2 colorless Robot artifact creature token for each card put into a graveyard this way$/i.test(p) && /Put each card exiled with this artifact into its owner's graveyard/i.test(full || "")) return [{t:"token", n:"that many", tapped:false, desc:"2/2 colorless Robot artifact creature", extra:""}];
   if(/^until your next turn, if a source would deal damage to that player or a permanent that player controls, it deals double that damage instead$/i.test(p)) return [{t:"stagger"}]; // Lightning, Army of One (Nacht 08.12.2026)
   if((m = p.match(/^(destroy|exile) any number of target (tapped )?creatures with different controllers$/i))) return [{t:"diffCtrlAct", act:m[1].toLowerCase(), who:"target " + (m[2] || "") + "creature"}]; // Cloud's Limit Break (Nacht 08.12.2026)
   if(!/cards? from (a|your|an opponent's|any|a single)? ?graveyards?$/i.test(p) && (m = p.match(new RegExp(`^(destroy|exile|tap|untap) ${TGT_RE} (.+)$`, "i")))) return [W({t:"targetAct", act:m[1].toLowerCase(), opt:!!m[2], who:"target " + m[3]})];
@@ -9299,6 +9312,8 @@ function mobilize(attackers, chosen){
 function hasManaAbility(c){ return String((c && c.o) || "").split("\n").some(l => /^[^:"]*:[^"]*\badd\b[^"]*(\{[WUBRGCS]\}|\bmana\b)/i.test(l)); }
 function cardFilter(desc, ctx){
   let d = String(desc || "").toLowerCase().replace(/\bcards?\b/g, "").replace(/\b(an?|up to (one|two|three)|target|other|another)\b/g, " ").replace(/\s+/g, " ").trim();
+  { const TY = "(artifact|creature|enchantment|planeswalker|land|battle)s"; // «artifacts and creatures», «artifacts, creatures, and enchantments» (Ultima, Cleansing Nova, Pinnacle Starcage – Nacht 08.12.2026)
+    d = d.replace(new RegExp(`^${TY}, ${TY},? and ${TY}\\b`), "$1 or $2 or $3").replace(new RegExp(`^${TY} and ${TY}\\b`), "$1 or $2"); }
   const conds = [];
   let m;
   // «artifact card with a mana ability or a basic land card» (Moonsilver Key): die Bedingung gilt nur für den ersten Teil
@@ -9667,8 +9682,16 @@ async function runSteps(steps, src, ctx = {}){
       case "targetAct": {
         const label = {destroy:"zerstören", exile:"verbannen", bounce:"auf die Hand", tap:"tappen", untap:"enttappen"}[st.act];
         const t = await pickTarget(`${src.n}: ${label}`, st.who, st.opt);
-        if(t){ ctx.target = t; ctx.last = t.card; if(st.act === "exile" && /the exiled card's owner creates/i.test(src.o || "")) src.skyEx = {pid: t.mine ? ((t.card.ow && t.card.ow.id) || me.id) : t.pid, mv:Number(t.card.cmc) || 0}; actOnTarget(t, st.act, src); }
+        if(t){ ctx.target = t; ctx.last = t.card; if(st.act === "exile" && /the exiled card's owner creates/i.test(src.o || "")) src.skyEx = {pid: t.mine ? ((t.card.ow && t.card.ow.id) || me.id) : t.pid, mv:Number(t.card.cmc) || 0}; actOnTarget(t, st.act, src); if(st.act === "exile" && UNTIL_LEAVE_RE.test(st.who)) holdNote(src, t); }
         break;
+      }
+      case "holdToGy": { // Pinnacle Starcage: mit dieser Karte verbannte Karten in den Friedhof ihres Besitzers, ctx.much = Anzahl (Nacht 08.12.2026)
+        const hs = Array.isArray(src.holdEx) ? src.holdEx : []; delete src.holdEx; let k = 0;
+        for(const h of hs){
+          if(h.mine){ const c = S.ex.find(x => x.u === h.u); if(c){ moveCard(c.u, "gy"); k++; } }
+          else if(h.pid && liveOpps().some(o => o.id === h.pid)){ const r = await requestOpp(h.pid, {kind:"exToGy", n:h.n, src:src.n}); if(!r || r.ok !== false) k++; }
+        }
+        ctx.much = k; act(`${src.n}: ${k} verbannte Karte(n) in den Friedhof`); commit(); break;
       }
       case "stagger": { // Lightning, Army of One (Nacht 08.12.2026)
         const pid = ctx.pid || (ctx.ev && ctx.ev.pid) || (liveOpps().length === 1 ? liveOpps()[0].id : null);
@@ -9715,6 +9738,13 @@ async function runSteps(steps, src, ctx = {}){
         break;
       }
       case "massAct": {
+        if(st.act === "exile" && UNTIL_LEAVE_RE.test(st.who)){ // Pinnacle Starcage (Nacht 08.12.2026): «exile all … until this artifact leaves the battlefield»
+          const f = cardFilter(st.who.replace(UNTIL_LEAVE_RE, "").replace(/^(\w+)s and (\w+)s\b/i, "$1 or $2").replace(/^(\w+)s\b/i, "$1"));
+          S.bf.filter(c => !c.fd && f(c) && c !== src).forEach(c => { const t = {kind:"card", mine:true, card:c}; actOnTarget(t, "exile", src); holdNote(src, t); });
+          liveOpps().forEach(o => (isBotId(o.id) ? botOf(o.id).bf : (Array.isArray(others[o.id].bf) ? others[o.id].bf : [])).filter(c => c && !c.fd && f(c)).slice().forEach(c => { hitOpponent(o.id, {kind:"exile", card:c.u, src:src.n}); holdNote(src, {kind:"card", mine:false, pid:o.id, card:c}); }));
+          act(`${src.n}: verbannt alle ${st.who}`);
+          break;
+        }
         if(st.ifPow != null && !(S.bf.includes(src) && power(src) === st.ifPow)){ if(S.bf.includes(src)) act(`${src.n}: Stärke ${power(src)}, nicht genau ${st.ifPow}`); break; }
         const oppOnlyM = /\s+(?:your opponents control|an opponent controls)$/i.test(st.who); // Ob Nixilis, the Ascended (Nacht 27.11.2026)
         const f = oppOnlyM ? (f0 => c => !S.bf.includes(c) && f0(c))(cardFilter(st.who.replace(/\s+(?:your opponents control|an opponent controls)$/i, ""))) : cardFilter(st.who);
@@ -15091,6 +15121,7 @@ function receiveReq(m){
   if(q.kind === "exileGyAll"){ const k = S.gy.length; S.ex.push(...S.gy.splice(0)); act(`${by} verbannt deinen Friedhof (${k} Karten, ${src})`); commit(); reply({n:k}); return; }
   if(q.kind === "giveGyAll"){ const cards = S.gy.splice(0); act(`${by} verbannt deinen Friedhof (${cards.length} Karten, ${src})`); commit(); reply({cards:cards.map(fullCard)}); return; }
   if(q.kind === "giveFromGy"){ const c = S.gy.find(x => x.u === q.u); if(c && others[m.from]){ S.gy.splice(S.gy.indexOf(c), 1); sendGive(m.from, {...c, ow:{id:me.id, name:me.name}}, "bf"); act(`${by} holt ${c.n} aus deinem Friedhof (${src})`); commit(); } reply({ok:!!c}); return; }
+  if(q.kind === "exToGy"){ const c = [...S.ex].reverse().find(x => x.n === q.n); if(c){ delete c.fd; moveCard(c.u, "gy"); act(`${c.n}: aus dem Exil in den Friedhof (${by}: ${src})`); commit(); } reply({ok:!!c}); return; } // Pinnacle Starcage (Nacht 08.12.2026)
   if(q.kind === "returnFromExile"){ const c = [...S.ex].reverse().find(x => x.n === q.n); if(c){ moveCard(c.u, "bf"); if(q.tapped) c.tap = true; act(`${c.n} kommt zurück ins Spiel (${by}: ${src})`); commit(); } reply({ok:!!c}); return; }
   if(q.kind === "exileUntilNonland"){ let hit = null; const ex = []; while(S.library.length){ const c = S.library.shift(); if(!isLand(c)){ hit = c; break; } ex.push(c); S.ex.push(c); } act(`verbannt ${[...ex, hit].filter(Boolean).map(c => c.n).join(", ")} (${by}: ${src}${hit ? `, ${by} darf ${hit.n} wirken` : ""})`); commit(); reply(hit ? {card:fullCard(hit)} : null); return; }
   if(q.kind === "extraTurnAfter"){ S.extraAfterNext = true; act(`${by} steuert deinen nächsten Zug (${src}), danach nimmst du einen Zusatzzug`); toast(`<b>${esc(by)} (${esc(src)}):</b> ${esc(by)} steuert deinen nächsten Zug. Danach nimmst du einen Zusatzzug.`, 15000); commit(); reply({ok:true}); return; }
@@ -15331,6 +15362,7 @@ function botReq(m){
   if(q.kind === "exileGyAll"){ const k = BOT.gy.length; BOT.ex.push(...BOT.gy.splice(0)); botLog(`Friedhof verbannt (${k})`); botChanged(); reply({n:k}); return; }
   if(q.kind === "giveGyAll"){ const cards = BOT.gy.splice(0); botLog(`Friedhof verbannt (${cards.length})`); botChanged(); reply({cards:cards.map(fullCard)}); return; }
   if(q.kind === "giveFromGy"){ const c = BOT.gy.find(x => x.u === q.u); if(!c){ reply({ok:false}); return; } BOT.gy.splice(BOT.gy.indexOf(c), 1); const msg = {t:"give", card:{...c, ow:{id:BOT_ID, name:botName()}}, zone:"bf"}; if(m.from === me.id) receiveGive(msg); else route({...msg, to:m.from, from:BOT_ID, by:botName()}); botLog(`verliert ${c.n} aus dem Friedhof`); botChanged(); reply({ok:true}); return; }
+  if(q.kind === "exToGy"){ const c = [...BOT.ex].reverse().find(x => x.n === q.n); if(c){ BOT.ex.splice(BOT.ex.indexOf(c), 1); if(!c.tok) BOT.gy.push(c); botLog(`${c.n}: aus dem Exil in den Friedhof`); botChanged(); } reply({ok:!!c}); return; } // Pinnacle Starcage (Nacht 08.12.2026)
   if(q.kind === "returnFromExile"){ const c = [...BOT.ex].reverse().find(x => x.n === q.n); if(c){ BOT.ex.splice(BOT.ex.indexOf(c), 1); c.tap = !!q.tapped; BOT.bf.push(c); botLog(`${c.n} kommt zurück`); botChanged(); } reply({ok:!!c}); return; }
   if(q.kind === "exileUntilNonland"){ let hit = null; while(BOT.library.length){ const c = BOT.library.shift(); if(!isLand(c)){ hit = c; break; } BOT.ex.push(c); } if(hit) botLog(`verliert ${hit.n} ins Exil`); botChanged(); reply(hit ? {card:fullCard(hit)} : null); return; }
   if(q.kind === "extraTurnAfter"){ botLog("nimmt nach dem nächsten Zug einen Zusatzzug"); reply({ok:true}); return; }

@@ -102,5 +102,45 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!(ev('S.stagger') || []).length, 'Stagger endet zu Beginn meines Zuges');
     check(ev('computeCombat([window.__b], new Map()).dmg') === 3, 'Stagger: danach wieder normaler Schaden'); }
 
+  // ---- Paket 3: «exile … until … leaves the battlefield» (O-Ring), Pinnacle Starcage ----
+  ["Pinnacle Starcage"].forEach(isAuto);
+  await reset(); {
+    const ogre = opp('Ogre', {pw:3, tg:3});
+    const bl = N('Banishing Light', 'Enchantment', 'When this enchantment enters, exile target nonland permanent an opponent controls until this enchantment leaves the battlefield.', {mc:'{2}{W}', cmc:3}); put(bl);
+    const pr = run(bl, /exile target nonland/); await wait(100); await clickCard('Ogre'); await wait(100); await drain(); await pr;
+    check(!ev('BOT.bf.some(c => c.n === "Ogre")') && ev('BOT.ex.some(c => c.n === "Ogre")'), 'O-Ring: KI-Kreatur verbannt');
+    w.__bl = bl; ev('moveCard(window.__bl.u, "gy"); commit()'); await wait(150);
+    check(ev('BOT.bf.some(c => c.n === "Ogre")') && !ev('BOT.ex.some(c => c.n === "Ogre")'), 'O-Ring: KI-Kreatur kommt zurück, wenn die Verzauberung geht'); }
+  await reset(); {
+    const sc = C('Pinnacle Starcage'); put(sc);
+    const mySmall = N('Mein Elf', 'Creature — Elf', '', {pw:1, tg:1, cmc:1, mc:'{G}'}), myBig = N('Mein Riese', 'Creature — Giant', '', {pw:5, tg:5, cmc:5, mc:'{4}{G}'}); put(mySmall, myBig);
+    const os = opp('KI Klein', {cmc:2, mc:'{1}{R}'}), ob = opp('KI Gross', {cmc:4, mc:'{3}{R}', pw:4, tg:4});
+    await run(sc, /exile all artifacts and creatures/); await drain();
+    check(!S().bf.includes(mySmall) && S().bf.includes(myBig) && S().bf.includes(sc), `Starcage: mein Manawert-1 verbannt, Manawert 5 und Starcage bleiben`);
+    check(!ev('BOT.bf.some(c => c.n === "KI Klein")') && ev('BOT.bf.some(c => c.n === "KI Gross")'), 'Starcage: KI-Kreatur mit Manawert 2 verbannt, 4 bleibt');
+    check((sc.holdEx || []).length === 2, `Starcage: zwei Karten gemerkt (${(sc.holdEx || []).length})`);
+    await run(sc, /Robot/); await drain();
+    check(S().gy.some(c => c.n === 'Mein Elf') && ev('BOT.gy.some(c => c.n === "KI Klein")'), 'Starcage: verbannte Karten in den Friedhof ihrer Besitzer');
+    const robots = S().bf.filter(c => c.tok && /Robot/.test(c.type || c.n)).length;
+    check(robots === 2, `Starcage: zwei Roboter-Token (${robots})`);
+    check(!S().bf.includes(sc), 'Starcage: geopfert');
+    check(!S().bf.some(c => c.n === 'Mein Elf') && !ev('BOT.bf.some(c => c.n === "KI Klein")'), 'Starcage: nach dem Opfern kommt nichts zurück'); }
+  await reset(); {
+    const sc = C('Pinnacle Starcage'); put(sc);
+    const mySmall = N('Mein Elf', 'Creature — Elf', '', {pw:1, tg:1, cmc:1, mc:'{G}'}); put(mySmall);
+    const os = opp('KI Klein', {cmc:2, mc:'{1}{R}'});
+    await run(sc, /exile all artifacts and creatures/); await drain();
+    w.__sc = sc; ev('moveCard(window.__sc.u, "gy"); commit()'); await wait(150);
+    check(S().bf.some(c => c.n === 'Mein Elf') && ev('BOT.bf.some(c => c.n === "KI Klein")'), 'Starcage zerstört: beide Karten kommen zurück'); }
+
+  // «Destroy all artifacts and creatures» (Ultima) – Filter mit mehreren Typen in der Mehrzahl
+  await reset(); {
+    const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+    const myA = N('Mein Stein', 'Artifact', ''), myC = N('Mein Bär', 'Creature — Bear', '', {pw:2, tg:2}), myE = N('Meine Aura', 'Enchantment', ''); put(myA, myC, myE);
+    opp('KI Bär');
+    w.__ul = ev('newCard')({...OD['Ultima'], img:null}); await ss(w.__ul, OD['Ultima'].o.split('. ')[0] + '.'); await drain();
+    check(!S().bf.includes(myA) && !S().bf.includes(myC) && S().bf.includes(myE), 'Ultima: Artefakte und Kreaturen zerstört, Verzauberung bleibt');
+    check(!ev('BOT.bf.some(c => c.n === "KI Bär")'), 'Ultima: KI-Kreatur zerstört'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
