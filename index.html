@@ -703,7 +703,7 @@ async function castSpell(u){
   const countered = typeof botsRespond === "function" && await botsRespond(f.c);
   if(countered) act(`${f.c.n} wurde gekontert`);
   CASTING_U = u; moveCard(u, "gy"); CASTING_U = null;
-  if(!countered) await queuedNow(async () => { await markOnResolve(card); await ritualResolve(card); await abilSpellResolve(card); for(let i = 0; i < (card.replN || 0); i++){ act(`${card.n}: Kopie ${i + 1} von ${card.replN} (Replicate)`); await abilSpellResolve(card); } }); // replN: Nacht 05.12.2026
+  if(!countered) await queuedNow(async () => { await markOnResolve(card); await ritualResolve(card); await abilSpellResolve(card); const rn = (card.replN || 0) ? card.replN + twinN() : 0; twinNote(card.n, rn - (card.replN || 0)); for(let i = 0; i < rn; i++){ act(`${card.n}: Kopie ${i + 1} von ${rn} (Replicate)`); await abilSpellResolve(card); } }); // replN: Nacht 05.12.2026
   if(card.buyback){ delete card.buyback; if(!countered){ const g = findCard(card.u); if(g && g.z === "gy"){ moveCard(card.u, "hand"); act(`${card.n}: Buyback – zurück auf die Hand`); commit(); } } } // Nacht 05.12.2026
   if(!countered && fromHand && !card._rebounded && /^Rebound\b/m.test(noReminder(card.o || ""))){ const g = findCard(card.u); if(g && g.z === "gy"){ moveCard(card.u, "ex"); S.rebound = [...(Array.isArray(S.rebound) ? S.rebound : []), {u:card.u, n:card.n}]; act(`${card.n}: Rebound – ins Exil, im nächsten Versorgungsschritt gratis wirken`); commit(); } } // Nacht 05.12.2026
 }
@@ -1976,7 +1976,8 @@ function stackResolveMine(m){
   if(it.abil) return abilResolved(it);
   if(it.ghost){
     // Commandeer: der übernommene Spontanzauber wird für dich verrechnet
-    if(/\b(Instant|Sorcery)\b/.test(it.type || "")){ const sh = newCard({n:it.n, type:it.type, o:it.o, mc:it.mc, cmc:it.cmc, img:it.img}); act(`${it.ghostCopy ? "kopiert" : "übernimmt"} ${it.n} von ${it.by}`); queued(() => abilSpellResolve(sh)); }
+    if(/\b(Instant|Sorcery)\b/.test(it.type || "")){ const sh = newCard({n:it.n, type:it.type, o:it.o, mc:it.mc, cmc:it.cmc, img:it.img}); act(`${it.ghostCopy ? "kopiert" : "übernimmt"} ${it.n} von ${it.by}`); queued(() => abilSpellResolve(sh));
+      if(it.ghostCopy){ const k = twinN(); twinNote(it.n, k); for(let i = 0; i < k; i++){ const s2 = newCard({n:it.n, type:it.type, o:it.o, mc:it.mc, cmc:it.cmc, img:it.img}); queued(() => abilSpellResolve(s2)); } } }
     return;
   }
   const i = S.st.findIndex(c => c.u === it.u); if(i < 0) return;
@@ -2374,6 +2375,10 @@ function botPayWard(t, srcN, isSpell = true){
 }
 function myTargetable(x, src){ if(src && x && x.skrelv && x.skrelv.key === turnKey() && colorsOfMc(src.mc).includes(x.skrelv.col)) return false; return !!x && !kwHas(x, "hexproof") && !kwHas(x, "shroud") && !archActive().some(y => UNTOUCH_RE.test(y.o || "")) && !S.bf.some(y => !y.fd && UNTOUCH_RE.test(y.o || "")); }
 function myCreatures(){ return S.bf.filter(c => isCreature(c) && !c.fd); }
+const RAUL_RE = /^Once during each of your turns, you may cast a spell from among cards in your graveyard that were milled this turn\./im; // Raul, Trouble Shooter (Nacht 09.12.2026)
+const TWINNING_RE = /^If you would copy a spell one or more times, instead copy it that many times plus an additional time\./im; // Twinning Staff (Nacht 09.12.2026)
+function twinN(){ return S && S.bf ? S.bf.filter(c => !c.fd && TWINNING_RE.test(c.o || "")).length : 0; } // zusätzliche Kopien beim Kopieren eines Zaubers
+function twinNote(src, n){ if(n > 0) act(`${src}: ${n} zusätzliche Kopie${n > 1 ? "n" : ""} (Twinning Staff)`); }
 async function ringTemptMe(src){ // der Ring führt dich in Versuchung: Zähler, Ring-Träger wählen (Nacht 09.12.2026; die Fähigkeiten des Rings selbst fehlen noch)
   S.ringN = (S.ringN || 0) + 1;
   const cr = myCreatures(); let rb = null;
@@ -11398,6 +11403,10 @@ async function runSteps(steps, src, ctx = {}){
         if(pid !== me.id && isBotId(pid) && st.sub.length === 1 && st.sub[0].t === "tokenCopy" && /^it$/i.test(st.sub[0].who || "")){ // Wedding Ring (Nacht 04.12.2026): die KI erschafft die Kopie
           const tk = newCard({n:src.n, type:src.type, o:src.o, mc:src.mc, cmc:src.cmc, pw:src.pw, tg:src.tg, img:src.img || null, kw:src.kw || []}); tk.tok = true;
           withBot(pid, () => { BOT.bf.push(tk); botChanged(); }); act(`${src.n}: ${oppByPid(pid)} erschafft eine Token-Kopie`); commit(); break; }
+        if(st.who === "each player" && st.sub.length === 1 && st.sub[0].t === "mill" && !st.sub[0].may && (nWord(st.sub[0].n) || +st.sub[0].n) > 0){ // Raul (Nacht 09.12.2026): «each player mills N» – auch die Gegner mahlen
+          const n = nWord(st.sub[0].n) || +st.sub[0].n; ctx.millRes = [];
+          for(const pid of [me.id, ...liveOpps().map(o => o.id)]) ctx.millRes.push({pid, cards:await millPid(pid, {n}, src)});
+          act(`${src.n}: jeder Spieler mahlt ${n} Karte(n)`); commit(); break; }
         if(st.who === "each player" && st.sub.length === 1 && st.sub[0].t === "draw" && !st.sub[0].each && (nWord(st.sub[0].n) || +st.sub[0].n) > 0){ // Nacht 05.12.2026: «each player draws N cards» – auch die Gegner ziehen
           const n = nWord(st.sub[0].n) || +st.sub[0].n; await runSteps(st.sub, src, ctx);
           for(const o of liveOpps()){ if(isBotId(o.id)) withBot(o.id, () => { botDraw(n); botLog(`zieht ${n} Karte(n) (${src.n})`); botChanged(); }); else await requestOpp(o.id, {kind:"draw", n, src:src.n}); }
@@ -11467,8 +11476,9 @@ async function runSteps(steps, src, ctx = {}){
       case "copyEvSpell": {
         const sp = ctx.ev && ctx.ev.c; if(!sp) break;
         if(isPermanentType(sp)){ const tk = newCard({n:sp.n, type:/^Token\b/.test(sp.type) ? sp.type : "Token " + sp.type, o:sp.o, mc:sp.mc, cmc:sp.cmc, img:sp.img, pw:sp.pw, tg:sp.tg, kw:sp.kw, tok:true}); S.bf.push(tk); markOnMove(tk, "stack", "bf"); act(`${src.n}: Token-Kopie von ${sp.n}`); commit(); break; }
-        const copy = newCard({n:sp.n, type:sp.type, o:sp.o || "", mc:sp.mc, cmc:sp.cmc, tok:true}); act(`${src.n}: kopiert ${sp.n}`);
-        for(const ab of parseAbilities(copy).filter(a => a.kind === "spell")) await runAbility(copy, ab, {});
+        const k = 1 + twinN(); twinNote(src.n, k - 1);
+        for(let i = 0; i < k; i++){ const copy = newCard({n:sp.n, type:sp.type, o:sp.o || "", mc:sp.mc, cmc:sp.cmc, tok:true}); act(`${src.n}: kopiert ${sp.n}`);
+          for(const ab of parseAbilities(copy).filter(a => a.kind === "spell")) await runAbility(copy, ab, {}); }
         break;
       }
       case "psyche": { // Molten Psyche (Nacht 06.12.2026)
@@ -11979,6 +11989,7 @@ async function runSteps(steps, src, ctx = {}){
         if(!it) break; const sp = S.st.find(x => x.u === it.u) || S.hand.find(x => x.n === it.n) || {n:it.n, type:it.type, o:it.o, mc:it.mc};
         const copy = newCard({n:sp.n, type:sp.type, o:sp.o || "", mc:sp.mc, cmc:sp.cmc, tok:true});
         act(`${src.n}: kopiert ${sp.n}`); for(const ab of parseAbilities(copy).filter(a => a.kind === "spell")) await runAbility(copy, ab, {});
+        { const k = twinN(); twinNote(src.n, k); for(let i = 0; i < k; i++){ const c2 = newCard({n:sp.n, type:sp.type, o:sp.o || "", mc:sp.mc, cmc:sp.cmc, tok:true}); for(const ab of parseAbilities(c2).filter(a => a.kind === "spell")) await runAbility(c2, ab, {}); } } // Twinning Staff (Nacht 09.12.2026)
         break;
       }
       case "putPermHand": {
@@ -13417,6 +13428,7 @@ async function runSteps(steps, src, ctx = {}){
         if(!o){ manual.push(`Kopiere ${sp.n}`); break; }
         const sh = newCard({n:`${sp.n} (Kopie)`, type:sp.type || "Instant", o, mc:sp.mc || "", cmc:sp.cmc || 0});
         act(`${src.n}: kopiert ${sp.n}`); await ritualResolve(sh); await abilSpellResolve(sh);
+        { const k = twinN(); twinNote(src.n, k); for(let i = 0; i < k; i++){ const s2 = newCard({n:`${sp.n} (Kopie)`, type:sp.type || "Instant", o, mc:sp.mc || "", cmc:sp.cmc || 0}); await ritualResolve(s2); await abilSpellResolve(s2); } } // Twinning Staff (Nacht 09.12.2026)
         break;
       }
       case "mindslaver": {
@@ -15026,6 +15038,10 @@ function abilMenuItems(c, zone){
     ex.forEach(x => { if(S.gy.includes(x)) moveCard(x.u, "ex"); }); S.kotisKey = turnKey(); act(`wirkt ${c.n} aus dem Friedhof (Kotis) und verbannt ${ex.map(x => x.n).join(", ")}`); commit(); })});
   if(zone === "gy" && /\bCreature\b/.test(c.type || "") && typeMatch(c, "Dragon") && TURN.active === me.id && S.rivazKey !== turnKey() && S.bf.some(x => !x.fd && /Once during each of your turns, you may cast a Dragon creature spell from your graveyard/i.test(x.o || ""))) items.push({l:"Drachen aus dem Friedhof wirken (Rivaz)", f:() => queued(async () => { const f = findCard(c.u); if(!f || f.z !== "gy") return; S.gy.splice(f.i, 1); S.hand.push(c); c._fromZone = "gy"; commit(); try{ await play(c.u); } finally { delete c._fromZone; } const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.gy.push(c); commit(); return; } S.rivazKey = turnKey(); c.exileOnLeave = true; act(`wirkt ${c.n} aus dem Friedhof (Rivaz) – stirbt er, wird er verbannt`); commit(); })});
   if(zone === "gy" && TURN.active === me.id && isPermanentType(c) && !isLand(c) && S.bf.some(x => !x.fd && /During your turn, nonland permanent cards in your graveyard have retrace/i.test(x.o || ""))) items.push({l:"Retrace (Six): ein Land abwerfen und wirken", f:() => queued(async () => { const lands = S.hand.filter(isLand); if(!lands.length){ toast("Du brauchst ein Land auf der Hand zum Abwerfen."); return; } const p = await pickCards(`${c.n} mit Retrace: welches Land abwerfen?`, lands, 1, {none:"Abbrechen"}); if(!p || !p[0]) return; const f = findCard(c.u); if(!f || f.z !== "gy") return; S.gy.splice(f.i, 1); S.hand.push(c); c._fromZone = "gy"; commit(); try{ await play(c.u); } finally { delete c._fromZone; } const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.gy.push(c); commit(); return; } moveCard(p[0].u, "gy"); act(`wirft ${p[0].n} für Retrace ab`); commit(); })});
+  if(zone === "gy" && !isLand(c) && TURN.active === me.id && S.raulKey !== turnKey() && milledThisTurn(c) && S.bf.some(x => !x.fd && !x.noAb && RAUL_RE.test(x.o || ""))) items.push({l:"Wirken (Raul: diesen Zug gemahlen)", f:() => queued(async () => { // Raul, Trouble Shooter (Nacht 09.12.2026)
+    const f = findCard(c.u); if(!f || f.z !== "gy") return; S.gy.splice(f.i, 1); S.hand.push(c); c._fromZone = "gy"; commit(); try{ await play(c.u); } finally { delete c._fromZone; }
+    const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.gy.push(c); commit(); return; }
+    S.raulKey = turnKey(); act(`wirkt ${c.n} aus dem Friedhof (Raul)`); commit(); })});
   if(zone === "gy" && TURN.active === me.id && S.bf.some(x => !x.fd && !x.noAb && MULDROTHA_RE.test(noReminder(x.o || "")))){ // Muldrotha (Nacht 08.12.2026): je Zug ein Land und je Typ eine bleibende Karte aus dem Friedhof
     const used = muldUsed(), PT = ["Artifact", "Creature", "Enchantment", "Planeswalker", "Battle"];
     const fromGy = async ty => { const f = findCard(c.u); if(!f || f.z !== "gy") return; S.gy.splice(f.i, 1); S.hand.push(c); commit(); c._fromZone = "gy"; try{ await play(c.u); } finally { delete c._fromZone; } const g = findCard(c.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.gy.push(c); commit(); return; } muldUsed().push(ty); act(`Muldrotha: ${c.n} aus dem Friedhof (${ty})`); commit(); };
@@ -15098,7 +15114,7 @@ async function abilSpellResolve(c){
   for(const su of (c.splices || [])){ const sp = findCard(su); if(!sp) continue; act(`${c.n}: gespleisst mit ${sp.c.n}`); await ritualResolve(sp.c); for(const ab of parseAbilities(sp.c).filter(a => a.kind === "spell")) await runAbility(sp.c, ab, {}); }
   delete c.splices;
   // Storm: Kopien für jeden vorher gewirkten Zauber
-  const sn = c.stormN || 0; delete c.stormN;
+  const sn = (c.stormN || 0) > 0 ? c.stormN + twinN() : 0; delete c.stormN;
   if(sn > 0){
     act(`${c.n}: Storm – ${sn} Kopie${sn > 1 ? "n" : ""}`); toast(`<b>${esc(c.n)}:</b> Storm, ${sn} Kopie${sn > 1 ? "n" : ""}.`);
     for(let i = 0; i < sn; i++){ const sh = newCard({n:`${c.n} (Kopie ${i + 1})`, type:c.type, o:c.o, mc:c.mc, cmc:c.cmc}); await ritualResolve(sh); for(const ab of parseAbilities(sh).filter(a => a.kind === "spell")) await runAbility(sh, ab, {X:c.lastX ?? null}); }
@@ -15193,6 +15209,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
+  TWINNING_RE, RAUL_RE, // Twinning Staff, Raul (Nacht 09.12.2026)
   DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
   /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,
   VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, INNKEEPER_WARD_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, GRANT_EQ_TRIG_RE, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026

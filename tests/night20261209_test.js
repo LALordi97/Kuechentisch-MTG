@@ -81,5 +81,42 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(S().hand.length === h, `Test of Talents: ich ziehe nichts (${S().hand.length - h})`);
     ev('STACK = []; net.role = "solo"'); }
 
+  // ---- Twinning Staff ----
+  ["Twinning Staff"].forEach(isAuto);
+  await reset(); stackOn(); {
+    const ts = C('Twinning Staff'); put(ts);
+    const mine = N('Mein Ziehen', 'Instant', 'Draw a card.', {mc:'{U}', cmc:1}); S().st.push(mine);
+    w.__st = [{id:'a', u:mine.u, n:mine.n, type:'Instant', o:'Draw a card.', mc:'{U}', cmc:1, owner:ev('me.id'), by:'Lukas', passes:[], countered:false, dest:'gy', target:null, targets:[]}];
+    ev('STACK = window.__st'); let h = S().hand.length;
+    await run(ts, /Copy target instant or sorcery spell you control/); await wait(200); await drain();
+    check(S().hand.length === h + 2, `Twinning Staff: eigene Fähigkeit kopiert zweimal (${S().hand.length - h} gezogen)`);
+    // Narset's Reversal mit Twinning Staff: zwei Kopien des KI-Zaubers
+    ev('window.__ks = newCard({n:"KI-Ziehen", type:"Instant", o:"Draw a card.", mc:"{U}", cmc:1}); BOT.gy.push(window.__ks); botChanged()');
+    const nr = C("Narset's Reversal"); S().st.push(nr); h = S().hand.length;
+    w.__st = [{id:'a2', u:ev('window.__ks.u'), n:'KI-Ziehen', type:'Instant', o:'Draw a card.', mc:'{U}', cmc:1, owner:BID, by:'Test', passes:[], countered:false, dest:'gy', target:null, targets:[]},
+              {id:'b2', u:nr.u, n:nr.n, type:nr.type, o:nr.o, mc:nr.mc, owner:ev('me.id'), by:'Lukas', passes:[], countered:false, dest:'gy', target:'a2', targets:[]}];
+    ev('STACK = window.__st; stackResolveTop(); stackResolveTop()'); await wait(500); await drain();
+    check(S().hand.length === h + 2, `Twinning Staff + Narset's Reversal: zwei Kopien (${S().hand.length - h} gezogen)`);
+    ev('STACK = []; net.role = "solo"'); }
+
+  // ---- Raul, Trouble Shooter ----
+  ["Raul, Trouble Shooter"].forEach(isAuto);
+  await reset(); {
+    const ra = C('Raul, Trouble Shooter', {pw:1, tg:4}); put(ra); ev('S.raulKey = null; S.milledT = null; S.castLock = null');
+    const a1 = N('Mahl-Elf', 'Creature — Elf', '', {pw:1, tg:1, mc:'{0}', cmc:0}), a2 = N('Mahl-Bär', 'Creature — Bear', '', {pw:2, tg:2, mc:'{0}', cmc:0}), old = N('Alt-Elf', 'Creature — Elf', '', {pw:1, tg:1, mc:'{0}', cmc:0});
+    S().gy.push(old); S().library.unshift(a1, a2); ev('commit()');
+    await run(ra, /Each player mills a card/); await drain();
+    await ss(ra, 'Mill a card.'); await drain();
+    const menu = c => { w.__c = c; return (ev('abilMenuItems(window.__c, "gy")') || []).map(i => i.l); };
+    const L = 'Wirken (Raul: diesen Zug gemahlen)';
+    check(S().gy.includes(a1) && menu(a1).includes(L), `Raul: gemahlene Karte hat «${L}» (${menu(a1).join(',')})`);
+    check(!menu(old).includes(L), 'Raul: nicht für Karten, die nicht diesen Zug gemahlen wurden');
+    check(ev('BOT.gy.length') === 1, `Raul: die KI mahlt auch eine Karte (${ev('BOT.gy.length')})`);
+    w.__c = a1; ev('abilMenuItems(window.__c, "gy").find(i => i.l === "Wirken (Raul: diesen Zug gemahlen)").f()'); await wait(400);
+    for(let i = 0; i < 4 && open(); i++){ if(!(await click('Bezahlen')) && !(await click('OK')) && !(await click('Ja'))) break; await wait(150); }
+    await drain();
+    check(S().bf.includes(a1), 'Raul: Mahl-Elf aus dem Friedhof gewirkt');
+    check(!menu(a2).includes(L), 'Raul: nur einmal pro Zug'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
