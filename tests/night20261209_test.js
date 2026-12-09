@@ -305,5 +305,21 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!S().bf.includes(bf), 'Bloatfly Swarm: ohne Marken stirbt sie am Schaden');
     ev('S.marks.RAD = 0; BOT.rad = 0'); }
 
+  // ---- Treasure Nabber ----
+  ["Treasure Nabber"].forEach(isAuto);
+  await reset(); {
+    const tn = C('Treasure Nabber', {pw:3, tg:2}); put(tn);
+    ev('window.__st = newCard({n:"KI-Stein", type:"Artifact", o:"{T}: Add {C}."}); BOT.bf.push(window.__st); botChanged(); injectBot(); oppTapScan()');
+    ev('window.__st.tap = true; botChanged(); injectBot()'); ev('oppTapScan()'); await wait(400); await drain();
+    const got = S().bf.find(c => c.n === 'KI-Stein');
+    check(!!got && ev('!BOT.bf.some(c => c.n === "KI-Stein")'), 'Treasure Nabber: übernimmt das zum Mana-Erzeugen getappte Artefakt');
+    ev(`TURN = {active:BOT_ID, n:30, starter:me.id, phase:2}; expireCastable()`); await wait(50);
+    check(S().bf.includes(got), 'Treasure Nabber: im Zug des Gegners noch unter meiner Kontrolle');
+    ev(`TURN = {active:me.id, n:31, starter:me.id, phase:2}; expireCastable()`); await wait(50);
+    check(S().bf.includes(got), 'Treasure Nabber: in meinem nächsten Zug noch unter meiner Kontrolle');
+    ev(`TURN = {active:BOT_ID, n:32, starter:me.id, phase:2}; expireCastable()`); await wait(150);
+    check(!S().bf.includes(got) && ev('BOT.bf.some(c => c.n === "KI-Stein")'), 'Treasure Nabber: danach zurück an die KI');
+    ev(`TURN = {active:me.id, n:33, starter:me.id, phase:2}`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

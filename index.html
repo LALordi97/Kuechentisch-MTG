@@ -2435,6 +2435,7 @@ function bloatflyHit(c, n){ // Schaden verhindern, so viele +1/+1-Marken entfern
   marksOf().RAD += k; liveOpps().forEach(o => hitOpponent(o.id, {kind:"rad", amount:k, src:c.n}));
   const t = `${c.n}: ${n} Schaden verhindert, ${k} +1/+1-Marke(n) entfernt – jeder Spieler erhält ${k} Strahlungsmarke(n)`; act(t); if(typeof isBotId === "function" && !S.bf.includes(c)) botChanged(); commit(); return t;
 }
+function manaArtifact(c){ return !!c && !!c.o && /\bArtifact\b/.test(c.type || "") && !/\bCreature\b/.test(c.type || "") && (manaChoices0(c) || []).length > 0 && !parseAbilities(c).some(a => a.kind === "act" && /\{T\}/.test(a.cost || "")); } // Treasure Nabber (Nacht 09.12.2026)
 const TWINNING_RE = /^If you would copy a spell one or more times, instead copy it that many times plus an additional time\./im; // Twinning Staff (Nacht 09.12.2026)
 function twinN(){ return S && S.bf ? S.bf.filter(c => !c.fd && TWINNING_RE.test(c.o || "")).length : 0; } // zusätzliche Kopien beim Kopieren eines Zaubers
 function twinNote(src, n){ if(n > 0) act(`${src}: ${n} zusätzliche Kopie${n > 1 ? "n" : ""} (Twinning Staff)`); }
@@ -4904,6 +4905,10 @@ function oppTapScan(){
     if(!o || pid === me.id || !Array.isArray(o.bf)) continue;
     const now = new Set(o.bf.filter(c => c && c.tap && /\bCreature\b/.test(c.type || "")).map(c => c.u));
     const prev = TAPSEEN[pid]; TAPSEEN[pid] = now;
+    if(S && Array.isArray(S.bf) && S.bf.some(x => !x.fd && /^Whenever an opponent taps an artifact for mana/im.test(x.o || ""))){ // Treasure Nabber (Nacht 09.12.2026): Mana-Artefakte, die neu getappt sind
+      const k = pid + "|art", nowA = new Set(o.bf.filter(c => c && c.tap && (isBotId(pid) ? manaArtifact((botOf(pid).bf || []).find(x => x.u === c.u)) : /\bArtifact\b/.test(c.type || "") && !/\b(Creature|Equipment|Vehicle)\b/.test(c.type || ""))).map(c => c.u)), prevA = TAPSEEN[k]; TAPSEEN[k] = nowA;
+      if(prevA) o.bf.filter(c => c && nowA.has(c.u) && !prevA.has(c.u)).forEach(c => abilEvent({kind:"oppTapMana", c, pid, opp:true}));
+    }
     if(!prev) continue;
     o.bf.filter(c => c && now.has(c.u) && !prev.has(c.u)).forEach(c => setTimeout(() => { if(!ATK_SEEN.has(c.u)) abilEvent({kind:"oppTapped", c, pid, opp:true}); }, 1200));
   }
@@ -6733,6 +6738,7 @@ function matchStep2(p, src, full, SELF){
   if(/^That nonland card gains "Exile a card from your hand: Create a copy of this card\. You may cast the copy\./i.test(p)) return [{t:"skip"}];
   if(/^choose a counter on target permanent$/i.test(p) && /Put an additional counter of that kind on that permanent/i.test(full || "")) return [{t:"ctrKindPlus"}]; // Ichormoon Gauntlet (Nacht 09.12.2026)
   if(/^put an additional counter of that kind on that permanent$/i.test(p) && /choose a counter on target permanent/i.test(full || "")) return [{t:"skip"}];
+  if(/^gain control of that artifact until the end of your next turn$/i.test(p)) return [{t:"nabber"}]; // Treasure Nabber (Nacht 09.12.2026)
   if((m = p.match(/^change the text of that creature by replacing all instances of one creature type with ([A-Z][a-z]+)$/i))) return [{t:"textToType", to:m[1]}]; // New Blood (Nacht 09.12.2026)
   if(/^(?:that player shuffles|(?:then )?draws a card for each card exiled from their hand this way)$/i.test(p) && /with the same name as that spell and exile them/i.test(full || "")) return [{t:"skip"}]; // Test of Talents (Nacht 09.12.2026)
   if(/They put two \+1\/\+1 counters on a creature they control\. Choose a second player to draw a card\. Then choose a third player to create two Treasure tokens/i.test(full || "")){ if(/^choose a player$/i.test(p)) return [{t:"gluntch"}]; if(/^(they put two \+1\/\+1 counters on a creature they control|choose a second player to draw a card|(?:then )?choose a third player to create two treasure tokens)$/i.test(p)) return [{t:"skip"}]; } // Gluntch, the Bestower (Nacht 08.12.2026)
@@ -8236,6 +8242,8 @@ function appleDraw(c){ if(!c || c.appleDraw !== turnKey()) return; delete c.appl
 function expireCastable(){
   if(typeof S === "undefined" || !S || !Array.isArray(S.ex)) return;
   (S.bf || []).filter(c => c.threatKey && c.threatKey !== turnKey()).forEach(c => { delete c.threatKey; if(c.ow && c.ow.id) setTimeout(() => giveControl(c.u, c.ow.id), 0); });
+  (S.bf || []).filter(c => c.nabK && c.nabK !== turnKey()).forEach(c => { delete c.nabK; if(c.ow && c.ow.id){ act(`${c.n} geht an ${c.ow.name} zurück (Treasure Nabber)`); setTimeout(() => giveControl(c.u, c.ow.id), 0); } }); // Treasure Nabber (Nacht 09.12.2026)
+  if(TURN.active === me.id) (S.bf || []).filter(c => c.nabWait > 0).forEach(c => { c.nabWait--; if(!c.nabWait){ delete c.nabWait; c.nabK = turnKey(); } });
   S.ex.filter(c => c.castKey && c.castKey !== turnKey() && c.castKey !== "myEnd" && c.castKey !== "myNextEnd" && c.castKey !== "perm" && c.castKey !== "plot").forEach(c => {
     delete c.castKey; delete c.playOk;
     if(c.ow && c.ow.id){ const z = c.returnZone || "ex"; S.ex.splice(S.ex.indexOf(c), 1); sendGive(c.ow.id, c, z); act(`${c.n} geht ${z === "gy" ? "in den Friedhof" : z === "hand" ? "auf die Hand" : "ins Exil"} von ${c.ow.name} zurück`); }
@@ -13233,6 +13241,13 @@ async function runSteps(steps, src, ctx = {}){
         else { act(`${src.n}: diese Marke auf ${c.n} kann nicht übertragen werden`); break; }
         act(`${src.n}: eine weitere ${o.l.replace(/ \(.*$/, "")} auf ${c.n}`); commit(); break;
       }
+      case "nabber": { // Treasure Nabber: Kontrolle über das getappte Artefakt bis zum Ende meines nächsten Zuges (Nacht 09.12.2026)
+        const e = ctx.ev; if(!e || !e.c || !e.pid || e.pid === me.id) break;
+        const before = S.bf.length; const r = await requestOpp(e.pid, {kind:"giveMe", u:e.c.u, src:src.n}); await new Promise(res => setTimeout(res, 30));
+        if(r && r.ok && S.bf.length > before){ const c = S.bf[S.bf.length - 1]; c.nabWait = 1; act(`${src.n}: übernimmt ${c.n} bis zum Ende deines nächsten Zuges`); commit(); }
+        else act(`${src.n}: ${e.c.n} kann nicht übernommen werden`);
+        break;
+      }
       case "textToType": { // New Blood: einen Kreaturentyp im Text der übernommenen Kreatur ersetzen (Nacht 09.12.2026)
         const c = ctx.last && S.bf.includes(ctx.last) ? ctx.last : null; if(!c){ act(`${src.n}: keine übernommene Kreatur – Text bleibt`); break; }
         const tys = String(c.type || "").split(/\s+[—-]\s+/)[1]; const list = tys ? tys.split(/\s+/).filter(x => x && x !== st.to) : [];
@@ -14256,6 +14271,7 @@ function trigMatches(ab, src, ev){
   if(!src.solved && /^Solved\s*[—-]/m.test(src.o || "") && String(src.o).split("\n").some(l => /^Solved\s*[—-]/.test(l) && l.includes(ab.cond))) return false;
   const SELF = selfPat(src);
   const cond = ab.cond; let m0;
+  if(ev.kind === "oppTapMana") return /^an opponent taps an artifact for mana$/i.test(cond); // Treasure Nabber (Nacht 09.12.2026)
   if(ev.kind === "crime") return /^an opponent commits a crime$/i.test(cond);
   if(/^this creature attacks a player and isn't blocked$/i.test(cond) && MASTER_RE.test(noReminder(src.o || ""))) return false; // Master of Cruelties: läuft in computeCombat
   if(new RegExp(`^(?:this creature|${SELF}) attacks or becomes the target of a spell$`, "i").test(cond)) return (ev.kind === "attack" || ev.kind === "spellTargetsMine") && ev.c === src; // Goldspan Dragon (Nacht 05.12.2026; nur eigene Zauber als Ziel-Quelle)
