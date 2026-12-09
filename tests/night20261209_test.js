@@ -277,5 +277,19 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     await fire({kind:'cast', c:N('Test-Spruch', 'Sorcery', '')}); await wait(300); await drain();
     check(S().life === 22, `Cloud: ohne Ausrüstung an Cloud keine zusätzliche Auslösung (Leben ${S().life})`); }
 
+  // ---- The Masamune ----
+  ["The Masamune"].forEach(isAuto);
+  await reset(); {
+    const ms = C('The Masamune'); const bear = N('Samurai-Bär', 'Creature — Bear', 'Whenever another creature dies, you gain 1 life.', {pw:3, tg:3}); put(ms, bear); ms.eq = bear.u; ev('commit()');
+    check(!kw(bear, 'first strike'), 'The Masamune: ohne Angriff kein Erstschlag');
+    w.__b = bear; ev('S.attacking = [window.__b.u]; S.attackKey = turnKey()');
+    check(kw(bear, 'first strike'), 'The Masamune: angreifend mit Erstschlag');
+    opp('KI-Wicht', {pw:1, tg:1});
+    const bl = ev('botChooseBlocks([window.__b])'); check(bl.has(bear.u), 'The Masamune: die KI muss den Angreifer blocken');
+    ms.eq = null; ev('commit()'); const bl2 = ev('botChooseBlocks([window.__b])'); check(!bl2.has(bear.u), 'The Masamune: ohne Ausrüstung blockt die KI den 3/3 nicht mit dem 1/1');
+    ms.eq = bear.u; ev('S.attacking = []; commit()');
+    const tot = N('Toter', 'Creature — Zombie', '', {pw:1, tg:1}); put(tot); w.__t = tot; ev('moveCard(window.__t.u, "gy")'); await wait(400); await drain();
+    check(S().life === 22, `The Masamune: Sterbe-Auslöser der ausgerüsteten Kreatur zweimal (Leben ${S().life})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
