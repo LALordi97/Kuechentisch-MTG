@@ -153,5 +153,28 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(S().bf.includes(a1) && S().gy.includes(land), 'Exploration Broodship: Golem gewirkt, Wald geopfert');
     check(!menu(a2).includes(L), 'Exploration Broodship: nur einmal pro Zug'); }
 
+  // ---- Conspicuous Snoop ----
+  ["Conspicuous Snoop"].forEach(isAuto);
+  await reset(); {
+    const sn = C('Conspicuous Snoop', {pw:2, tg:2}); put(sn); ev('S.castLock = null');
+    const g1 = N('Top-Goblin', 'Creature — Goblin', '{1}, {T}: You gain 2 life.', {pw:1, tg:1, mc:'{0}', cmc:0}), elf = N('Top-Elf', 'Creature — Elf', '{T}: You gain 5 life.', {pw:1, tg:1, mc:'{0}', cmc:0});
+    S().library.unshift(g1); ev('commit()');
+    const menu = c => { w.__c = c; return (ev('abilMenuItems(window.__c, "bf")') || []).map(i => i.l || i.h || ''); };
+    const gl = menu(sn).find(l => /Top-Goblin \(oben, Snoop\)/.test(l));
+    check(!!gl, `Conspicuous Snoop: hat die Fähigkeit des Goblins oben (${menu(sn).join(' | ').slice(0, 300)})`);
+    ev('window.__pac = payAbilityCost; payAbilityCost = async () => ({})');
+    w.__l = gl; ev('abilMenuItems(window.__c, "bf").find(i => i.l === window.__l).f()'); await wait(300); await drain();
+    check(S().life === 22, `Conspicuous Snoop: Fähigkeit des Goblins benutzt (Leben ${S().life})`);
+    ev('payAbilityCost = window.__pac');
+    ev('S.library.shift()'); S().library.unshift(elf); ev('commit()');
+    check(!menu(sn).some(l => /Top-Elf/.test(l)), 'Conspicuous Snoop: keine Fähigkeiten, wenn oben kein Goblin liegt');
+    w.__c = sn; ev('abilMenuItems(window.__c, "bf").find(i => i.l === "Oberste Karte wirken (Goblin)").f()'); await wait(200); await drain();
+    check(S().library[0] === elf && !S().bf.includes(elf), 'Conspicuous Snoop: Elf oben kann nicht gewirkt werden');
+    ev('S.library.shift()'); S().library.unshift(g1); ev('commit()');
+    ev('abilMenuItems(window.__c, "bf").find(i => i.l === "Oberste Karte wirken (Goblin)").f()'); await wait(300);
+    for(let i = 0; i < 4 && open(); i++){ if(!(await click('Bezahlen')) && !(await click('OK')) && !(await click('Ja'))) break; await wait(150); }
+    await drain();
+    check(S().bf.includes(g1), 'Conspicuous Snoop: Goblin von oben gewirkt'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

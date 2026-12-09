@@ -2379,6 +2379,7 @@ const RAUL_RE = /^Once during each of your turns, you may cast a spell from amon
 const HOJO_RE = /^The first activated ability you activate during your turn that targets a creature you control costs \{(\d+)\} less to activate\./im; // Professor Hojo (Nacht 09.12.2026)
 function hojoLess(){ if(!S || TURN.active !== me.id || S.hojoKey === turnKey()) return 0; let n = 0; S.bf.forEach(x => { const m = !x.fd && !x.noAb && String(x.o || "").match(HOJO_RE); if(m) n += +m[1]; }); return n; }
 const BROOD_RE = /^Once during each of your turns, you may cast a permanent spell from your graveyard by sacrificing a land in addition to paying its other costs\./im; // Exploration Broodship (Nacht 09.12.2026)
+const SNOOP_CAST_RE = /^You may cast Goblin spells from the top of your library\./im, SNOOP_ACT_RE = /^As long as the top card of your library is a Goblin card, this creature has all activated abilities of that card\./im; // Conspicuous Snoop (Nacht 09.12.2026)
 const TWINNING_RE = /^If you would copy a spell one or more times, instead copy it that many times plus an additional time\./im; // Twinning Staff (Nacht 09.12.2026)
 function twinN(){ return S && S.bf ? S.bf.filter(c => !c.fd && TWINNING_RE.test(c.o || "")).length : 0; } // zusätzliche Kopien beim Kopieren eines Zaubers
 function twinNote(src, n){ if(n > 0) act(`${src}: ${n} zusätzliche Kopie${n > 1 ? "n" : ""} (Twinning Staff)`); }
@@ -14938,6 +14939,10 @@ function abilMenuItems(c, zone){
       parseAbilities(shadow).filter(a => a.kind === "act").forEach(a => items.push({l:`${info.n} (Agatha): ${short(a.cost + ": " + a.text)}`, f:() => queued(async () => { c._alias = info.n; try{ await activateAbility(c, a); } finally { delete c._alias; } })}));
       (manaChoices(shadow) || []).forEach(o => items.push({h:`${esc(info.n)} (Agatha): ${optHtml(o)}`, f:() => tapForMana(c, o)}));
     }));
+    // Conspicuous Snoop: aktivierte Fähigkeiten der obersten Karte, wenn sie ein Goblin ist (Nacht 09.12.2026)
+    if(!c.noAb && SNOOP_ACT_RE.test(c.o || "") && S.library[0] && typeMatch(S.library[0], "Goblin")){ const top = S.library[0]; const sh = newCard({n:top.n, type:top.type, o:top.o || "", img:null});
+      parseAbilities(sh).filter(a => a.kind === "act").forEach(a => items.push({l:`${top.n} (oben, Snoop): ${short(a.cost + ": " + a.text)}`, f:() => queued(async () => { c._alias = top.n; try{ await activateAbility(c, a); } finally { delete c._alias; } })}));
+      (manaChoices0(sh) || []).forEach(o => items.push({h:`${esc(top.n)} (oben, Snoop): ${optHtml(o)}`, f:() => tapForMana(c, o)})); }
     // Quicksilver Elemental: bis Zugende übernommene Fähigkeiten
     if(c.borrowed && c.borrowed.key === turnKey()) c.borrowed.list.forEach(b => {
       const sh = newCard({n:b.n, type:"Creature", o:b.o});
@@ -14979,6 +14984,11 @@ function abilMenuItems(c, zone){
     if(TOP_CREATURE_RE.test(c.o || "") || (AUGUR_TOP_RE.test(c.o || "") && augurOk()) || (MATERIA_TOP_RE.test(c.o || "") && c.eq && S.bf.some(x => x.u === c.eq && isCreature(x)))){
       items.push({l:"Oberste Karte ansehen", f:() => { const t = S.library[0]; if(t) bigView(t, true); else toast("Die Bibliothek ist leer."); }});
       items.push({l:"Oberste Karte wirken (Kreatur)", f:() => queued(async () => { const t = S.library[0]; if(!t){ toast("Die Bibliothek ist leer."); return; } if(!isCreature(t)){ toast(`${t.n} ist keine Kreatur.`); return; } S.library.shift(); S.hand.push(t); commit(); await play(t.u); const g = findCard(t.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.library.unshift(t); commit(); } })});
+    }
+    // Conspicuous Snoop: Goblin-Zauber von oben (Nacht 09.12.2026)
+    if(SNOOP_CAST_RE.test(c.o || "") && !c.noAb){
+      items.push({l:"Oberste Karte ansehen", f:() => { const t = S.library[0]; if(t) bigView(t, true); else toast("Die Bibliothek ist leer."); }});
+      items.push({l:"Oberste Karte wirken (Goblin)", f:() => queued(async () => { const t = S.library[0]; if(!t){ toast("Die Bibliothek ist leer."); return; } if(isLand(t) || !typeMatch(t, "Goblin")){ toast(`${t.n} ist kein Goblin-Zauber.`); return; } S.library.shift(); S.hand.push(t); commit(); await play(t.u); const g = findCard(t.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.library.unshift(t); commit(); } })});
     }
     // Realmwalker: Kreaturen des gewählten Typs von oben
     if(c.chosen && /You may cast creature spells of the chosen type from the top of your library/i.test(c.o || "")){
@@ -15221,7 +15231,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  TWINNING_RE, RAUL_RE, HOJO_RE, BROOD_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
+  TWINNING_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
   DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
   /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,
   VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, INNKEEPER_WARD_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, GRANT_EQ_TRIG_RE, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026
