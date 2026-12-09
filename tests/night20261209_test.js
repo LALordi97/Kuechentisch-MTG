@@ -223,5 +223,26 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     await clickCard('Test-Walker'); await wait(200); await drain(); await pr2;
     check(pw.c === 4, `Ichormoon Gauntlet: eine weitere Loyalitätsmarke (${pw.c})`); }
 
+  // ---- Q, Stacking the Deck ----
+  ["Q, Stacking the Deck"].forEach(isAuto);
+  await reset(); {
+    const q = C('Q, Stacking the Deck', {pw:3, tg:3}); put(q);
+    const qb = N('Q-Heilung', 'Instant', 'You gain 3 life.', {mc:'{0}', cmc:0}), hc = N('Hand-Karte', 'Sorcery', '', {mc:'{5}', cmc:5});
+    w.__qb = qb; ev('S.library = [newCard({n:"Q-Land", type:"Basic Land — Mountain", o:""}), window.__qb, newCard({n:"Q-Rest", type:"Basic Land — Mountain", o:""})]; commit()');
+    ev('window.__shuf = shuffle; shuffle = a => a');
+    await ss(q, T['Q, Stacking the Deck'].o.replace(/^When Q enters, /, '')); await drain();
+    ev('shuffle = window.__shuf');
+    check(S().ex.includes(qb) && S().ex.some(c => c.n === 'Q-Land') && S().library.length === 1 && qb.qCopy, `Q: Land und Q-Heilung verbannt, Q-Heilung erhält die Fähigkeit (${S().ex.map(c => c.n).join(',')})`);
+    S().hand.push(hc); ev('commit()');
+    w.__x = qb; const it = () => ev('cardMenu(window.__x, "ex")').find(i => /Kopie wirken \(Q\)/.test(i.l || ''));
+    check(!!it(), 'Q: Exil-Menü «Karte aus der Hand verbannen: Kopie wirken (Q)»');
+    w.__f = it().f; ev("window.__f()"); await wait(200);
+    await clickCard('Hand-Karte'); await wait(200); await click('Ja'); await wait(300);
+    for(let i = 0; i < 4 && open(); i++){ if(!(await click('Bezahlen')) && !(await click('OK')) && !(await click('Ja'))) break; await wait(150); }
+    await drain(); await wait(200);
+    check(S().life === 23 && S().ex.includes(hc) && S().ex.includes(qb), `Q: Kopie gewirkt (Leben ${S().life}), Handkarte verbannt, Original bleibt im Exil`);
+    check(!S().gy.some(c => c.n === 'Q-Heilung') && !S().hand.some(c => c.n === 'Q-Heilung'), 'Q: die Kopie verschwindet danach');
+    ev(`TURN = {active:BOT_ID, n:23, starter:me.id, phase:2}`); check(!it(), 'Q: im Zug der KI nicht aktivierbar'); ev(`TURN = {active:me.id, n:24, starter:me.id, phase:2}`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

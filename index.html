@@ -1125,6 +1125,7 @@ function cardMenu(c, zone){
     if(zone === "gy" || zone === "cz" || zone === "ex") abilMenuItems(c, zone).forEach(it => items.push(it));
     if(zone === "ex" && c.castKey === "plot" && c.plotKey !== turnKey()) items.push({l:"Geplant: gratis wirken (wie eine Hexerei)", f:() => { if(TURN.active !== me.id || STACK.length){ toast("Geplante Karten wirkst du nur in deinem Zug wie eine Hexerei."); return; } c.freeCast = true; castFromExile(c); }});
     if(zone === "ex" && c.exWith && !c.castKey && S.bf.some(x => !x.fd && x.u === c.exWith && EVENDO_RE.test(x.o || "")) && TURN.active === me.id && S.sacT && S.sacT.k === turnKey() && S.sacT.l.some(x => !x.tok)) items.push({l:"Spielen (Evendo Brushrazer)", f:() => { c.castKey = turnKey(); c.playOk = true; castFromExile(c); }}); // Nacht 23.11.2026
+    if(zone === "ex" && c.qCopy && TURN.active === me.id) items.push({l:"Karte aus der Hand verbannen: Kopie wirken (Q)", f:() => queued(() => qCopyCast(c))}); // Q, Stacking the Deck (Nacht 09.12.2026)
     if(zone === "ex" && c.castKey && (c.castKey === turnKey() || c.castKey === "myEnd" || c.castKey === "myNextEnd" || c.castKey === "perm") && !(c.stash && !stashOk())) items.push({l: c.playOk ? "Spielen (bis Zugende erlaubt)" : "Wirken (bis Zugende erlaubt)", f:() => castFromExile(c)});
     items.push({l:"Aufs Spielfeld", f:mv("bf")});
   }
@@ -2402,6 +2403,19 @@ function oppLossHooks(pid, kind, r){ // Nacht 09.12.2026: ein Gegner hat auf mei
   });
 }
 const PW_GRANT_RE = /^Planeswalkers you control have ((?:"\[[+−-]?\d+\]: [^"]+"(?:,? and |, )?)+)\.?$/m; // Ichormoon Gauntlet (Nacht 09.12.2026)
+async function qCopyCast(c){ // Q, Stacking the Deck: Kosten «eine Karte aus der Hand verbannen», dann eine Kopie wirken (Nacht 09.12.2026)
+  if(!S.ex.includes(c) || TURN.active !== me.id) return;
+  if(!S.hand.length){ toast("Du hast keine Karte auf der Hand zum Verbannen."); return; }
+  const p = await pickCards(`${c.n}: welche Karte aus der Hand verbannen (Kosten)?`, S.hand.slice(), 1, {none:"Abbrechen"}); const cost = p && p[0]; if(!cost || !S.hand.includes(cost)) return;
+  moveCard(cost.u, "ex"); act(`verbannt ${cost.n} aus der Hand: Kopie von ${c.n}`);
+  const copy = newCard({n:c.n, type:c.type, o:c.o, mc:c.mc, cmc:c.cmc, img:c.img, back:c.back, pw:c.pw, tg:c.tg, kw:c.kw, tok:true});
+  if(!(await confirmMay({n:c.n}, `die Kopie von ${c.n} wirken`))) { act(`${c.n}: Kopie nicht gewirkt`); commit(); return; }
+  S.hand.push(copy); commit();
+  try{ if(/\b(Instant|Sorcery)\b/.test(copy.type || "")) await castSpell(copy.u); else await play(copy.u); } catch(e){ console.error(e); }
+  const g = findCard(copy.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); act(`${c.n}: Kopie nicht gewirkt`); }
+  else if(g && g.z === "gy"){ S.gy.splice(g.i, 1); } // die Kopie eines Spontanzaubers verschwindet
+  commit();
+}
 const TWINNING_RE = /^If you would copy a spell one or more times, instead copy it that many times plus an additional time\./im; // Twinning Staff (Nacht 09.12.2026)
 function twinN(){ return S && S.bf ? S.bf.filter(c => !c.fd && TWINNING_RE.test(c.o || "")).length : 0; } // zusätzliche Kopien beim Kopieren eines Zaubers
 function twinNote(src, n){ if(n > 0) act(`${src}: ${n} zusätzliche Kopie${n > 1 ? "n" : ""} (Twinning Staff)`); }
@@ -6689,6 +6703,8 @@ function matchStep2(p, src, full, SELF){
   p = p.replace(/^you (create|search|return|exile|destroy|scry|surveil|mill|sacrifice|shuffle)\b/i, "$1");
   const repeat = /repeat this process/i.test(full || "");
   p = p.replace(/^(he|she) deals /i, "it deals ");
+  if(/^exile cards from the top of your library until you exile a nonland card$/i.test(p) && /That nonland card gains "Exile a card from your hand: Create a copy of this card\. You may cast the copy/i.test(full || "")) return [{t:"qExile"}]; // Q, Stacking the Deck (Nacht 09.12.2026)
+  if(/^That nonland card gains "Exile a card from your hand: Create a copy of this card\. You may cast the copy\./i.test(p)) return [{t:"skip"}];
   if(/^choose a counter on target permanent$/i.test(p) && /Put an additional counter of that kind on that permanent/i.test(full || "")) return [{t:"ctrKindPlus"}]; // Ichormoon Gauntlet (Nacht 09.12.2026)
   if(/^put an additional counter of that kind on that permanent$/i.test(p) && /choose a counter on target permanent/i.test(full || "")) return [{t:"skip"}];
   if((m = p.match(/^change the text of that creature by replacing all instances of one creature type with ([A-Z][a-z]+)$/i))) return [{t:"textToType", to:m[1]}]; // New Blood (Nacht 09.12.2026)
@@ -13152,6 +13168,12 @@ async function runSteps(steps, src, ctx = {}){
         }
         act(`${src.n}: verbannt ${n} Karte(n) aus den Friedhöfen der Gegner – diesen Zug kannst du sie übers Exil-Menü wirken`);
         break;
+      }
+      case "qExile": { // Q, Stacking the Deck: bis zu einer Nichtland-Karte verbannen; sie erhält «Karte aus der Hand verbannen: Kopie wirken» (Nacht 09.12.2026)
+        const ex = []; let hit = null;
+        while(S.library.length){ const c = S.library.shift(); S.ex.push(c); ex.push(c); if(!isLand(c)){ hit = c; break; } }
+        if(hit){ hit.qCopy = true; hit.fd = false; }
+        act(`${src.n}: verbannt ${ex.map(c => c.n).join(", ") || "nichts"}${hit ? ` – ${hit.n} erhält «Exile a card from your hand: Create a copy of this card. You may cast the copy.»` : ""}`); commit(); break;
       }
       case "ctrKindPlus": { // Ichormoon Gauntlet: eine weitere Marke einer Art, die schon auf der bleibenden Karte liegt (Nacht 09.12.2026)
         const t = await pickTarget(`${src.n}: eine weitere Marke auf …`, "target permanent", false); if(!t || t.kind !== "card" || !t.card) break;
