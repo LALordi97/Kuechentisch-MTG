@@ -1,0 +1,85 @@
+// Nacht 09.12.2026: offene Karten aus oracle_decks.json – Text aus night20261209_cards.json (Scryfall)
+const {JSDOM} = require('jsdom'); const fs = require('fs');
+let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
+const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
+const w = dom.window, d = w.document, $ = s => d.querySelector(s), ev = c => w.eval(c);
+w.addEventListener('error', e => console.log('ERR', e.message));
+let fails = 0; const check = (ok, msg) => { console.log((ok ? 'OK     ' : 'FEHLER ') + msg); if(!ok) fails++; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const T = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'night20261209_cards.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+const C = (n, x = {}) => { if(!T[n]) throw new Error('Karte fehlt: ' + n); return ev('newCard')({...T[n], img:null, ...x}); };
+const N = (n, type, o = '', x = {}) => ev('newCard')({n, type, o, img:null, ...x});
+const open = () => !$('#modal').hidden;
+const click = async t => { const b = [...d.querySelectorAll('#modalBox button')].find(b => b.textContent.trim().startsWith(t)); if(b){ b.click(); await wait(40); } return !!b; };
+const clickCard = async t => { const el = [...d.querySelectorAll('#modalBox .card')].find(e => e.textContent.includes(t)); if(el){ el.click(); await wait(40); } return !!el; };
+const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.textContent);
+(async () => {
+  $('#lName').value = 'Lukas'; $('#lSolo').click(); await wait(30); ev('closeModal()'); ev('LOOK.autoPay = false');
+  ev('startBot("Test", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})))'); ev('injectBot(); commit()'); await wait(30);
+  const S = () => ev('S');
+  const drain = async () => { for(let i = 0; i < 8 && open(); i++){ if(!(await click('Abbrechen')) && !(await click('Kein')) && !(await click('Nein')) && !(await click('Erledigt'))) break; await wait(40); } };
+  const reset0 = () => ev('S.bf = []; S.hand = []; S.gy = []; S.ex = []; S.cz = []; S.delayed = []; S.library = Array(10).fill(0).map(() => newCard({n:"Swamp", type:"Basic Land — Swamp", o:""})); S.pool = emptyPoolObj(); S.attacking = []; S.life = 20; BOT.bf = []; BOT.gy = []; BOT.ex = []; BOT.life = 20; BOT.library = Array(20).fill(0).map(() => newCard({n:"Island", type:"Basic Land — Island", o:""})); botChanged(); TURN = {active:me.id, n:20, starter:me.id, phase:2}; commit()');
+  const reset = async () => { await wait(80); await drain(); reset0(); ev('S.fogs = []; S.fogMeKey = null'); await wait(20); };
+  const put = (...c) => { S().bf.push(...c); ev('commit()'); };
+  const opp = (n, x = {}) => { w.__o = N(n, 'Creature — Bear', '', {pw:2, tg:2, ...x}); ev('BOT.bf.push(window.__o); botChanged(); commit()'); return w.__o; };
+  const abil = (c, re) => ev('parseAbilities')(c).find(a => re.test((a.line || '') + ' ' + (a.text || '')));
+  const run = async (c, re, ctx = {}) => { const a = abil(c, re); if(!a) throw new Error('Fähigkeit fehlt: ' + c.n + ' ' + re); const pr = ev('runAbility')(c, a, ctx); await wait(150); return pr; };
+  const pt = c => `${ev('power')(c)}/${ev('tough')(c)}`;
+  const kw = (c, k) => ev('kwHas')(c, k);
+  const spell = async (n, x = {}) => { w.__sp = C(n, x); Object.assign(w.__sp, x); const pr = ev('abilSpellResolve')(w.__sp); await wait(200); return pr; };
+
+  const BID = ev('BOT_ID');
+  const ss = async (src, text, ctx = {}) => { w.__src = src; w.__t = text; w.__ctx = ctx; const pr = ev('runSteps(parseSteps(window.__t, window.__src), window.__src, window.__ctx)'); await wait(150); return pr; };
+  const botAtk = (blocks = {}) => { ev('OPP_ATK = {key:turnKey(), cards:BOT.bf.filter(c => isCreature(c))}'); ev('window.__bl = new Map()'); for(const [a, b] of Object.entries(blocks)){ w.__a = a; w.__b = b; ev('window.__bl.set(window.__a, window.__b)'); } return ev('resolveCombat(OPP_ATK.cards, window.__bl, true)'); };
+
+  const isAuto = n => { w.__c = T[n]; const st = ev('cardCheck(window.__c).status'); check(st === 'auto', `${n}: automatisch (${st})`); };
+  const fire = async (e, yes = 0) => { w.__e = e; ev('abilEvent(window.__e)'); await wait(250); for(let i = 0; i < yes; i++){ await click('Ja'); await wait(150); } await drain(); };
+  const clickCardIn = async t => clickCard(t);
+  const botHand = () => ev('BOT.hand.length');
+
+  const runTrig = async (c, re, ctx = {}) => { const a = ev('parseAbilities')(c).find(x => x.kind === 'trig' && re.test((x.line || '') + ' ' + (x.text || ''))); if(!a) throw new Error('Auslöser fehlt: ' + c.n); const pr = ev('runAbility')(c, a, ctx); await wait(150); return pr; };
+
+  // ---- Frodo, Adventurous Hobbit: Ring-Träger und zwei Versuchungen ----
+  ["Frodo, Adventurous Hobbit"].forEach(isAuto);
+  await reset(); {
+    ev('S.ringN = 0; S.ringBearer = null');
+    const fr = C('Frodo, Adventurous Hobbit', {pw:2, tg:3}); put(fr);
+    const txt = 'the Ring tempts you. Then if Frodo is your Ring-bearer and the Ring has tempted you two or more times this game, draw a card.';
+    let h = S().hand.length; await ss(fr, txt); await drain();
+    check(ev('S.ringBearer') === fr.u && ev('S.ringN') === 1 && S().hand.length === h, `Frodo: erste Versuchung, Frodo wird Ring-Träger, noch keine Karte (${ev('S.ringN')}, ${S().hand.length - h})`);
+    h = S().hand.length; await ss(fr, txt); await drain();
+    check(ev('S.ringN') === 2 && S().hand.length === h + 1, `Frodo: zweite Versuchung als Ring-Träger zieht eine Karte (${S().hand.length - h})`);
+    const sam = N('Sam', 'Creature — Halfling', '', {pw:2, tg:2}); put(sam);
+    h = S().hand.length; const pr = ss(fr, txt); await wait(150);
+    check(open() && cardsShown().some(t => t.includes('Sam')), 'Frodo: mit zwei Kreaturen wird der Ring-Träger gewählt');
+    await clickCard('Sam'); await wait(150); await drain(); await pr;
+    check(ev('S.ringBearer') === sam.u && S().hand.length === h, `Frodo: Sam ist Ring-Träger, Frodo zieht nicht (${S().hand.length - h})`);
+    ev('S.ringN = 0; S.ringBearer = null'); }
+
+  // ---- Narset's Reversal, Test of Talents (Stapel) ----
+  ["Narset's Reversal", "Test of Talents"].forEach(isAuto);
+  const stackOn = () => ev('net.role = "host"; net.order = [me.id]; net.players = {}; net.players[me.id] = {name:"Lukas"}');
+  await reset(); stackOn(); {
+    ev('window.__ks = newCard({n:"KI-Ziehen", type:"Instant", o:"Draw a card.", mc:"{U}", cmc:1}); BOT.gy.push(window.__ks); BOT.hand = []; botChanged()');
+    const nr = C("Narset's Reversal"); S().st.push(nr); const h = S().hand.length;
+    w.__st = [{id:'a', u:ev('window.__ks.u'), n:'KI-Ziehen', type:'Instant', o:'Draw a card.', mc:'{U}', cmc:1, owner:BID, by:'Test', passes:[], countered:false, dest:'gy', target:null, targets:[]},
+              {id:'b', u:nr.u, n:nr.n, type:nr.type, o:nr.o, mc:nr.mc, owner:ev('me.id'), by:'Lukas', passes:[], countered:false, dest:'gy', target:'a', targets:[]}];
+    ev('STACK = window.__st; stackResolveTop(); stackResolveTop()'); await wait(400); await drain();
+    check(S().hand.length === h + 1, `Narset's Reversal: die Kopie lässt mich ziehen (${S().hand.length - h})`);
+    check(ev('BOT.hand.some(c => c.n === "KI-Ziehen") && !BOT.gy.some(c => c.n === "KI-Ziehen")'), "Narset's Reversal: der Zauber der KI geht zurück auf ihre Hand");
+    check(S().gy.includes(nr), "Narset's Reversal: liegt danach in meinem Friedhof");
+    ev('STACK = []; net.role = "solo"'); }
+  await reset(); stackOn(); {
+    ev('const mk = () => newCard({n:"Geistesblitz", type:"Instant", o:"Draw two cards.", mc:"{1}{U}", cmc:2}); window.__ks = mk(); BOT.gy.push(window.__ks); BOT.hand = [mk(), newCard({n:"Anderes", type:"Instant", o:""})]; BOT.library.splice(3, 0, mk()); botChanged()');
+    const tt = C('Test of Talents'); S().st.push(tt); const h = S().hand.length;
+    w.__st = [{id:'a', u:ev('window.__ks.u'), n:'Geistesblitz', type:'Instant', o:'Draw two cards.', mc:'{1}{U}', cmc:2, owner:BID, by:'Test', passes:[], countered:false, dest:'gy', target:null, targets:[]},
+              {id:'b', u:tt.u, n:tt.n, type:tt.type, o:tt.o, mc:tt.mc, owner:ev('me.id'), by:'Lukas', passes:[], countered:false, dest:'gy', target:'a', targets:[]}];
+    ev('STACK = window.__st; stackResolveTop(); stackResolveTop()'); await wait(500); await drain();
+    const exN = ev('BOT.ex.filter(c => c.n === "Geistesblitz").length'), left = ev('[...BOT.gy, ...BOT.hand, ...BOT.library].filter(c => c.n === "Geistesblitz").length');
+    check(exN === 3 && left === 0, `Test of Talents: alle drei «Geistesblitz» der KI verbannt (${exN} im Exil, ${left} übrig)`);
+    check(ev('BOT.hand.length') === 2, `Test of Talents: die KI zieht eine Karte für die Karte aus der Hand (${ev('BOT.hand.length')})`);
+    check(S().hand.length === h, `Test of Talents: ich ziehe nichts (${S().hand.length - h})`);
+    ev('STACK = []; net.role = "solo"'); }
+
+  console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
+})();

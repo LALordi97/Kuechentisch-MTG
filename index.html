@@ -736,7 +736,7 @@ function startGame(){
   const comps = companionCandidates();
   S.deck.forEach(t => { if(t.sb || comps.includes(t)) return; if(t.attr || /\bAttraction\b/.test(t.type || "")){ const a = newCard(t); a.lights = t.lights; attr.push(a); return; } (t.cmdr ? cz : lib).push(newCard(t)); });
   S.wished = []; S.gameSpells = 0; S.blessing = false; S.lostAnnounced = false; S.decked = false;
-  Object.assign(S, {library:shuffle(lib), hand:[], bf:[], gy:[], ex:[], cz, st:[], poison:0, cmd:{}, turn:0, speed:0, speedKey:null, rebound:[], fogs:[], tamiyoU:null, stagger:[], ringN:0, life: cz.length ? 40 : 20, startLife: cz.length ? 40 : 20, pool:emptyPoolObj(), marks:{E:0, XP:0, RAD:0}, pregameDone:false, pregameRev:[], emblems:[], attrDeck:shuffle(attr), compUsed:false, lifeLock:null, protect:null, delayed:[], locks:[]});
+  Object.assign(S, {library:shuffle(lib), hand:[], bf:[], gy:[], ex:[], cz, st:[], poison:0, cmd:{}, turn:0, speed:0, speedKey:null, rebound:[], fogs:[], tamiyoU:null, stagger:[], ringN:0, ringBearer:null, life: cz.length ? 40 : 20, startLife: cz.length ? 40 : 20, pool:emptyPoolObj(), marks:{E:0, XP:0, RAD:0}, pregameDone:false, pregameRev:[], emblems:[], attrDeck:shuffle(attr), compUsed:false, lifeLock:null, protect:null, delayed:[], locks:[]});
   lifeLogReset();
   pickCompanion(comps[0] || null, false);
   const sbN = S.deck.filter(t => t.sb).length;
@@ -1938,11 +1938,13 @@ function stackApply(it){
     if(/counter target/i.test(o)){
       t.countered = true;
       if(/exile it instead/i.test(o)) t.cExile = true;
+      if(/with the same name as that spell and exile them/i.test(o)) t.cExile = true; // Test of Talents (Nacht 09.12.2026)
       if(/Choose 1, 2, or 3 at random\. Its controller mills that many cards/i.test(o)) t.tibalt = true;
       const tk = o.match(/Its controller creates (a|an|one|two|three) (.+?) tokens?(?: with ([^.]+))?\./i);
       if(tk) t.cTok = {n:tk[1], desc:tk[2], extra:tk[3] || ""};
     } else if(/exile any number of target spells/i.test(o)){ t.countered = true; t.cExile = true; }
-    else if(/copy target (?:instant or sorcery |instant |sorcery )?spell/i.test(o)){ if(!isBotId(it.owner)) route({t:"st_resolve", to:it.owner, from:me.id, item:{...t, ghost:true, ghostCopy:true}}); relayLog({from:"", text:`${it.by} kopiert ${t.n}`, sys:true}); }
+    else if(/copy target (?:instant or sorcery |instant |sorcery )?spell/i.test(o)){ if(!isBotId(it.owner)) route({t:"st_resolve", to:it.owner, from:me.id, item:{...t, ghost:true, ghostCopy:true}}); relayLog({from:"", text:`${it.by} kopiert ${t.n}`, sys:true});
+      if(/then return it to its owner's hand/i.test(o)){ t.countered = true; t.cHand = true; relayLog({from:"", text:`${t.n} kommt zurück auf die Hand von ${t.by}`, sys:true}); } } // Narset's Reversal (Nacht 09.12.2026)
     else if(/exchange control of target noncreature spell and target creature/i.test(o)){ t.countered = true; t.stolen = {pid:it.owner, by:it.by}; }
     else if(/gain control of target (?:noncreature |instant or sorcery )?spell/i.test(o)){ t.countered = true; t.stolen = {pid:it.owner, by:it.by}; }
     else if(/choose new targets for target spell|change the target of target spell/i.test(o)){
@@ -1955,6 +1957,7 @@ function stackApply(it){
 function botCounterFx(it){
   if(!BOT.active) return;
   if(it.tuck){ const c = [...BOT.gy].reverse().find(x => x.n === it.n); if(c){ BOT.gy.splice(BOT.gy.indexOf(c), 1); BOT.library.unshift(c); botLog(`${c.n} kommt oben auf die Bibliothek`); botChanged(); } return; }
+  if(it.cHand){ const c = [...BOT.gy].reverse().find(x => x.n === it.n); if(c){ BOT.gy.splice(BOT.gy.indexOf(c), 1); BOT.hand.push(c); botLog(`${c.n} kommt zurück auf die Hand`); botChanged(); } return; } // Narset's Reversal (Nacht 09.12.2026)
   if(it.cExile){ const c = [...BOT.gy].reverse().find(x => x.n === it.n); if(c){ BOT.gy.splice(BOT.gy.indexOf(c), 1); BOT.ex.push(c); } }
   if(it.cTok) botTokens(it.cTok.desc, nWord(it.cTok.n) || 1, false, it.cTok.extra);
   botChanged();
@@ -1992,7 +1995,7 @@ function stackResolveMine(m){
       if(it.dest === "bf"){ S.st.splice(i, 1); sendGive(it.stolen.pid, {...c, ow:{id:me.id, name:me.name}}, "bf"); act(`${c.n} kommt unter der Kontrolle von ${it.stolen.by} ins Spiel`); commit(); return; }
       moveCard(c.u, "gy"); act(`${c.n} wurde von ${it.stolen.by} übernommen`); return;
     }
-    moveCard(c.u, it.cExile ? "ex" : "gy");
+    moveCard(c.u, it.cHand ? "hand" : it.cExile ? "ex" : "gy"); if(it.cHand) act(`${c.n} kommt zurück auf deine Hand`);
     if(it.plot){ const g = findCard(c.u); if(g && g.z === "ex"){ c.castKey = "plot"; c.plotKey = turnKey(); act(`${c.n} ist geplant: in einem späteren Zug darfst du es gratis wirken (Exil-Menü)`); commit(); } }
     if(it.tibalt) queued(() => tibaltFx(c.n));
     if(it.cTok) queued(() => makeTokens({n:it.cTok.n, desc:it.cTok.desc, extra:it.cTok.extra || "", tapped:false}, {n:`${c.n} (gekontert)`}, {}));
@@ -2371,6 +2374,14 @@ function botPayWard(t, srcN, isSpell = true){
 }
 function myTargetable(x, src){ if(src && x && x.skrelv && x.skrelv.key === turnKey() && colorsOfMc(src.mc).includes(x.skrelv.col)) return false; return !!x && !kwHas(x, "hexproof") && !kwHas(x, "shroud") && !archActive().some(y => UNTOUCH_RE.test(y.o || "")) && !S.bf.some(y => !y.fd && UNTOUCH_RE.test(y.o || "")); }
 function myCreatures(){ return S.bf.filter(c => isCreature(c) && !c.fd); }
+async function ringTemptMe(src){ // der Ring führt dich in Versuchung: Zähler, Ring-Träger wählen (Nacht 09.12.2026; die Fähigkeiten des Rings selbst fehlen noch)
+  S.ringN = (S.ringN || 0) + 1;
+  const cr = myCreatures(); let rb = null;
+  if(cr.length === 1) rb = cr[0];
+  else if(cr.length > 1){ const keep = cr.find(c => c.u === S.ringBearer); const p = await pickCards(`${src.n}: der Ring führt dich in Versuchung – wähle deinen Ring-Träger`, cr, 1, {none:keep ? `Kein Wechsel (${keep.n} bleibt)` : "Keiner", min:1}); rb = (p && p[0]) || keep || null; }
+  if(rb) S.ringBearer = rb.u;
+  act(`${src.n}: der Ring führt dich in Versuchung (${S.ringN}. Mal)${rb ? ` – Ring-Träger: ${rb.n}` : ""}`); abilEvent({kind:"ringTempts"}); commit();
+}
 function threatScore(c){
   let s = (c.cmc || 0) * 0.6;
   if(isCreature(c)) s += power(c) + (kwHas(c, "flying") ? 1.5 : 0) + (kwHas(c, "lifelink") ? 1 : 0) + (kwHas(c, "deathtouch") ? 1 : 0);
@@ -6647,6 +6658,7 @@ function matchStep2(p, src, full, SELF){
   p = p.replace(/^you (create|search|return|exile|destroy|scry|surveil|mill|sacrifice|shuffle)\b/i, "$1");
   const repeat = /repeat this process/i.test(full || "");
   p = p.replace(/^(he|she) deals /i, "it deals ");
+  if(/^(?:that player shuffles|(?:then )?draws a card for each card exiled from their hand this way)$/i.test(p) && /with the same name as that spell and exile them/i.test(full || "")) return [{t:"skip"}]; // Test of Talents (Nacht 09.12.2026)
   if(/They put two \+1\/\+1 counters on a creature they control\. Choose a second player to draw a card\. Then choose a third player to create two Treasure tokens/i.test(full || "")){ if(/^choose a player$/i.test(p)) return [{t:"gluntch"}]; if(/^(they put two \+1\/\+1 counters on a creature they control|choose a second player to draw a card|(?:then )?choose a third player to create two treasure tokens)$/i.test(p)) return [{t:"skip"}]; } // Gluntch, the Bestower (Nacht 08.12.2026)
   if(/^(?:that player shuffles, then draws a card for each card exiled from their hand this way|that player shuffles|(?:then )?(?:that player )?draws a card for each card exiled from their hand this way)$/i.test(p) && /any number of cards with (?:that name|the same name as that (?:permanent|creature))/i.test(full || "")) return [{t:"skip"}];
   if((m = p.match(new RegExp(`^[Ii]f (?:${SELF}|it) is an? ([A-Z]\\w+), it becomes an? (?:(\\d+)\\/(\\d+) )?([A-Z][A-Za-z ]+?) and gains (.+)$`)))){ const g = m[5].replace(/\.$/, ""); return [{t:"levelBecome", need:m[1], pw:m[2] != null ? +m[2] : null, tg:m[3] != null ? +m[3] : null, types:m[4], gains:/^"/.test(g) ? null : g, gainsText:/^"/.test(g) ? g.replace(/^"|"$/g, "") : null}]; } // Kellan, Planar Trailblazer (Nacht 08.12.2026)
@@ -6857,6 +6869,7 @@ function matchStep2(p, src, full, SELF){
   if(/^(?:if that card's mana value is less than or equal to the number of experience counters you have, return it to the battlefield|otherwise|put it into your hand)$/i.test(p) && /If that card's mana value is less than or equal to the number of experience counters you have/i.test((src && src.o) || full || "")) return [{t:"skip"}];
   if((m = p.match(/^if the discarded card was a creature card, (.+)$/i))) return matchStep2(m[1], src, full, SELF).map(s => ({...s, ifDiscCreature:true})); // Moria Scavenger
   if(new RegExp(`^discard a card unless (?:this creature|${SELF}) entered this turn$`, "i").test(p)) return [{t:"discard", n:"a", unlessEntered:true}]; // Moon-Circuit Hacker
+  if((m = p.match(new RegExp(`^(?:then )?if (?:${SELF}|it) is your Ring-bearer and the Ring has tempted you (\\w+) or more times this game, (.+)$`, "i")))) return [{t:"ringBearerIf", n:nWord(m[1]) || +m[1] || 2, sub:matchStep2(m[2], src, full, SELF), text:m[2]}]; // Frodo, Adventurous Hobbit (Nacht 09.12.2026)
   if(/^the ring tempts you$/i.test(p)) return [{t:"ringTempt"}]; // Nazgûl (Ring-bearer gibt es in der App nicht, nur der Auslöser)
   if(/^return it to the battlefield with one fewer revival counter on it at the beginning of the next end step$/i.test(p)) return [{t:"nineLives"}]; // Nine-Lives Familiar
   if(/Sacrifice X lands\. For each land sacrificed this way, draw a card\./i.test((src && src.o) || full || "")){ // Nahiri's Lithoforming
@@ -7850,6 +7863,8 @@ function matchStep2(p, src, full, SELF){
   if(/^if evidence was collected, exile a card from an opponent's graveyard$/i.test(p)) return [{t:"gyExile", who:"", n:1, oppOnly:true, ifCond:"evidence was collected"}]; // Deadly Cover-Up (Nacht 08.12.2026)
   if(/^(?:then )?search its owner's graveyard, hand, and library for any number of cards with that name and exile them$/i.test(p) && /If evidence was collected, exile a card from an opponent's graveyard/i.test(full || "")) return [{t:"sameNameExile", ifCond:"evidence was collected"}];
   if(/^search its controller's graveyard, hand, and library for any number of cards with the same name as that (?:permanent|creature)(?: card)? and exile them$/i.test(p)) return [{t:"sameNameExile"}]; // The End (Nacht 08.12.2026)
+  if(/^search its controller's graveyard, hand, and library for any number of cards with the same name as that spell and exile them$/i.test(p)) return [{t:"sameNameExile", spell:true}]; // Test of Talents (Nacht 09.12.2026)
+  if(/^return it to its owner's hand$/i.test(p) && /^Copy target instant or sorcery spell, then return it to its owner's hand/i.test(full || "")) return [{t:"skip"}]; // Narset's Reversal: über den Stapel (stackApply) (Nacht 09.12.2026)
   if(/^put each creature card exiled with this artifact onto the battlefield under your control with a flying counter on it$/i.test(p) && /Each of them is a 1\/1 Spirit in addition to its other types/i.test(full || "")) return [{t:"vacuum"}]; // Ghost Vacuum (Nacht 08.12.2026)
   if(/^each of them is a 1\/1 Spirit in addition to its other types$/i.test(p)) return [{t:"skip"}];
   if(/^(?:you may )?exile up to three other target creatures from the battlefield and\/or creature cards from graveyards$/i.test(p)) return [{t:"angelEx", n:3}]; // Angel of Serenity (Nacht 08.12.2026)
@@ -9810,7 +9825,7 @@ async function runSteps(steps, src, ctx = {}){
       case "ringLose": { // Frodo als Rogue: Spieler verliert, wenn der Ring dich N-mal versucht hat, sonst versucht dich der Ring (Nacht 08.12.2026)
         const pid = ctx.pid || (ctx.ev && ctx.ev.pid) || (liveOpps().length === 1 ? liveOpps()[0].id : null);
         if((S.ringN || 0) >= st.n && pid && pid !== me.id){ const life = isBotId(pid) ? botOf(pid).life : Number((others[pid] || {}).life) || 0; hitOpponent(pid, {kind:"loss", amount:Math.max(1, life), src:src.n}); act(`${src.n}: der Ring hat dich ${S.ringN}-mal versucht – ${oppByPid(pid)} verliert das Spiel`); commit(); break; }
-        S.ringN = (S.ringN || 0) + 1; act(`${src.n}: der Ring führt dich in Versuchung (${S.ringN}. Mal)`); abilEvent({kind:"ringTempts"}); break;
+        await ringTemptMe(src); break;
       }
       case "emetCast": { // Emet-Selch: einmal pro Zug Spontanzauber/Hexerei aus dem Friedhof wirken (Manakosten, −{2} je Emet-Selch), danach ins Exil (Nacht 08.12.2026)
         const key = `${turnKey()}|${src.u}`; if(S.emetKey === key){ act(`${src.n}: diesen Zug schon genutzt`); break; }
@@ -9927,6 +9942,7 @@ async function runSteps(steps, src, ctx = {}){
       case "sameNameExile": { // The End, Deadly Cover-Up: alle Karten mit diesem Namen aus Friedhof, Hand, Bibliothek ins Exil; für Hand-Karten ziehen (Nacht 08.12.2026)
         let pid = null, name = null;
         if(ctx.sameName){ pid = ctx.sameName.pid; name = ctx.sameName.name; }
+        else if(st.spell){ const ti = src._tgtItem; if(!ti || !usesStack()){ act(`${src.n}: kein Zauber als Ziel – nichts zu verbannen`); break; } pid = ti.owner; name = ti.n; } // Test of Talents (Nacht 09.12.2026)
         else if(ctx.target && ctx.target.kind === "card" && ctx.target.card){ pid = ctx.target.mine ? me.id : ctx.target.pid; name = ctx.target.card.n; }
         if(!pid || !name || ctx.target && ctx.target.card && ctx.target.card.tok && !ctx.sameName){ if(!name) manual.push(st.src || "gleichnamige Karten verbannen"); break; }
         const nm = String(name).toLowerCase(), hit = c => c && (String(c.n).toLowerCase() === nm || String(c.n).split(" // ")[0].toLowerCase() === nm);
@@ -12371,7 +12387,11 @@ async function runSteps(steps, src, ctx = {}){
       case "emergence": { const opts = [...S.bf.filter(c => !c.fd && isCreature(c)), ...S.hand.filter(c => isCreature(c))]; if(!opts.length){ act(`${src.n}: keine Kreatur gewählt`); break; }
         const p = await pickCards(`${src.n}: Kreatur wählen oder Kreaturenkarte aus der Hand zeigen`, opts, 1, {}); const c = (p && p[0]) || opts[0]; const n = Math.max(0, S.bf.includes(c) ? power(c) : (Number(c.pw) || 0)); act(`${src.n}: ${S.bf.includes(c) ? "wählt" : "zeigt"} ${c.n} (Stärke ${n})`);
         const t = await pickTarget(`${src.n}: ${n} Schaden an …`, "target creature", false); if(!t) break; ctx.target = t; damageTarget(t, n, src); commit(); break; }
-      case "ringTempt": { S.ringN = (S.ringN || 0) + 1; act(`${src.n}: der Ring führt dich in Versuchung (${S.ringN}. Mal)`); abilEvent({kind:"ringTempts"}); break; }
+      case "ringTempt": { await ringTemptMe(src); break; }
+      case "ringBearerIf": { // Frodo, Adventurous Hobbit: nur wenn diese Karte Ring-Träger ist und der Ring N-mal versucht hat (Nacht 09.12.2026)
+        if(S.ringBearer === src.u && S.bf.includes(src) && (S.ringN || 0) >= st.n) await runSteps(st.sub.length ? st.sub : [{t:"manual", text:st.text}], src, ctx);
+        else act(`${src.n}: ${S.ringBearer === src.u ? `der Ring hat dich erst ${S.ringN || 0}-mal versucht` : "ist nicht dein Ring-Träger"} – nichts weiter`);
+        break; }
       case "nineLives": { const n = Math.max(0, (src.revival || 0) - 1); S.delayed = Array.isArray(S.delayed) ? S.delayed : []; S.delayed.push({when:"end", action:"gyBackCtr", u:src.u, n:src.n, src:src.n, ctr:n, cn:"revival"}); act(`${src.n}: kommt am Beginn des nächsten Endsegments mit ${n} Wiederbelebungsmarke(n) zurück`); break; }
       // Nacht 26.11.2026 (2)
       case "kefka": { const ts = new Set();
