@@ -210,5 +210,18 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!!got && ev('BOT.bf.every(c => c.n !== "KI-Elf")'), 'New Blood: Kontrolle über den Elfen');
     check(!!got && got.type === 'Creature — Vampire Warrior' && got.o === 'Other Vampires you control get +1/+1.', `New Blood: Text mit Vampire statt Elf (${got && got.type} | ${got && got.o})`); }
 
+  // ---- Ichormoon Gauntlet ----
+  ["Ichormoon Gauntlet"].forEach(isAuto);
+  await reset(); {
+    const ig = C('Ichormoon Gauntlet'); const pw = N('Test-Walker', 'Legendary Planeswalker — Tester', '+1: You gain 1 life.', {loy:3}); pw.c = 3; const bear = N('Marken-Bär', 'Creature — Bear', '', {pw:2, tg:2}); bear.c = 2; put(ig, pw, bear);
+    w.__c = pw; const items = (ev('abilMenuItems(window.__c, "bf")') || []).map(i => i.l || '');
+    check(items.some(l => /^0: Proliferate.*Ichormoon/.test(l)) && items.some(l => /^−12: Take an extra turn/.test(l)), `Ichormoon Gauntlet: Planeswalker hat [0] Proliferate und [−12] Extrazug (${items.join(' | ').slice(0, 300)})`);
+    const pr = ss(ig, 'choose a counter on target permanent. Put an additional counter of that kind on that permanent.'); await wait(200);
+    await clickCard('Marken-Bär'); await wait(200); await drain(); await pr;
+    check(bear.c === 3, `Ichormoon Gauntlet: eine weitere +1/+1-Marke auf dem Bären (${bear.c})`);
+    const pr2 = ss(ig, 'choose a counter on target permanent. Put an additional counter of that kind on that permanent.'); await wait(200);
+    await clickCard('Test-Walker'); await wait(200); await drain(); await pr2;
+    check(pw.c === 4, `Ichormoon Gauntlet: eine weitere Loyalitätsmarke (${pw.c})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

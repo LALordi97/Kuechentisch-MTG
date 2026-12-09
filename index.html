@@ -2401,6 +2401,7 @@ function oppLossHooks(pid, kind, r){ // Nacht 09.12.2026: ein Gegner hat auf mei
     }
   });
 }
+const PW_GRANT_RE = /^Planeswalkers you control have ((?:"\[[+−-]?\d+\]: [^"]+"(?:,? and |, )?)+)\.?$/m; // Ichormoon Gauntlet (Nacht 09.12.2026)
 const TWINNING_RE = /^If you would copy a spell one or more times, instead copy it that many times plus an additional time\./im; // Twinning Staff (Nacht 09.12.2026)
 function twinN(){ return S && S.bf ? S.bf.filter(c => !c.fd && TWINNING_RE.test(c.o || "")).length : 0; } // zusätzliche Kopien beim Kopieren eines Zaubers
 function twinNote(src, n){ if(n > 0) act(`${src}: ${n} zusätzliche Kopie${n > 1 ? "n" : ""} (Twinning Staff)`); }
@@ -6688,6 +6689,8 @@ function matchStep2(p, src, full, SELF){
   p = p.replace(/^you (create|search|return|exile|destroy|scry|surveil|mill|sacrifice|shuffle)\b/i, "$1");
   const repeat = /repeat this process/i.test(full || "");
   p = p.replace(/^(he|she) deals /i, "it deals ");
+  if(/^choose a counter on target permanent$/i.test(p) && /Put an additional counter of that kind on that permanent/i.test(full || "")) return [{t:"ctrKindPlus"}]; // Ichormoon Gauntlet (Nacht 09.12.2026)
+  if(/^put an additional counter of that kind on that permanent$/i.test(p) && /choose a counter on target permanent/i.test(full || "")) return [{t:"skip"}];
   if((m = p.match(/^change the text of that creature by replacing all instances of one creature type with ([A-Z][a-z]+)$/i))) return [{t:"textToType", to:m[1]}]; // New Blood (Nacht 09.12.2026)
   if(/^(?:that player shuffles|(?:then )?draws a card for each card exiled from their hand this way)$/i.test(p) && /with the same name as that spell and exile them/i.test(full || "")) return [{t:"skip"}]; // Test of Talents (Nacht 09.12.2026)
   if(/They put two \+1\/\+1 counters on a creature they control\. Choose a second player to draw a card\. Then choose a third player to create two Treasure tokens/i.test(full || "")){ if(/^choose a player$/i.test(p)) return [{t:"gluntch"}]; if(/^(they put two \+1\/\+1 counters on a creature they control|choose a second player to draw a card|(?:then )?choose a third player to create two treasure tokens)$/i.test(p)) return [{t:"skip"}]; } // Gluntch, the Bestower (Nacht 08.12.2026)
@@ -13150,6 +13153,20 @@ async function runSteps(steps, src, ctx = {}){
         act(`${src.n}: verbannt ${n} Karte(n) aus den Friedhöfen der Gegner – diesen Zug kannst du sie übers Exil-Menü wirken`);
         break;
       }
+      case "ctrKindPlus": { // Ichormoon Gauntlet: eine weitere Marke einer Art, die schon auf der bleibenden Karte liegt (Nacht 09.12.2026)
+        const t = await pickTarget(`${src.n}: eine weitere Marke auf …`, "target permanent", false); if(!t || t.kind !== "card" || !t.card) break;
+        const c = t.card, opts = [];
+        if((c.c || 0) > 0) opts.push({l:`${c.cn === "charge" ? "Ladungsmarke" : /\bPlaneswalker\b/.test(c.type || "") ? "Loyalitätsmarke" : isCreature(c) ? "+1/+1-Marke" : "Marke"} (${c.c})`, k:"c+"});
+        if((c.c || 0) < 0) opts.push({l:`-1/-1-Marke (${-c.c})`, k:"c-"});
+        if(t.mine) (c.kwc || []).forEach(k => opts.push({l:`${k}-Marke`, k:"kw:" + k}));
+        if(!opts.length){ act(`${src.n}: auf ${c.n} liegt keine Marke`); break; }
+        const o = opts.length === 1 ? opts[0] : await abilModal(`${src.n}: welche Marke auf ${c.n}?`, (box, done) => { const row = document.createElement("div"); row.className = "row"; opts.forEach(x => row.append(btn(x.l, () => done(x), "small"))); box.append(row); });
+        if(!o) break;
+        if(t.mine){ if(o.k === "c+"){ c.c = (c.c || 0) + 1; if(isCreature(c)) abilEvent({kind:"countersOn", c}); } else if(o.k === "c-") c.c -= 1; else c.kwc = [...(c.kwc || []), o.k.slice(3)]; }
+        else if(o.k === "c+") hitOpponent(t.pid, {kind:"ctr", amount:1, card:c.u, src:src.n});
+        else { act(`${src.n}: diese Marke auf ${c.n} kann nicht übertragen werden`); break; }
+        act(`${src.n}: eine weitere ${o.l.replace(/ \(.*$/, "")} auf ${c.n}`); commit(); break;
+      }
       case "textToType": { // New Blood: einen Kreaturentyp im Text der übernommenen Kreatur ersetzen (Nacht 09.12.2026)
         const c = ctx.last && S.bf.includes(ctx.last) ? ctx.last : null; if(!c){ act(`${src.n}: keine übernommene Kreatur – Text bleibt`); break; }
         const tys = String(c.type || "").split(/\s+[—-]\s+/)[1]; const list = tys ? tys.split(/\s+/).filter(x => x && x !== st.to) : [];
@@ -14955,6 +14972,9 @@ function abilMenuItems(c, zone){
   const short = t => t.length > 70 ? t.slice(0, 68) + " …" : t;
   if(zone === "bf" && !c.fd){
     abs.filter(a => a.kind === "loy").forEach(a => items.push({l:`${a.cost.startsWith("-") ? "−" + a.cost.slice(1) : a.cost === "0" ? "0" : (a.cost.startsWith("+") ? a.cost : "+" + a.cost)}: ${short(a.text)}`, f:() => queued(() => activateLoyalty(c, a))}));
+    if(/\bPlaneswalker\b/.test(c.type || "")) S.bf.filter(x => !x.fd && !x.noAb && PW_GRANT_RE.test(x.o || "")).forEach(g => { // Ichormoon Gauntlet (Nacht 09.12.2026): verliehene Loyalitätsfähigkeiten
+      const lines = [...String(g.o.match(PW_GRANT_RE)[1]).matchAll(/"(\[[+−-]?\d+\]: [^"]+)"/g)].map(m => m[1].replace(/^\[([^\]]+)\]/, "$1"));
+      parseAbilities(newCard({n:c.n, type:c.type, o:lines.join("\n")})).filter(a => a.kind === "loy").forEach(a => items.push({l:`${a.cost.startsWith("-") ? "−" + a.cost.slice(1) : a.cost === "0" ? "0" : (a.cost.startsWith("+") ? a.cost : "+" + a.cost)}: ${short(a.text)} (${g.n})`, f:() => queued(() => activateLoyalty(c, a))})); });
     abs.filter(a => a.kind === "act" && !/\{E\}/.test(a.cost) && !/from your hand onto the battlefield|onto the battlefield from the command zone/i.test(a.text)).forEach(a => items.push({l:`Fähigkeit: ${short(a.cost + ": " + a.text)}`, f:() => queued(() => activateAbility(c, a))}));
     // Nacht 01.12.2026: verliehene aktivierte Fähigkeiten (Squirrel Nest, The Odd Acorn Gang)
     grantedActs(c).forEach(g => parseAbilities(newCard({n:c.n, type:c.type, o:g.text})).filter(a => a.kind === "act").forEach(a => items.push({l:`${g.by}: ${short(a.cost + ": " + a.text)}`, f:() => queued(() => activateAbility(c, a))})));
@@ -15264,7 +15284,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  TWINNING_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, TINYBONES_RE, TINYBONES_PLAY_RE, TERGRID_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
+  TWINNING_RE, PW_GRANT_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, TINYBONES_RE, TINYBONES_PLAY_RE, TERGRID_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
   DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
   /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,
   VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, INNKEEPER_WARD_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, GRANT_EQ_TRIG_RE, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026
