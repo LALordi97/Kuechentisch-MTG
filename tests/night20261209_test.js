@@ -176,5 +176,29 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     await drain();
     check(S().bf.includes(g1), 'Conspicuous Snoop: Goblin von oben gewirkt'); }
 
+  // ---- Tinybones, Tergrid (Gegner wirft ab / opfert auf meine Anfrage) ----
+  ["Tinybones, Bauble Burglar", "Tergrid, God of Fright // Tergrid's Lantern"].forEach(isAuto);
+  await reset(); {
+    const tb = C('Tinybones, Bauble Burglar', {pw:1, tg:3}); put(tb);
+    ev('BOT.hand = [newCard({n:"KI-Ork", type:"Creature — Orc", o:"", pw:3, tg:3, mc:"{2}{R}", cmc:3})]; botChanged(); commit()');
+    await run(tb, /Each opponent discards a card/); await wait(400); await drain();
+    const ork = S().ex.find(c => c.n === 'KI-Ork');
+    check(!!ork && ork.stash && ev('BOT.gy.length') === 0, `Tinybones: abgeworfene Karte mit Versteck-Marke in meinem Exil (${!!ork}, KI-Friedhof ${ev('BOT.gy.length')})`);
+    w.__x = ork; const menuHas = () => ev('cardMenu(window.__x, "ex")').some(i => /^Spielen|^Wirken/.test(i.l || ''));
+    check(menuHas(), 'Tinybones: in meinem Zug spielbar');
+    ev(`TURN = {active:BOT_ID, n:21, starter:me.id, phase:2}`); check(!menuHas(), 'Tinybones: im Zug der KI nicht spielbar');
+    ev(`TURN = {active:me.id, n:22, starter:me.id, phase:2}`); }
+  await reset(); {
+    const tg = C("Tergrid, God of Fright // Tergrid's Lantern", {pw:4, tg:5}); put(tg);
+    ev('BOT.hand = [newCard({n:"KI-Golem", type:"Artifact Creature — Golem", o:"", pw:3, tg:3, mc:"{3}", cmc:3})]; botChanged(); commit()');
+    const pr = ss(tg, 'Each opponent discards a card.'); await wait(400); await click('Ja'); await wait(400); await drain(); await pr;
+    check(S().bf.some(c => c.n === 'KI-Golem') && ev('BOT.gy.length') === 0, `Tergrid: abgeworfene bleibende Karte kommt unter meiner Kontrolle ins Spiel (${S().bf.map(c => c.n).join(',')})`);
+    const kb = opp('KI-Bär'); ev('BOT.bf.push(newCard({n:"KI-Token", type:"Token Creature — Spirit", o:"", pw:1, tg:1, tok:true})); botChanged()');
+    const pr2 = ss(tg, 'Each opponent sacrifices a creature.'); await wait(400); await click('Ja'); await wait(400); await drain(); await pr2;
+    const hasB = S().bf.some(c => c.n === 'KI-Bär');
+    check(!hasB, `Tergrid: geopfertes Token bringt nichts (${S().bf.map(c => c.n).join(',')})`);
+    const pr3 = ss(tg, 'Each opponent sacrifices a creature.'); await wait(400); await click('Ja'); await wait(400); await drain(); await pr3;
+    check(S().bf.some(c => c.n === 'KI-Bär'), `Tergrid: geopferte Kreatur kommt unter meiner Kontrolle ins Spiel (${S().bf.map(c => c.n).join(',')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

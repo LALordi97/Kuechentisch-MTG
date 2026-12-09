@@ -1125,7 +1125,7 @@ function cardMenu(c, zone){
     if(zone === "gy" || zone === "cz" || zone === "ex") abilMenuItems(c, zone).forEach(it => items.push(it));
     if(zone === "ex" && c.castKey === "plot" && c.plotKey !== turnKey()) items.push({l:"Geplant: gratis wirken (wie eine Hexerei)", f:() => { if(TURN.active !== me.id || STACK.length){ toast("Geplante Karten wirkst du nur in deinem Zug wie eine Hexerei."); return; } c.freeCast = true; castFromExile(c); }});
     if(zone === "ex" && c.exWith && !c.castKey && S.bf.some(x => !x.fd && x.u === c.exWith && EVENDO_RE.test(x.o || "")) && TURN.active === me.id && S.sacT && S.sacT.k === turnKey() && S.sacT.l.some(x => !x.tok)) items.push({l:"Spielen (Evendo Brushrazer)", f:() => { c.castKey = turnKey(); c.playOk = true; castFromExile(c); }}); // Nacht 23.11.2026
-    if(zone === "ex" && c.castKey && (c.castKey === turnKey() || c.castKey === "myEnd" || c.castKey === "myNextEnd" || c.castKey === "perm")) items.push({l: c.playOk ? "Spielen (bis Zugende erlaubt)" : "Wirken (bis Zugende erlaubt)", f:() => castFromExile(c)});
+    if(zone === "ex" && c.castKey && (c.castKey === turnKey() || c.castKey === "myEnd" || c.castKey === "myNextEnd" || c.castKey === "perm") && !(c.stash && !stashOk())) items.push({l: c.playOk ? "Spielen (bis Zugende erlaubt)" : "Wirken (bis Zugende erlaubt)", f:() => castFromExile(c)});
     items.push({l:"Aufs Spielfeld", f:mv("bf")});
   }
   if(zone !== "hand") items.push({l:"Auf die Hand", f:mv("hand")});
@@ -2380,6 +2380,27 @@ const HOJO_RE = /^The first activated ability you activate during your turn that
 function hojoLess(){ if(!S || TURN.active !== me.id || S.hojoKey === turnKey()) return 0; let n = 0; S.bf.forEach(x => { const m = !x.fd && !x.noAb && String(x.o || "").match(HOJO_RE); if(m) n += +m[1]; }); return n; }
 const BROOD_RE = /^Once during each of your turns, you may cast a permanent spell from your graveyard by sacrificing a land in addition to paying its other costs\./im; // Exploration Broodship (Nacht 09.12.2026)
 const SNOOP_CAST_RE = /^You may cast Goblin spells from the top of your library\./im, SNOOP_ACT_RE = /^As long as the top card of your library is a Goblin card, this creature has all activated abilities of that card\./im; // Conspicuous Snoop (Nacht 09.12.2026)
+const TINYBONES_RE = /^Whenever an opponent discards a card, exile it from their graveyard with a stash counter on it\./im, TINYBONES_PLAY_RE = /^During your turn, you may play cards you don't own with stash counters on them from exile, and mana of any type can be spent to cast those spells\./im; // Tinybones (Nacht 09.12.2026)
+const TERGRID_RE = /^Whenever an opponent sacrifices a nontoken permanent or discards a permanent card, you may put that card from a graveyard onto the battlefield under your control\./im; // Tergrid (Nacht 09.12.2026)
+function stashOk(){ return TURN.active === me.id && S.bf.some(x => !x.fd && !x.noAb && TINYBONES_PLAY_RE.test(x.o || "")); }
+function oppLossHooks(pid, kind, r){ // Nacht 09.12.2026: ein Gegner hat auf meine Anfrage abgeworfen oder geopfert (Tergrid, Tinybones)
+  if(typeof S === "undefined" || !S || !Array.isArray(S.bf) || pid === me.id) return;
+  const us = r.us.slice(0, 10), perm = Array.isArray(r.perm) ? r.perm : [], names = Array.isArray(r.cards) ? r.cards : [];
+  const terg = S.bf.find(x => !x.fd && !x.noAb && TERGRID_RE.test(x.o || "")), tiny = kind === "discard" && S.bf.find(x => !x.fd && !x.noAb && TINYBONES_RE.test(x.o || ""));
+  if(!terg && !tiny) return;
+  queued(async () => {
+    for(let i = 0; i < us.length; i++){
+      const u = us[i], nm = (kind === "discard" ? names[i] : null) || "die Karte";
+      if(terg && S.bf.includes(terg) && (kind === "sacrifice" || perm[i]) && await confirmMay(terg, `${nm} aus dem Friedhof von ${oppByPid(pid)} unter deiner Kontrolle ins Spiel bringen`)){
+        const r2 = await requestOpp(pid, {kind:"giveFromGy", u, src:terg.n}); act(`${terg.n}: ${nm} ${r2 && r2.ok ? "kommt unter deiner Kontrolle ins Spiel" : "ist nicht mehr im Friedhof"}`); continue; }
+      if(tiny && S.bf.includes(tiny)){
+        const r2 = await requestOpp(pid, {kind:"giveFromGy", u, zone:"ex", src:tiny.n}); await new Promise(z => setTimeout(z, 30));
+        const c = r2 && r2.ok ? (S.ex.find(x => x.u === u) || (names[i] ? [...S.ex].reverse().find(x => x.n === names[i] && x.ow && !x.stash) : null)) : null; // receiveGive vergibt evtl. eine neue u
+        if(c){ c.stash = true; c.castKey = "perm"; c.playOk = true; c.anyMana = true; c.cn = "stash"; act(`${tiny.n}: ${c.n} mit einer Versteck-Marke verbannt – in deinem Zug spielbar`); commit(); }
+      }
+    }
+  });
+}
 const TWINNING_RE = /^If you would copy a spell one or more times, instead copy it that many times plus an additional time\./im; // Twinning Staff (Nacht 09.12.2026)
 function twinN(){ return S && S.bf ? S.bf.filter(c => !c.fd && TWINNING_RE.test(c.o || "")).length : 0; } // zusätzliche Kopien beim Kopieren eines Zaubers
 function twinNote(src, n){ if(n > 0) act(`${src}: ${n} zusätzliche Kopie${n > 1 ? "n" : ""} (Twinning Staff)`); }
@@ -15231,7 +15252,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  TWINNING_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
+  TWINNING_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, TINYBONES_RE, TINYBONES_PLAY_RE, TERGRID_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
   DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
   /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,
   VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, INNKEEPER_WARD_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, GRANT_EQ_TRIG_RE, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026
@@ -15426,7 +15447,7 @@ function requestOpp(pid, req, ms = 180000){
   if(req && req.kind === "mill" && typeof S !== "undefined" && S && Array.isArray(S.bf)){ const k = S.bf.filter(x => !x.fd && BRUVAC_RE.test(x.o || "")).length; if(k){ const n0 = parseInt(req.n, 10) || 0; req = {...req, n:n0 * 2 ** k}; act(`Bruvac: ${oppByPid(pid)} mahlt ${req.n} statt ${n0}`); } }
   return new Promise(res0 => {
     const id = uid();
-    const res = r => { if(req && req.kind === "mill" && r && Array.isArray(r.cards)){ noteMilled(r.cards); radroachReturn(r.cards); } if(req && (req.kind === "discard" || req.kind === "discardThis") && r && Array.isArray(r.kinds)) wasteNot(r.kinds); res0(r); }; // wasteNot: Nacht 04.12.2026 // Nacht 01.12.2026: «milled this turn»
+    const res = r => { if(req && req.kind === "mill" && r && Array.isArray(r.cards)){ noteMilled(r.cards); radroachReturn(r.cards); } if(req && (req.kind === "discard" || req.kind === "discardThis") && r && Array.isArray(r.kinds)) wasteNot(r.kinds); if(req && r && Array.isArray(r.us) && r.us.length && (req.kind === "discard" || req.kind === "sacrifice")) oppLossHooks(pid, req.kind, r); res0(r); }; // wasteNot: Nacht 04.12.2026 // Nacht 01.12.2026: «milled this turn»
     REQS[id] = res;
     setTimeout(() => { if(REQS[id]){ delete REQS[id]; res(null); } }, ms);
     sendTo(pid, {t:"req", id, req});
@@ -15467,7 +15488,7 @@ function receiveReq(m){
       if(!q.random && S.hand.length && p.length < Math.min(n, S.hand.length)){ const rest = S.hand.filter(c => !p.includes(c)); while(p.length < Math.min(n, S.hand.length)) p.push(rest.shift()); }
       p.forEach(c => moveCard(c.u, "gy"));
       if(p.length) act(`wirft ${p.map(c => c.n).join(", ")} ab (${by}: ${src})`);
-      commit(); reply({cards:p.map(c => c.n), kinds:p.map(c => isLand(c) ? "land" : isCreature(c) ? "creature" : "other"), lands:p.filter(isLand).length, types:[...new Set(p.flatMap(c => typeof cardTypesOf === "function" ? cardTypesOf(c) : []))]});
+      commit(); reply({cards:p.map(c => c.n), us:p.map(c => c.u), perm:p.map(c => isPermanentType(c)), kinds:p.map(c => isLand(c) ? "land" : isCreature(c) ? "creature" : "other"), lands:p.filter(isLand).length, types:[...new Set(p.flatMap(c => typeof cardTypesOf === "function" ? cardTypesOf(c) : []))]});
     });
     return;
   }
@@ -15485,7 +15506,7 @@ function receiveReq(m){
   if(q.kind === "livingEnd"){ const r = livingEndLocal(); act(`${by} (${src}): verbannst ${r.ex} Kreaturenkarte(n) aus dem Friedhof, opferst ${r.sac} Kreatur(en), die verbannten kommen ins Spiel`); commit(); reply({ok:true}); return; }
   if(q.kind === "exileGyAll"){ const k = S.gy.length; S.ex.push(...S.gy.splice(0)); act(`${by} verbannt deinen Friedhof (${k} Karten, ${src})`); commit(); reply({n:k}); return; }
   if(q.kind === "giveGyAll"){ const cards = S.gy.splice(0); act(`${by} verbannt deinen Friedhof (${cards.length} Karten, ${src})`); commit(); reply({cards:cards.map(fullCard)}); return; }
-  if(q.kind === "giveFromGy"){ const c = S.gy.find(x => x.u === q.u); if(c && others[m.from]){ S.gy.splice(S.gy.indexOf(c), 1); sendGive(m.from, {...c, ow:{id:me.id, name:me.name}}, "bf"); act(`${by} holt ${c.n} aus deinem Friedhof (${src})`); commit(); } reply({ok:!!c}); return; }
+  if(q.kind === "giveFromGy"){ const c = S.gy.find(x => x.u === q.u); if(c && others[m.from]){ S.gy.splice(S.gy.indexOf(c), 1); sendGive(m.from, {...c, ow:{id:me.id, name:me.name}}, q.zone === "ex" ? "ex" : "bf"); act(`${by} ${q.zone === "ex" ? "verbannt" : "holt"} ${c.n} aus deinem Friedhof (${src})`); commit(); } reply({ok:!!c}); return; }
   if(q.kind === "exToGy"){ const c = [...S.ex].reverse().find(x => x.n === q.n); if(c){ delete c.fd; moveCard(c.u, "gy"); act(`${c.n}: aus dem Exil in den Friedhof (${by}: ${src})`); commit(); } reply({ok:!!c}); return; } // Pinnacle Starcage (Nacht 08.12.2026)
   if(q.kind === "returnFromExile"){ const c = [...S.ex].reverse().find(x => x.n === q.n); if(c){ delete c.fd; if(q.toHand){ moveCard(c.u, "hand"); act(`${c.n} kehrt auf die Hand zurück (${by}: ${src})`); commit(); reply({ok:true}); return; } moveCard(c.u, "bf"); if(q.tapped) c.tap = true; act(`${c.n} kommt zurück ins Spiel (${by}: ${src})`); commit(); } reply({ok:!!c}); return; }
   if(q.kind === "exileUntilNonland"){ let hit = null; const ex = []; while(S.library.length){ const c = S.library.shift(); if(!isLand(c)){ hit = c; break; } ex.push(c); S.ex.push(c); } act(`verbannt ${[...ex, hit].filter(Boolean).map(c => c.n).join(", ")} (${by}: ${src}${hit ? `, ${by} darf ${hit.n} wirken` : ""})`); commit(); reply(hit ? {card:fullCard(hit)} : null); return; }
@@ -15687,13 +15708,13 @@ function receiveReq(m){
         const p = list.length >= n ? await pickCards(`${by} (${src}): ${n}× ${q.desc} opfern? (freiwillig)`, list, n, {none:"Nicht opfern"}) : [];
         const ok = Array.isArray(p) && p.length === n && p.every(c => S.bf.includes(c));
         if(ok){ p.forEach(c => moveCard(c.u, "gy")); act(`opfert ${p.map(c => c.n).join(", ")} (${by}: ${src})`); commit(); }
-        reply({cards: ok ? p.map(c => c.n) : []}); return;
+        reply({cards: ok ? p.map(c => c.n) : [], us: ok ? p.filter(c => !c.tok).map(c => c.u) : []}); return;
       }
       let p = list.length <= n ? list : await pickCards(`${by} (${src}): opfere ${n}× ${q.desc}`, list, n, {none:"Abbrechen"});
       if(p.length < Math.min(n, list.length)) p = list.slice(0, Math.min(n, list.length));
       p.forEach(c => moveCard(c.u, "gy"));
       act(p.length ? `opfert ${p.map(c => c.n).join(", ")} (${by}: ${src})` : `hat nichts zu opfern (${by}: ${src})`);
-      commit(); reply({cards:p.map(c => c.n)});
+      commit(); reply({cards:p.map(c => c.n), us:p.filter(c => !c.tok).map(c => c.u)});
     });
     return;
   }
@@ -15720,7 +15741,7 @@ function botReq(m){
     const p = order.slice(0, n);
     p.forEach(c => { BOT.hand.splice(BOT.hand.indexOf(c), 1); BOT.gy.push(c); });
     if(p.length) botLog(`wirft ${p.map(c => c.n).join(", ")} ab`); botChanged();
-    reply({cards:p.map(c => c.n), kinds:p.map(c => isLand(c) ? "land" : isCreature(c) ? "creature" : "other"), lands:p.filter(isLand).length, types:[...new Set(p.flatMap(c => typeof cardTypesOf === "function" ? cardTypesOf(c) : []))]}); return;
+    reply({cards:p.map(c => c.n), us:p.map(c => c.u), perm:p.map(c => isPermanentType(c)), kinds:p.map(c => isLand(c) ? "land" : isCreature(c) ? "creature" : "other"), lands:p.filter(isLand).length, types:[...new Set(p.flatMap(c => typeof cardTypesOf === "function" ? cardTypesOf(c) : []))]}); return;
   }
   if(q.kind === "draw"){ const n = q.half ? Math.ceil(BOT.library.length / 2) : Math.max(1, Math.min(10, parseInt(q.n, 10) || 1)); botDraw(n); botLog(`zieht ${n} Karte(n) (${String(q.src || "").slice(0, 60)})`); botChanged(); reply({n}); return; }
   if(q.kind === "library"){ reply({cards:BOT.library.map(pubCard)}); return; }
@@ -15728,7 +15749,7 @@ function botReq(m){
   if(q.kind === "livingEnd"){ const ex = BOT.gy.filter(c => /\bCreature\b/.test(c.type || "")); ex.forEach(c => BOT.gy.splice(BOT.gy.indexOf(c), 1)); const sac = BOT.bf.filter(c => isCreature(c)); sac.forEach(c => botToZone(c, "gy")); ex.forEach(c => { c.tap = false; c.sick = true; c.c = 0; BOT.bf.push(c); }); botLog(`Living End: opfert ${sac.length} Kreatur(en), ${ex.length} kommen aus dem Friedhof ins Spiel`); botChanged(); reply({ok:true}); return; }
   if(q.kind === "exileGyAll"){ const k = BOT.gy.length; BOT.ex.push(...BOT.gy.splice(0)); botLog(`Friedhof verbannt (${k})`); botChanged(); reply({n:k}); return; }
   if(q.kind === "giveGyAll"){ const cards = BOT.gy.splice(0); botLog(`Friedhof verbannt (${cards.length})`); botChanged(); reply({cards:cards.map(fullCard)}); return; }
-  if(q.kind === "giveFromGy"){ const c = BOT.gy.find(x => x.u === q.u); if(!c){ reply({ok:false}); return; } BOT.gy.splice(BOT.gy.indexOf(c), 1); const msg = {t:"give", card:{...c, ow:{id:BOT_ID, name:botName()}}, zone:"bf"}; if(m.from === me.id) receiveGive(msg); else route({...msg, to:m.from, from:BOT_ID, by:botName()}); botLog(`verliert ${c.n} aus dem Friedhof`); botChanged(); reply({ok:true}); return; }
+  if(q.kind === "giveFromGy"){ const c = BOT.gy.find(x => x.u === q.u); if(!c){ reply({ok:false}); return; } BOT.gy.splice(BOT.gy.indexOf(c), 1); const msg = {t:"give", card:{...c, ow:{id:BOT_ID, name:botName()}}, zone:q.zone === "ex" ? "ex" : "bf"}; if(m.from === me.id) receiveGive(msg); else route({...msg, to:m.from, from:BOT_ID, by:botName()}); botLog(`verliert ${c.n} aus dem Friedhof`); botChanged(); reply({ok:true}); return; }
   if(q.kind === "exToGy"){ const c = [...BOT.ex].reverse().find(x => x.n === q.n); if(c){ BOT.ex.splice(BOT.ex.indexOf(c), 1); if(!c.tok) BOT.gy.push(c); botLog(`${c.n}: aus dem Exil in den Friedhof`); botChanged(); } reply({ok:!!c}); return; } // Pinnacle Starcage (Nacht 08.12.2026)
   if(q.kind === "returnFromExile" && q.toHand){ const c = [...BOT.ex].reverse().find(x => x.n === q.n); if(c){ BOT.ex.splice(BOT.ex.indexOf(c), 1); if(!c.tok) BOT.hand.push(c); botLog(`${c.n} kehrt auf die Hand zurück`); botChanged(); } reply({ok:!!c}); return; } // Angel of Serenity, cdHold aus der Hand (Nacht 08.12.2026)
   if(q.kind === "returnFromExile"){ const c = [...BOT.ex].reverse().find(x => x.n === q.n); if(c){ BOT.ex.splice(BOT.ex.indexOf(c), 1); c.tap = !!q.tapped; BOT.bf.push(c); botLog(`${c.n} kommt zurück`); botChanged(); } reply({ok:!!c}); return; }
@@ -15847,9 +15868,9 @@ function botReq(m){
     const p = bl.sort((a, b) => ((a.tok ? 0 : 1) - (b.tok ? 0 : 1)) || (power(a) - power(b)) || ((a.cmc || 0) - (b.cmc || 0))).slice(0, n);
     // freiwillig: nur wenn genug da sind und die schwächsten wenig wert sind (Token oder Stärke 2 oder weniger)
     if(q.may && (p.length < n || !p.every(c => c.tok || power(c) <= 2))){ botLog(`opfert nichts (${q.src || "freiwillig"})`); reply({cards:[]}); return; }
-    p.forEach(c => botToZone(c, "gy"));
+    const us = p.filter(c => !c.tok).map(c => c.u); p.forEach(c => botToZone(c, "gy"));
     botLog(p.length ? `opfert ${p.map(c => c.n).join(", ")}` : "hat nichts zu opfern"); botChanged();
-    reply({cards:p.map(c => c.n)}); return;
+    reply({cards:p.map(c => c.n), us}); return;
   }
   reply(null);
 }
