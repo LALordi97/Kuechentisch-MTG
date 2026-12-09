@@ -137,5 +137,21 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(ev('window.__red')[0] === 2, `Professor Hojo: Fähigkeit mit eigener Kreatur als Ziel kostet {2} weniger (${ev('window.__red').join(',')})`);
     ev('payAbilityCost = window.__pac'); }
 
+  // ---- Exploration Broodship ----
+  ["Exploration Broodship"].forEach(isAuto);
+  await reset(); {
+    const br = C('Exploration Broodship'); const land = N('Brood-Wald', 'Basic Land — Forest', ''); put(br, land); ev('S.broodKey = null; S.castLock = null');
+    const a1 = N('Grab-Golem', 'Artifact Creature — Golem', '', {pw:2, tg:2, mc:'{0}', cmc:0}), sp = N('Grab-Spruch', 'Sorcery', 'Draw a card.', {mc:'{0}', cmc:0}), a2 = N('Grab-Stein', 'Artifact', '', {mc:'{0}', cmc:0});
+    S().gy.push(a1, sp, a2); ev('commit()');
+    const menu = c => { w.__c = c; return (ev('abilMenuItems(window.__c, "gy")') || []).map(i => i.l); };
+    const L = 'Wirken (Exploration Broodship: ein Land opfern)';
+    check(menu(a1).includes(L) && !menu(sp).includes(L), `Exploration Broodship: nur bleibende Karten im Friedhof (${menu(a1).join(',')})`);
+    w.__c = a1; ev('abilMenuItems(window.__c, "gy").find(i => i.l === "Wirken (Exploration Broodship: ein Land opfern)").f()'); await wait(200);
+    await clickCard('Brood-Wald'); await wait(300);
+    for(let i = 0; i < 4 && open(); i++){ if(!(await click('Bezahlen')) && !(await click('OK')) && !(await click('Ja'))) break; await wait(150); }
+    await drain();
+    check(S().bf.includes(a1) && S().gy.includes(land), 'Exploration Broodship: Golem gewirkt, Wald geopfert');
+    check(!menu(a2).includes(L), 'Exploration Broodship: nur einmal pro Zug'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
