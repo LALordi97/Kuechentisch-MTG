@@ -291,5 +291,19 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const tot = N('Toter', 'Creature — Zombie', '', {pw:1, tg:1}); put(tot); w.__t = tot; ev('moveCard(window.__t.u, "gy")'); await wait(400); await drain();
     check(S().life === 22, `The Masamune: Sterbe-Auslöser der ausgerüsteten Kreatur zweimal (Leben ${S().life})`); }
 
+  // ---- Bloatfly Swarm ----
+  ["Bloatfly Swarm"].forEach(isAuto);
+  await reset(); {
+    ev('S.marks = S.marks || {}; S.marks.RAD = 0; BOT.rad = 0');
+    const bf = C('Bloatfly Swarm', {pw:0, tg:0}); bf.c = 5; put(bf);
+    w.__bf = bf; ev('damageTarget({kind:"card", mine:true, card:window.__bf}, 3, {n:"Test-Blitz"})'); await wait(100);
+    check(S().bf.includes(bf) && bf.c === 2 && ev('S.marks.RAD') === 3 && ev('BOT.rad') === 3, `Bloatfly Swarm: 3 Schaden verhindert, 3 Marken weg, je 3 Strahlungsmarken (${bf.c}, ${ev('S.marks.RAD')}, ${ev('BOT.rad')})`);
+    const a = opp('KI-Oger', {pw:4, tg:4, atk:true}); const l0 = S().life;
+    botAtk({[a.u]:bf}); await wait(100); await drain();
+    check(S().bf.includes(bf) && bf.c === 0 && ev('S.marks.RAD') === 5, `Bloatfly Swarm: Kampfschaden verhindert, die letzten 2 Marken weg (${bf.c}, ${ev('S.marks.RAD')}, ${S().bf.includes(bf)})`);
+    ev('damageTarget({kind:"card", mine:true, card:window.__bf}, 1, {n:"Test-Blitz"})'); await wait(100);
+    check(!S().bf.includes(bf), 'Bloatfly Swarm: ohne Marken stirbt sie am Schaden');
+    ev('S.marks.RAD = 0; BOT.rad = 0'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

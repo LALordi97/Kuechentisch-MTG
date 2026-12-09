@@ -2428,6 +2428,13 @@ function trigExtra(src, ev){ // zusätzliche Auslösungen (Nacht 09.12.2026)
 const MASAMUNE_ATK_RE = /^As long as equipped creature is attacking, it has first strike and must be blocked if able\.?$/m, MASAMUNE_DIE_RE = /^Equipped creature has "If a creature dying causes a triggered ability of this creature or an emblem you own to trigger, that ability triggers an additional time\."$/m; // The Masamune (Nacht 09.12.2026)
 function masamuneOn(c){ return !!c && typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c) && S.attackKey === turnKey() && (S.attacking || []).includes(c.u) && S.bf.some(e => !e.fd && e.eq === c.u && MASAMUNE_ATK_RE.test(e.o || "")); }
 function night09Kw(c, k){ return k === "first strike" && masamuneOn(c); }
+const BLOATFLY_RE = /^If damage would be dealt to this creature while it has a \+1\/\+1 counter on it, prevent that damage, remove that many \+1\/\+1 counters from it, then give each player a rad counter for each \+1\/\+1 counter removed this way\.?$/m; // Bloatfly Swarm (Nacht 09.12.2026)
+function bloatflyOn(c){ return !!c && !c.fd && !c.noAb && (c.c || 0) > 0 && BLOATFLY_RE.test(c.o || "") && (typeof noPrevent !== "function" || !noPrevent()); }
+function bloatflyHit(c, n){ // Schaden verhindern, so viele +1/+1-Marken entfernen, jeder Spieler erhält so viele Strahlungsmarken
+  const k = Math.min(n, c.c || 0); c.c -= k; if(k <= 0) return `${n} Schaden an ${c.n} verhindert`;
+  marksOf().RAD += k; liveOpps().forEach(o => hitOpponent(o.id, {kind:"rad", amount:k, src:c.n}));
+  const t = `${c.n}: ${n} Schaden verhindert, ${k} +1/+1-Marke(n) entfernt – jeder Spieler erhält ${k} Strahlungsmarke(n)`; act(t); if(typeof isBotId === "function" && !S.bf.includes(c)) botChanged(); commit(); return t;
+}
 const TWINNING_RE = /^If you would copy a spell one or more times, instead copy it that many times plus an additional time\./im; // Twinning Staff (Nacht 09.12.2026)
 function twinN(){ return S && S.bf ? S.bf.filter(c => !c.fd && TWINNING_RE.test(c.o || "")).length : 0; } // zusätzliche Kopien beim Kopieren eines Zaubers
 function twinNote(src, n){ if(n > 0) act(`${src}: ${n} zusätzliche Kopie${n > 1 ? "n" : ""} (Twinning Staff)`); }
@@ -3724,7 +3731,7 @@ function computeCombat(attackers, blocks){
     const bp = fogged(b) ? 0 : archDmg(power(b), S.bf.includes(b)); // Nacht 05.12.2026
     if(!S.bf.includes(b)) noteExcess(b, ap, a); if(!S.bf.includes(a)) noteExcess(a, bp, b); // Rith (Nacht 08.12.2026)
     const aFirst = kwHas(a, "first strike") || kwHas(a, "double strike") || stingFS(a, b), bFirst = kwHas(b, "first strike") || kwHas(b, "double strike") || stingFS(b, a);
-    const lethalTo = (src, d, tgt) => (d = templeCap(tgt, d)) > 0 && !kwHas(tgt, "indestructible") && !(isCreature(tgt) && S.bf.includes(tgt) && myCreaturesShielded(tgt)) && (d >= tough(tgt) || kwHas(src, "deathtouch"));
+    const lethalTo = (src, d, tgt) => (d = templeCap(tgt, d)) > 0 && !bloatflyOn(tgt) && !kwHas(tgt, "indestructible") && !(isCreature(tgt) && S.bf.includes(tgt) && myCreaturesShielded(tgt)) && (d >= tough(tgt) || kwHas(src, "deathtouch"));
     let bDies = false, aDies = false;
     if(aFirst && !bFirst){ bDies = lethalTo(a, ap, b); if(!bDies) aDies = lethalTo(b, bp, a); }
     else if(bFirst && !aFirst){ aDies = lethalTo(b, bp, a); if(!aDies) bDies = lethalTo(a, ap, b); }
@@ -3746,6 +3753,7 @@ const LINK_RE = /^Whenever enchanted creature deals damage, you gain that much l
 function applyLinks(r){
   (r && r.links || []).forEach(({c, n}) => { for(const [id, bf] of sidesBf()) for(const x of bf || []){ if(!x || x.fd || x.eq !== c.u || !LINK_RE.test(noReminder(x.o || ""))) continue;
     if(id === me.id){ S.life += n; act(`${x.n}: +${n} Leben (${c.n})`); } else if(isBotId(id)){ botOf(id).life += n; withBot(id, () => botLog(`${x.n}: +${n} Leben (${c.n})`)); } } });
+  (r && r.dealt || []).forEach(({c, n}) => { if(bloatflyOn(c)) bloatflyHit(c, n); }); // Bloatfly Swarm (Nacht 09.12.2026)
   (r && r.dealt || []).forEach(({c, n}) => { if(S.bf.includes(c)) noteDealt(c, n); }); // Enrage (Nacht 05.12.2026): nach dem Kampf
   const tu = S.tamiyoU && Array.isArray(S.tamiyoU.us) ? S.tamiyoU.us : []; // Tamiyo, Field Researcher +1 (Nacht 05.12.2026): je Kreatur und Kampfschaden eine Karte
   if(tu.length) (r && r.links || []).forEach(({c}) => { if(tu.includes(c.u)){ draw(1); act(`${S.tamiyoU.src || "Tamiyo"}: ${c.n} macht Kampfschaden – du ziehst eine Karte`); } });
@@ -4331,6 +4339,7 @@ function applyHitToCard(c, m, isBot){
     return `${amt} Schaden an ${name} (Loyalität ${c.c})`;
   }
   if(m.kind === "damage" && /Creature/.test(c.type || "") && (isBot ? BOT.bf : S.bf).some(x => x !== c && !x.fd && /^Prevent all noncombat damage that would be dealt to other creatures you control/im.test(x.o || ""))) return `${amt} Schaden an ${name} verhindert (Crystal Barricade)`;
+  if(m.kind === "damage" && amt > 0 && bloatflyOn(c)) return bloatflyHit(c, amt); // Bloatfly Swarm (Nacht 09.12.2026)
   if(m.kind === "damage"){
     if(!isBot && amt > 0 && S.bf.includes(c)) noteDealt(c, amt); // Enrage (Nacht 05.12.2026)
     if(c.tg == null){ return `${amt} Schaden an ${name} (Widerstand unbekannt, bitte selbst prüfen)`; }
@@ -15341,7 +15350,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  TWINNING_RE, PW_GRANT_RE, GREENWARDEN_RE, CLOUD_TRIG_RE, MASAMUNE_ATK_RE, MASAMUNE_DIE_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, TINYBONES_RE, TINYBONES_PLAY_RE, TERGRID_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
+  TWINNING_RE, BLOATFLY_RE, PW_GRANT_RE, GREENWARDEN_RE, CLOUD_TRIG_RE, MASAMUNE_ATK_RE, MASAMUNE_DIE_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, TINYBONES_RE, TINYBONES_PLAY_RE, TERGRID_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
   DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
   /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,
   VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, INNKEEPER_WARD_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, GRANT_EQ_TRIG_RE, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026
