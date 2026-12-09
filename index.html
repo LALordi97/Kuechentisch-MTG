@@ -6688,6 +6688,7 @@ function matchStep2(p, src, full, SELF){
   p = p.replace(/^you (create|search|return|exile|destroy|scry|surveil|mill|sacrifice|shuffle)\b/i, "$1");
   const repeat = /repeat this process/i.test(full || "");
   p = p.replace(/^(he|she) deals /i, "it deals ");
+  if((m = p.match(/^change the text of that creature by replacing all instances of one creature type with ([A-Z][a-z]+)$/i))) return [{t:"textToType", to:m[1]}]; // New Blood (Nacht 09.12.2026)
   if(/^(?:that player shuffles|(?:then )?draws a card for each card exiled from their hand this way)$/i.test(p) && /with the same name as that spell and exile them/i.test(full || "")) return [{t:"skip"}]; // Test of Talents (Nacht 09.12.2026)
   if(/They put two \+1\/\+1 counters on a creature they control\. Choose a second player to draw a card\. Then choose a third player to create two Treasure tokens/i.test(full || "")){ if(/^choose a player$/i.test(p)) return [{t:"gluntch"}]; if(/^(they put two \+1\/\+1 counters on a creature they control|choose a second player to draw a card|(?:then )?choose a third player to create two treasure tokens)$/i.test(p)) return [{t:"skip"}]; } // Gluntch, the Bestower (Nacht 08.12.2026)
   if(/^(?:that player shuffles, then draws a card for each card exiled from their hand this way|that player shuffles|(?:then )?(?:that player )?draws a card for each card exiled from their hand this way)$/i.test(p) && /any number of cards with (?:that name|the same name as that (?:permanent|creature))/i.test(full || "")) return [{t:"skip"}];
@@ -13148,6 +13149,17 @@ async function runSteps(steps, src, ctx = {}){
         }
         act(`${src.n}: verbannt ${n} Karte(n) aus den Friedhöfen der Gegner – diesen Zug kannst du sie übers Exil-Menü wirken`);
         break;
+      }
+      case "textToType": { // New Blood: einen Kreaturentyp im Text der übernommenen Kreatur ersetzen (Nacht 09.12.2026)
+        const c = ctx.last && S.bf.includes(ctx.last) ? ctx.last : null; if(!c){ act(`${src.n}: keine übernommene Kreatur – Text bleibt`); break; }
+        const tys = String(c.type || "").split(/\s+[—-]\s+/)[1]; const list = tys ? tys.split(/\s+/).filter(x => x && x !== st.to) : [];
+        if(!list.length){ act(`${src.n}: ${c.n} hat keinen anderen Kreaturentyp`); break; }
+        const ty = list.length === 1 ? list[0] : await abilModal(`${src.n}: welchen Kreaturentyp von ${c.n} durch ${st.to} ersetzen?`, (box, done) => { const row = document.createElement("div"); row.className = "row"; list.forEach(t => row.append(btn(t, () => done(t), "small"))); box.append(row); });
+        if(!ty) break;
+        const pl = {Elf:"Elves", Dwarf:"Dwarves", Wolf:"Wolves"}, toPl = st.to + "s";
+        const swap = t => String(t || "").replace(new RegExp(`\\b${pl[ty] || ty + "s"}\\b`, "g"), toPl).replace(new RegExp(`\\b${ty}\\b`, "g"), st.to);
+        c.type = swap(c.type); c.o = swap(c.o); if(c._stO != null) c._stO = swap(c._stO); delete c._ab; delete c._abO;
+        act(`${src.n}: im Text von ${c.n} wird «${ty}» zu «${st.to}»`); commit(); break;
       }
       case "stealPerm": {
         const t = await pickTarget(`${src.n}: Kontrolle über …`, st.who, false); if(!t || t.kind !== "card" || t.mine) break;

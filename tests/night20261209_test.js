@@ -200,5 +200,15 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const pr3 = ss(tg, 'Each opponent sacrifices a creature.'); await wait(400); await click('Ja'); await wait(400); await drain(); await pr3;
     check(S().bf.some(c => c.n === 'KI-Bär'), `Tergrid: geopferte Kreatur kommt unter meiner Kontrolle ins Spiel (${S().bf.map(c => c.n).join(',')})`); }
 
+  // ---- New Blood ----
+  ["New Blood"].forEach(isAuto);
+  await reset(); {
+    const ke = opp('KI-Elf', {type:'Creature — Elf Warrior', o:'Other Elves you control get +1/+1.'});
+    const nb = C('New Blood'); const pr = ss(nb, 'Gain control of target creature. Change the text of that creature by replacing all instances of one creature type with Vampire.'); await wait(200);
+    await clickCard('KI-Elf'); await wait(400); await click('Elf'); await wait(200); await drain(); await pr;
+    const got = S().bf.find(c => c.n === 'KI-Elf');
+    check(!!got && ev('BOT.bf.every(c => c.n !== "KI-Elf")'), 'New Blood: Kontrolle über den Elfen');
+    check(!!got && got.type === 'Creature — Vampire Warrior' && got.o === 'Other Vampires you control get +1/+1.', `New Blood: Text mit Vampire statt Elf (${got && got.type} | ${got && got.o})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
