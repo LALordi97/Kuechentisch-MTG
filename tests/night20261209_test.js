@@ -321,5 +321,12 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!S().bf.includes(got) && ev('BOT.bf.some(c => c.n === "KI-Stein")'), 'Treasure Nabber: danach zurück an die KI');
     ev(`TURN = {active:me.id, n:33, starter:me.id, phase:2}`); }
 
+  // ---- KI: gegen Tergrid lieber Spontanzauber abwerfen ----
+  await reset(); {
+    const tg = C("Tergrid, God of Fright // Tergrid's Lantern", {pw:4, tg:5}); put(tg);
+    ev('BOT.hand = [newCard({n:"KI-Drache", type:"Creature — Dragon", o:"", pw:6, tg:6, mc:"{5}{R}", cmc:6}), newCard({n:"KI-Schock", type:"Instant", o:"", mc:"{R}", cmc:1})]; botChanged(); commit()');
+    const pr = ss(tg, 'Each opponent discards a card.'); await wait(400); await drain(); await pr;
+    check(ev('BOT.gy.some(c => c.n === "KI-Schock") && BOT.hand.some(c => c.n === "KI-Drache")'), 'KI: wirft gegen Tergrid den Spontanzauber statt des Drachen ab'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
