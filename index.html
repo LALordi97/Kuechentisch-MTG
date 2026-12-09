@@ -2376,6 +2376,8 @@ function botPayWard(t, srcN, isSpell = true){
 function myTargetable(x, src){ if(src && x && x.skrelv && x.skrelv.key === turnKey() && colorsOfMc(src.mc).includes(x.skrelv.col)) return false; return !!x && !kwHas(x, "hexproof") && !kwHas(x, "shroud") && !archActive().some(y => UNTOUCH_RE.test(y.o || "")) && !S.bf.some(y => !y.fd && UNTOUCH_RE.test(y.o || "")); }
 function myCreatures(){ return S.bf.filter(c => isCreature(c) && !c.fd); }
 const RAUL_RE = /^Once during each of your turns, you may cast a spell from among cards in your graveyard that were milled this turn\./im; // Raul, Trouble Shooter (Nacht 09.12.2026)
+const HOJO_RE = /^The first activated ability you activate during your turn that targets a creature you control costs \{(\d+)\} less to activate\./im; // Professor Hojo (Nacht 09.12.2026)
+function hojoLess(){ if(!S || TURN.active !== me.id || S.hojoKey === turnKey()) return 0; let n = 0; S.bf.forEach(x => { const m = !x.fd && !x.noAb && String(x.o || "").match(HOJO_RE); if(m) n += +m[1]; }); return n; }
 const TWINNING_RE = /^If you would copy a spell one or more times, instead copy it that many times plus an additional time\./im; // Twinning Staff (Nacht 09.12.2026)
 function twinN(){ return S && S.bf ? S.bf.filter(c => !c.fd && TWINNING_RE.test(c.o || "")).length : 0; } // zusätzliche Kopien beim Kopieren eines Zaubers
 function twinNote(src, n){ if(n > 0) act(`${src}: ${n} zusätzliche Kopie${n > 1 ? "n" : ""} (Twinning Staff)`); }
@@ -14877,6 +14879,9 @@ async function activateAbility(c, ab){
     S.bf.forEach(x => { const m = !x.fd && !x.noAb && noReminder(x.o || "").match(/^Activated abilities of artifacts you control cost \{(\d+)\} less to activate/im); if(m){ reduce += +m[1]; minOne = true; } });
     S.bf.forEach(x => { const m = !x.fd && x.eq === c.u && noReminder(x.o || "").match(/^Enchanted artifact's activated abilities cost \{(\d+)\} less to activate/im); if(m){ reduce += +m[1]; minOne = true; } });
   }
+  { const hl = hojoLess(); // Professor Hojo: erste Fähigkeit im eigenen Zug, die eine eigene Kreatur anzielt (Nacht 09.12.2026)
+    if(hl && /\btarget (?:[\w-]+ )*creature you control\b/i.test(ab.text || "")){ reduce += hl; S.hojoKey = turnKey(); act(`Professor Hojo: ${c.n} kostet {${hl}} weniger`); }
+    else if(hl && /\btarget (?:[\w-]+ )*(?:creature|permanent)\b/i.test(ab.text || "") && await confirmMay({n:"Professor Hojo"}, `Zielt ${c.n} auf eine eigene Kreatur? Dann kostet die Fähigkeit {${hl}} weniger`)){ reduce += hl; S.hojoKey = turnKey(); } }
   if(gravestoneOn() && GY_TARGET_RE.test(ab.text || "")){ toast(`<b>Silent Gravestone:</b> Karten in Friedhöfen können nicht Ziel von Zaubern oder Fähigkeiten sein.`); return; }
   delete c.lastAbilX;
   let abCost = ab.cost;
@@ -14997,7 +15002,7 @@ function abilMenuItems(c, zone){
       })});
     }
     { const n = crewN(c); if(n && !crewedNow(c)) items.push({l:`Bemannen (Crew ${n})`, f:() => queued(() => crewVehicle(c, n))}); } // Nacht 05.12.2026
-    abs.filter(a => a.kind === "equip").map(a => c.equipLess ? {...a, cost:lessGeneric(a.cost, c.equipLess)} : a).forEach(a => items.push({l:`Ausrüsten ${puresteelOn() ? "{0}" : a.cost}`, f:() => queued(async () => { const t = await pickTarget(`${c.n} ausrüsten an …`, "target creature you control", false); if(!t) return; const fa = forgeFree(); if(puresteelOn()) act(`Metalcraft: Ausrüsten für {0}`); else if(fa){ S.forgeKey = turnKey(); act(`${fa.n}: erstes Ausrüsten in diesem Zug für {0}`); } else if(!(await payFor({n:`Ausrüsten ${c.n}`, mc:a.cost, type:"Ability"}))) return; c.eq = t.card.u; act(`rüstet ${t.card.n} mit ${c.n} aus`); commit(); })}));
+    abs.filter(a => a.kind === "equip").map(a => c.equipLess ? {...a, cost:lessGeneric(a.cost, c.equipLess)} : a).forEach(a => items.push({l:`Ausrüsten ${puresteelOn() ? "{0}" : a.cost}`, f:() => queued(async () => { const t = await pickTarget(`${c.n} ausrüsten an …`, "target creature you control", false); if(!t) return; const fa = forgeFree(); if(puresteelOn()) act(`Metalcraft: Ausrüsten für {0}`); else if(fa){ S.forgeKey = turnKey(); act(`${fa.n}: erstes Ausrüsten in diesem Zug für {0}`); } else { const hl = hojoLess(); if(!(await payFor({n:`Ausrüsten ${c.n}`, mc:hl ? lessGeneric(a.cost, hl) : a.cost, type:"Ability"}))) return; if(hl){ S.hojoKey = turnKey(); act(`Professor Hojo: Ausrüsten kostet {${hl}} weniger`); } } c.eq = t.card.u; act(`rüstet ${t.card.n} mit ${c.n} aus`); commit(); })}));
   }
   if(zone === "hand"){
     { const sm = noReminder(c.o || "").match(/^Suspend (\d+)\s*[—-]\s*((?:\{[^}]+\})+)/m); if(sm) items.push({l:`Suspend ${sm[1]} (${sm[2]})`, f:() => queued(() => suspendCard(c, +sm[1], sm[2]))}); } // Nacht 05.12.2026
@@ -15209,7 +15214,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  TWINNING_RE, RAUL_RE, // Twinning Staff, Raul (Nacht 09.12.2026)
+  TWINNING_RE, RAUL_RE, HOJO_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
   DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
   /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,
   VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, INNKEEPER_WARD_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, GRANT_EQ_TRIG_RE, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026

@@ -118,5 +118,24 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(S().bf.includes(a1), 'Raul: Mahl-Elf aus dem Friedhof gewirkt');
     check(!menu(a2).includes(L), 'Raul: nur einmal pro Zug'); }
 
+  // ---- Professor Hojo ----
+  ["Professor Hojo"].forEach(isAuto);
+  await reset(); {
+    const ho = C('Professor Hojo', {pw:1, tg:3}); const bear = N('Hojo-Bär', 'Creature — Bear', '', {pw:2, tg:2}); const sw = N('Test-Schwert', 'Artifact — Equipment', 'Equipped creature gets +1/+1.\nEquip {3}'); put(ho, bear, sw);
+    ev('S.hojoKey = null; window.__pf0 = payFor; window.__mc = []; payFor = async x => { window.__mc.push(x.mc); return true; }');
+    const menu = c => { w.__c = c; return ev('abilMenuItems(window.__c, "bf")') || []; };
+    const eq = () => menu(sw).find(i => /^Ausrüsten/.test(i.l));
+    w.__f = eq().f; ev('window.__f()'); await wait(150); await clickCard('Hojo-Bär'); await wait(150); await drain();
+    w.__f = eq().f; ev('window.__f()'); await wait(150); await clickCard('Hojo-Bär'); await wait(150); await drain();
+    const mcs = ev('window.__mc');
+    check(mcs[0] === '{1}' && mcs[1] === '{3}', `Professor Hojo: erstes Ausrüsten {2} billiger, zweites nicht (${mcs.join(' ')})`);
+    ev('payFor = window.__pf0');
+    // aktivierte Fähigkeit «target creature you control»
+    ev('S.hojoKey = null; window.__pac = payAbilityCost; window.__red = []; payAbilityCost = async (c, cost, o) => { window.__red.push(o.reduce); return {}; }');
+    const pu = N('Hojo-Pumpe', 'Artifact', '{4}, {T}: Target creature you control gets +2/+2 until end of turn.'); put(pu);
+    const ab = abil(pu, /gets \+2\/\+2/); const pr = ev('activateAbility')(pu, ab); await wait(150); await clickCard('Hojo-Bär'); await wait(150); await drain(); await pr;
+    check(ev('window.__red')[0] === 2, `Professor Hojo: Fähigkeit mit eigener Kreatur als Ziel kostet {2} weniger (${ev('window.__red').join(',')})`);
+    ev('payAbilityCost = window.__pac'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
