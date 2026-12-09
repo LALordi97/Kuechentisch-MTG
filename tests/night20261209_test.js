@@ -258,5 +258,24 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const tk = S().bf.find(c => c.n === 'Grab-Riese');
     check(!!tk && tk.tok && S().hand.length === h + 1 && S().life === 20, `Uldaros: Riese als Token, gezogen, Heilung nicht mehr bezahlbar (${!!tk} ${S().hand.length - h} ${S().life})`); }
 
+  // ---- Ancient Greenwarden, Cloud: zusätzliche Auslösungen ----
+  ["Ancient Greenwarden", "Cloud, Midgar Mercenary"].forEach(isAuto);
+  await reset(); {
+    const gw = C('Ancient Greenwarden', {pw:5, tg:7}); const lf = N('Landfall-Test', 'Creature — Elemental', 'Whenever a land you control enters, you gain 1 life.', {pw:1, tg:1}); put(gw, lf);
+    const land = N('Grün-Wald', 'Basic Land — Forest', ''); S().hand.push(land); ev('commit()'); ev('S.landsPlayed = 0');
+    w.__l = land; ev('moveCard(window.__l.u, "bf")'); await wait(400); await drain();
+    check(S().life === 22, `Ancient Greenwarden: Landfall löst zweimal aus (Leben ${S().life})`);
+    const gy = N('Grab-Wald', 'Basic Land — Forest', ''); S().gy.push(gy); ev('commit()');
+    w.__c = gy; check((ev('abilMenuItems(window.__c, "gy")') || []).some(i => /Land aus dem Friedhof spielen/.test(i.l || '')), 'Ancient Greenwarden: Länder aus dem Friedhof spielbar'); }
+  await reset(); {
+    const cl = C('Cloud, Midgar Mercenary', {pw:2, tg:1}); const bear = N('Cloud-Bär', 'Creature — Bear', '', {pw:2, tg:2});
+    const e1 = N('Klinge A', 'Artifact — Equipment', 'Whenever you cast a noncreature spell, you gain 1 life.\nEquip {1}'), e2 = N('Klinge B', 'Artifact — Equipment', 'Whenever you cast a noncreature spell, you gain 1 life.\nEquip {1}');
+    put(cl, bear, e1, e2); e1.eq = cl.u; e2.eq = bear.u; ev('commit()');
+    await fire({kind:'cast', c:N('Test-Spruch', 'Sorcery', '')}); await wait(300); await drain();
+    check(S().life === 23, `Cloud: Ausrüstung an Cloud löst zweimal aus, die andere einmal (Leben ${S().life})`);
+    e1.eq = null; ev('commit()'); S().life = 20;
+    await fire({kind:'cast', c:N('Test-Spruch', 'Sorcery', '')}); await wait(300); await drain();
+    check(S().life === 22, `Cloud: ohne Ausrüstung an Cloud keine zusätzliche Auslösung (Leben ${S().life})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

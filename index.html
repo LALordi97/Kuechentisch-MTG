@@ -2416,6 +2416,14 @@ async function qCopyCast(c){ // Q, Stacking the Deck: Kosten «eine Karte aus de
   else if(g && g.z === "gy"){ S.gy.splice(g.i, 1); } // die Kopie eines Spontanzaubers verschwindet
   commit();
 }
+const GREENWARDEN_RE = /^If a land entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/m; // Ancient Greenwarden (Nacht 09.12.2026)
+const CLOUD_TRIG_RE = /^As long as [^,]+ is equipped, if a triggered ability of [^,]+ or an Equipment attached to it triggers, that ability triggers an additional time\.?$/m; // Cloud, Midgar Mercenary (Nacht 09.12.2026)
+function trigExtra(src, ev){ // zusätzliche Auslösungen (Nacht 09.12.2026)
+  let n = 0;
+  if(ev && ev.kind === "enter" && ev.c && isLand(ev.c)) n += S.bf.filter(x => !x.fd && !x.noAb && GREENWARDEN_RE.test(x.o || "")).length;
+  if(src) S.bf.filter(x => !x.fd && !x.noAb && CLOUD_TRIG_RE.test(x.o || "") && S.bf.some(e => e.eq === x.u && /\bEquipment\b/.test(e.type || ""))).forEach(cl => { if(src.u === cl.u || (src.eq === cl.u && /\bEquipment\b/.test(src.type || ""))) n++; });
+  return n;
+}
 const TWINNING_RE = /^If you would copy a spell one or more times, instead copy it that many times plus an additional time\./im; // Twinning Staff (Nacht 09.12.2026)
 function twinN(){ return S && S.bf ? S.bf.filter(c => !c.fd && TWINNING_RE.test(c.o || "")).length : 0; } // zusätzliche Kopien beim Kopieren eines Zaubers
 function twinNote(src, n){ if(n > 0) act(`${src}: ${n} zusätzliche Kopie${n > 1 ? "n" : ""} (Twinning Staff)`); }
@@ -5909,7 +5917,8 @@ function lifeEvent(kind, amount, card, opp){
     // Dr. Beverly Crusher: Auslöser durch Lebensgewinn zählen doppelt
     const reps = (kind === "gain" ? 1 + lifeTrigDoublers() : 1) + (kind === "enter" ? S.bf.filter(x => !x.fd && /If a permanent entering(?: the battlefield)? causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time/i.test(x.o || "")).length : 0) + (kind === "die" && (!card || isCreature(card)) ? S.bf.filter(x => !x.fd && /^If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time/im.test(x.o || "")).length : 0); // Drivnod
     if(kind === "enter" && oppHasName("Elesh Norn, Mother of Machines")) return;
-    for(let r = 0; r < reps; r++) todo.push({src, tr});
+    const reps2 = reps + trigExtra(src, {kind, c:card}); // Ancient Greenwarden, Cloud (Nacht 09.12.2026)
+    for(let r = 0; r < reps2; r++) todo.push({src, tr});
   }));
   if(!todo.length) return;
   setTimeout(async () => {
@@ -14730,7 +14739,7 @@ function abilEvent(ev, extraSrc){
   const thrones = S.bf.filter(x => !x.fd && x.chosen && /If a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time/i.test(x.o || ""));
   const prodigy = S.bf.filter(x => !x.fd && PRODIGY_RE.test(x.o || "")); // Harmonic Prodigy (Nacht 25.11.2026)
   const veyran = ev.kind === "cast" && ev.c && /\b(Instant|Sorcery)\b/.test(ev.c.type || "") ? S.bf.filter(x => !x.fd && !x.noAb && VEYRAN_RE.test(x.o || "")).length : 0; // Veyran (Nacht 03.12.2026)
-  fire.forEach(({src, ab}) => { const n = reps + (veyran && S.bf.includes(src) ? veyran : 0) + S.bf.filter(x => !x.fd && x.tap && x.lwaxTgt && x.lwaxTgt === src.u && x !== src && S.bf.includes(src) && LWAX_RE.test(x.o || "")).length + prodigy.filter(p => S.bf.includes(src) && isCreature(src) && (typeMatch(src, "Shaman") || (typeMatch(src, "Wizard") && src !== p))).length + (katara && isCreature(src) && typeMatch(src, "Ally") ? katara : 0) + (delney && isCreature(src) && power(src) <= 2 ? delney : 0) + thrones.filter(t => t !== src && S.bf.includes(src) && isCreature(src) && typeMatch(src, t.chosen)).length + (S.bf.includes(src) ? S.bf.filter(x => !x.fd && x.eq === src.u && WSTAFF_RE.test(x.o || "")).length : 0); for(let r = 0; r < n; r++) queued(() => runTrigger(src, ab, ev)); });
+  fire.forEach(({src, ab}) => { const n = reps + trigExtra(src, ev) + (veyran && S.bf.includes(src) ? veyran : 0) + S.bf.filter(x => !x.fd && x.tap && x.lwaxTgt && x.lwaxTgt === src.u && x !== src && S.bf.includes(src) && LWAX_RE.test(x.o || "")).length + prodigy.filter(p => S.bf.includes(src) && isCreature(src) && (typeMatch(src, "Shaman") || (typeMatch(src, "Wizard") && src !== p))).length + (katara && isCreature(src) && typeMatch(src, "Ally") ? katara : 0) + (delney && isCreature(src) && power(src) <= 2 ? delney : 0) + thrones.filter(t => t !== src && S.bf.includes(src) && isCreature(src) && typeMatch(src, t.chosen)).length + (S.bf.includes(src) ? S.bf.filter(x => !x.fd && x.eq === src.u && WSTAFF_RE.test(x.o || "")).length : 0); for(let r = 0; r < n; r++) queued(() => runTrigger(src, ab, ev)); });
   if(ev.kind === "phase" && ev.phase === "main" && ev.mine && S.radKey !== turnKey()){ S.radKey = turnKey(); myRadiation(); } // Strahlung (Nacht 06.12.2026)
   if(ev.kind === "phase" && ev.phase === "main" && ev.mine && Array.isArray(S.paradigms) && S.paradigms.length && S.paradigmKey !== turnKey()){
     S.paradigmKey = turnKey();
@@ -15326,7 +15335,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  TWINNING_RE, PW_GRANT_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, TINYBONES_RE, TINYBONES_PLAY_RE, TERGRID_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
+  TWINNING_RE, PW_GRANT_RE, GREENWARDEN_RE, CLOUD_TRIG_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, TINYBONES_RE, TINYBONES_PLAY_RE, TERGRID_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
   DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
   /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,
   VORINCLEX_RE, VORINCLEX_HALF_RE, DANNY_RE, INNKEEPER_WARD_RE, STING_RE, ORB_RE, HELM_LINE_RE, ARBITER_ATK_RE, ARBITER_CAST_RE, STRONG_RE, MOROPHON_RE, /^Mayhem (?:\{[^}]+\})+$/, GRANT_EQ2_RE, GRANT_EQ_TRIG_RE, /^Enchant creature card in a graveyard$/, /^Reinforce \d+\s*[—-]\s*(?:\{[^}]+\})+$/, /^Scavenge (?:\{[^}]+\})+$/, /^Hideaway \d+$/, /^Enchanted creature loses all abilities and can't attack or block\.?$/, /^\{T\}: Choose a color\. Add one mana of that color for each \w+ counter on this (?:artifact|creature|permanent)\.?$/, // Nacht 06.12.2026
