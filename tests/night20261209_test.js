@@ -244,5 +244,19 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!S().gy.some(c => c.n === 'Q-Heilung') && !S().hand.some(c => c.n === 'Q-Heilung'), 'Q: die Kopie verschwindet danach');
     ev(`TURN = {active:BOT_ID, n:23, starter:me.id, phase:2}`); check(!it(), 'Q: im Zug der KI nicht aktivierbar'); ev(`TURN = {active:me.id, n:24, starter:me.id, phase:2}`); }
 
+  // ---- Uldaros Theorix ----
+  ["Uldaros Theorix"].forEach(isAuto);
+  await reset(); {
+    const ul = C('Uldaros Theorix', {pw:5, tg:5}); put(ul);
+    const i1 = N('Grab-Heilung', 'Instant', 'You gain 2 life.', {mc:'{1}{W}', cmc:2}), c1 = N('Grab-Riese', 'Creature — Giant', '', {pw:5, tg:5, mc:'{4}{R}', cmc:5}), s1 = N('Grab-Ziehen', 'Sorcery', 'Draw a card.', {mc:'{U}', cmc:1}), c2 = N('Grab-Zwerg', 'Creature — Dwarf', '', {pw:1, tg:1, mc:'{R}', cmc:1});
+    S().gy.push(i1, c1, s1, c2); ev('commit()'); const h = S().hand.length;
+    const pr = ss(ul, 'exile up to one target nonland card of each card type from your graveyard. Copy those cards. You may cast any number of spells with total mana value 6 or less from among the copies without paying their mana costs.'); await wait(200);
+    for(const n of ['Grab-Heilung', 'Grab-Riese', 'Grab-Ziehen', 'Grab-Zwerg']){ await clickCard(n); await wait(60); }
+    await click('Fertig'); await wait(250);
+    await click('Grab-Riese'); await wait(250); await click('Grab-Ziehen'); await wait(250); await drain(); await pr;
+    check(S().ex.includes(i1) && S().ex.includes(c1) && S().ex.includes(s1) && S().gy.includes(c2), `Uldaros: je Typ eine Karte verbannt, zweite Kreatur bleibt (${S().ex.map(c => c.n).join(',')})`);
+    const tk = S().bf.find(c => c.n === 'Grab-Riese');
+    check(!!tk && tk.tok && S().hand.length === h + 1 && S().life === 20, `Uldaros: Riese als Token, gezogen, Heilung nicht mehr bezahlbar (${!!tk} ${S().hand.length - h} ${S().life})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

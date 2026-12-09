@@ -6703,6 +6703,8 @@ function matchStep2(p, src, full, SELF){
   p = p.replace(/^you (create|search|return|exile|destroy|scry|surveil|mill|sacrifice|shuffle)\b/i, "$1");
   const repeat = /repeat this process/i.test(full || "");
   p = p.replace(/^(he|she) deals /i, "it deals ");
+  if((m = p.match(/^exile up to one target nonland card of each card type from your graveyard$/i)) && (m2 = (full || "").match(/Copy those cards\. You may cast any number of spells with total mana value (\d+) or less from among the copies without paying their mana costs/i))) return [{t:"uldaros", mv:+m2[1]}]; // Uldaros Theorix (Nacht 09.12.2026)
+  if(/^(?:copy those cards|you may cast any number of spells with total mana value \d+ or less from among the copies without paying their mana costs)$/i.test(p) && /exile up to one target nonland card of each card type from your graveyard/i.test(full || "")) return [{t:"skip"}];
   if(/^exile cards from the top of your library until you exile a nonland card$/i.test(p) && /That nonland card gains "Exile a card from your hand: Create a copy of this card\. You may cast the copy/i.test(full || "")) return [{t:"qExile"}]; // Q, Stacking the Deck (Nacht 09.12.2026)
   if(/^That nonland card gains "Exile a card from your hand: Create a copy of this card\. You may cast the copy\./i.test(p)) return [{t:"skip"}];
   if(/^choose a counter on target permanent$/i.test(p) && /Put an additional counter of that kind on that permanent/i.test(full || "")) return [{t:"ctrKindPlus"}]; // Ichormoon Gauntlet (Nacht 09.12.2026)
@@ -13169,6 +13171,24 @@ async function runSteps(steps, src, ctx = {}){
         act(`${src.n}: verbannt ${n} Karte(n) aus den Friedhöfen der Gegner – diesen Zug kannst du sie übers Exil-Menü wirken`);
         break;
       }
+      case "uldaros": { // Uldaros Theorix: je Kartentyp höchstens eine Nichtland-Karte aus dem Friedhof verbannen, Kopien gratis wirken bis Manawert N (Nacht 09.12.2026)
+        const TY = ["Artifact", "Battle", "Creature", "Enchantment", "Instant", "Kindred", "Planeswalker", "Sorcery"], tysOf = c => TY.filter(t => new RegExp(`\\b${t}\\b`).test(c.type || ""));
+        const pool = S.gy.filter(c => !isLand(c) && tysOf(c).length); if(!pool.length){ act(`${src.n}: keine passende Karte im Friedhof`); break; }
+        const p = await pickCards(`${src.n}: je Kartentyp höchstens eine Nichtland-Karte verbannen`, pool, TY.length, {none:"Keine", min:0}); if(!p || !p.length) break;
+        const fit = (list, used) => { if(!list.length) return true; const [h, ...r] = list; return tysOf(h).some(t => !used.has(t) && fit(r, new Set([...used, t]))); };
+        const take = []; for(const c of p){ if(fit([...take, c], new Set())) take.push(c); else toast(`${esc(c.n)}: kein freier Kartentyp mehr – bleibt im Friedhof.`); }
+        take.forEach(c => moveCard(c.u, "ex")); act(`${src.n}: verbannt ${take.map(c => c.n).join(", ")}`);
+        let left = st.mv, copies = take.map(c => newCard({n:c.n, type:c.type, o:c.o, mc:c.mc, cmc:c.cmc, img:c.img, back:c.back, pw:c.pw, tg:c.tg, kw:c.kw, tok:true}));
+        while(copies.length){
+          const ok = copies.filter(c => (Number(c.cmc) || 0) <= left); if(!ok.length) break;
+          const c = await abilModal(`${src.n}: welche Kopie gratis wirken? (noch Manawert ${left})`, (box, done) => { const row = document.createElement("div"); row.className = "row"; ok.forEach(x => row.append(btn(`${x.n} (${Number(x.cmc) || 0})`, () => done(x), "small"))); row.append(btn("Fertig", () => done(null), "small")); box.append(row); });
+          if(!c) break; copies = copies.filter(x => x !== c); left -= Number(c.cmc) || 0;
+          act(`${src.n}: wirkt eine Kopie von ${c.n} gratis`); markOnCast(c); abilEvent({kind:"cast", c});
+          if(isPermanentType(c)){ c.type = /^Token\b/.test(c.type) ? c.type : "Token " + c.type; c.sick = true; S.bf.push(c); markOnMove(c, "stack", "bf"); commit(); }
+          else for(const ab of parseAbilities(c).filter(a => a.kind === "spell")) await runAbility(c, ab, {});
+        }
+        commit(); break;
+      }
       case "qExile": { // Q, Stacking the Deck: bis zu einer Nichtland-Karte verbannen; sie erhält «Karte aus der Hand verbannen: Kopie wirken» (Nacht 09.12.2026)
         const ex = []; let hit = null;
         while(S.library.length){ const c = S.library.shift(); S.ex.push(c); ex.push(c); if(!isLand(c)){ hit = c; break; } }
@@ -14378,7 +14398,7 @@ function interveningIf(text, src, opts){
   else if(/^no mana was spent to cast it$/.test(c)) ok = arguments[2] && arguments[2].free != null ? !!arguments[2].free : null;
   else if(/^you cast it from your hand$/.test(c)) ok = !!(src && src.wasCast && src.castHand); // Wakening Sun's Avatar (Nacht 04.12.2026)
   else if(/^it was cast$/.test(c) && src) ok = !!src.wasCast; // Wedding Ring (Nacht 04.12.2026)
-  else if(/^you cast it$/.test(c)) ok = arguments[2] && arguments[2].cast != null ? !!arguments[2].cast : null;
+  else if(/^you cast (?:it|him|her|them)$/.test(c)) ok = arguments[2] && arguments[2].cast != null ? !!arguments[2].cast : null;
   else if((k = c.match(/^you have (\d+) or more life$/))) ok = S.life >= +k[1];
   else if(/^it's not your turn$/.test(c)) ok = TURN.active !== me.id;
   else if(/^it was kicked$/.test(c)) ok = !!src.kicked;
@@ -15441,13 +15461,13 @@ function cardCheck(t){
       out.hand.push(line);
     }
     let mainText = ab.text;
-    if(ab.kind === "trig"){ const iff = interveningIf(ab.text, c); mainText = iff.text; if(iff.ok === null && /^(no mana was spent to cast it|you cast it|it was a creature)$/i.test(iff.cond || "")) ab = {...ab, text:iff.text}; }
+    if(ab.kind === "trig"){ const iff = interveningIf(ab.text, c); mainText = iff.text; if(iff.ok === null && /^(no mana was spent to cast it|you cast (?:it|him|her)|it was a creature)$/i.test(iff.cond || "")) ab = {...ab, text:iff.text}; }
     if(ab.modal && ab.modal.spree && !ab.text){ out.auto.push("Spree: " + ab.modal.modes.length + " Modi"); const man0 = ab.modal.modes.flatMap(tx => parseSteps(tx, c)).filter(st => st.t === "manual" || st.t === "note").map(st => st.text); if(man0.length) out.manual.push(`Spree → selbst: ${man0.join(" / ")}`); return; }
     const texts = [mainText, ...(ab.modal ? ab.modal.modes.map(m => m.replace(/^[A-Z][^—.]{0,40} — /, "")) : [])].filter(Boolean);
     const steps = texts.flatMap(tx => parseSteps(tx, c));
     const man = steps.filter(s => s.t === "manual" || s.t === "note").map(s => s.text);
     steps.forEach(s => { if(typeof s.each === "string" && s.each){ let v = null; try{ v = xExpr(s.each, c); }catch(e){} if(v == null) man.push(`Anzahl «für jede(n) ${s.each}» wird nachgefragt`); } });
-    if(ab.kind === "trig" && /^if /i.test(ab.text)){ const iff = interveningIf(ab.text, c); if(iff.ok === null && !/^(no mana was spent to cast it|you cast it|it's the first time that creature has become tapped this turn|no spells were cast last turn|it isn't that player's turn|it was kicked|there are four or more card types among cards in your graveyard|(?:\{[wubrgc]\})+ was spent to cast it)$/i.test(iff.cond || "")) man.unshift(`Bedingung «${iff.cond}» wird nachgefragt`); }
+    if(ab.kind === "trig" && /^if /i.test(ab.text)){ const iff = interveningIf(ab.text, c); if(iff.ok === null && !/^(no mana was spent to cast it|you cast (?:it|him|her)|it's the first time that creature has become tapped this turn|no spells were cast last turn|it isn't that player's turn|it was kicked|there are four or more card types among cards in your graveyard|(?:\{[wubrgc]\})+ was spent to cast it)$/i.test(iff.cond || "")) man.unshift(`Bedingung «${iff.cond}» wird nachgefragt`); }
     if(man.length) out.manual.push(`${line.slice(0, 90)} → selbst: ${man.join(" / ")}`);
     else out.auto.push(line);
   });
