@@ -15,4 +15,5 @@ SERIAL='^(mp|mp_bot|mp_old|req|life|stackabil|multibot|archenemy)_test\.js$'
 ls *_test.js | grep -vE "$SERIAL" | xargs -P "$P" -I{} bash -c 'run {}'
 for f in $(ls *_test.js | grep -E "$SERIAL"); do run "$f"; done
 cat $(ls regres/* | grep -v _times) > reg.out; echo FERTIG >> reg.out
-grep -v " 0 Probleme\|0 teilweise, 0 von Hand\|FERTIG\|^chk: Fähigkeiten-Check Test" reg.out || echo "ALLES GRÜN ($(ls regres | grep -vc _times) Testdateien)"
+# Bekannte Lücke, von Lukas am 10.12.2026 vorerst akzeptiert: chk31 Kitsune's Technique (Sneak liegt auf Zweig nacht/2026-12-06). Nur genau dieser Stand gilt als grün.
+grep -v " 0 Probleme\|0 teilweise, 0 von Hand\|FERTIG\|^chk: Fähigkeiten-Check Test\|^chk31: 20 automatisch, 1 teilweise, 0 von Hand, 0 ohne Text$" reg.out || echo "ALLES GRÜN ($(ls regres | grep -vc _times) Testdateien)"
