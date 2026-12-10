@@ -2383,7 +2383,20 @@ function freePlan(c){
   if(/if you control a commander/i.test(c.o || "") && !BOT.bf.some(x => x.cmdr)) return null;
   return {srcs:[], life:0, free:true};
 }
-function castPlan(c, extra = 0){ return planPayment(costOf(c), extra) || freePlan(c); }
+function castPlan(c, extra = 0){
+  const xn = botXn(c); if(!xn) return planPayment(costOf(c), extra) || freePlan(c);
+  const k = botXMax(c, extra); if(!k) return freePlan(c); // KI verbessern (10.12.2026): X-Zauber nie mit X = 0, sondern mit dem grössten bezahlbaren X
+  c.lastX = k; return planPayment(costOf(c), extra + k * xn);
+}
+/* KI verbessern (10.12.2026): X in den Kosten – Anzahl {X}, grösstes bezahlbares X, Text mit eingesetztem X für die Heuristik */
+function botXn(c){ return (String(costOf(c)).split("//")[0].match(/\{X\}/g) || []).length; }
+function botXMax(c, extra = 0){ const xn = botXn(c); if(!xn) return 0; const units = manaUnits().length; for(let k = Math.floor(units / xn); k >= 1; k--) if(planPayment(costOf(c), extra + k * xn)) return k; return 0; }
+function xo(c){
+  const o = String((c && c.o) || ""); if(!c || !/\bX\b/.test(o) || /\bX is\b|\bX was\b|where X\b/i.test(o) || typeof BOT === "undefined" || !BOT) return o;
+  if(!botXn(c)) return o;
+  const k = BOT.hand && BOT.hand.includes(c) ? botXMax(c, 0) : (c.lastX ?? 0);
+  return o.replace(/\bX\b/g, String(k || 0));
+}
 function payPlan(p){
   p.srcs.forEach(c => {
     c.tap = true;
@@ -2414,7 +2427,7 @@ function counterMatch(counter, spell){
   return !/activated|triggered/.test(q) || /spell/.test(m[0]);
 }
 function removalOf(c){
-  const o = (c.o || "").replace(/\n/g, " ");
+  const o = xo(c).replace(/\n/g, " ");
   let m;
   if((m = o.match(/(destroy|exile) target (creature|nonland permanent|permanent|artifact or creature|creature or planeswalker|attacking creature)/i))) return {kind: m[1].toLowerCase(), any: /permanent/i.test(m[2]), attacking: /attacking/i.test(m[2])};
   if((m = o.match(/deals (\d+) damage to (target creature|any target|target creature or planeswalker)/i))) return {kind:"damage", amount:+m[1], face: /any/i.test(m[2])};
@@ -2425,8 +2438,8 @@ function removalOf(c){
 }
 function etbRemoval(c){ return /when [^.]* enters[^.]*?(?:(destroy|exile) (up to one )?target|deals \d+ damage to (?:any target|target creature)|target creature gets -\d+\/-\d+|return target (?:creature|nonland permanent)[^.]* to its owner's hand)/i.test(c.o || "") ? removalOf(c) : null; } // KI verbessern (01.12.2026): auch Schaden, -N/-N, Zurückschicken
 const isDiscard = c => /reveals? (their|his or her) hand[^.]*\. you choose/i.test(c.o || "") || /target (player|opponent) reveals[^.]*hand/i.test(c.o || "");
-const drawCount = c => { const m = (c.o || "").match(/draws? (a|one|two|three|four|\d+) cards?/i); if(!m) return 0; return ({a:1, one:1, two:2, three:3, four:4})[m[1].toLowerCase()] || parseInt(m[1], 10) || 1; };
-const burnFace = c => { const m = (c.o || "").match(/deals (\d+) damage to (any target|each opponent|target player|target opponent|target player or planeswalker)/i); return m && (/^each opponent$/i.test(m[2]) || meTargetable()) ? +m[1] : 0; };
+const drawCount = c => { const m = xo(c).match(/draws? (a|one|two|three|four|\d+) cards?/i); if(!m) return 0; return ({a:1, one:1, two:2, three:3, four:4})[m[1].toLowerCase()] || parseInt(m[1], 10) || 1; };
+const burnFace = c => { const m = xo(c).match(/deals (\d+) damage to (any target|each opponent|target player|target opponent|target player or planeswalker)/i); return m && (/^each opponent$/i.test(m[2]) || meTargetable()) ? +m[1] : 0; };
 /* Fluchsicher: ich (I Am Untouchable, «You have hexproof») und meine bleibenden Karten – die KI wählt sie nicht als Ziel */
 const UNTOUCH_RE = /^You and permanents you control have hexproof\.?$/im;
 function meTargetable(){ return !(typeof S !== "undefined" && S && ([...(S.bf || []).filter(x => !x.fd), ...archActive()].some(x => UNTOUCH_RE.test(x.o || "") || /^You have hexproof\b/im.test(x.o || "")))); }
@@ -2830,7 +2843,7 @@ function botPlayLand(){
 /* KI verbessern (01.12.2026): bleibende Karten der KI, die getappt oder mit +1/+1-Marken ins Spiel kommen */
 function botEnterState(c){
   botSpeedStart(c); // KI-Geschwindigkeit (06.12.2026)
-  const SELF = selfPat(c), t = noReminder(String(c.o || ""));
+  const SELF = selfPat(c), t = noReminder(xo(c));
   if(new RegExp(`^(?:${SELF}|this (?:creature|artifact|enchantment|permanent|vehicle)) enters tapped\\.?$`, "im").test(t)){ c.tap = true; botLog(`${c.n} kommt getappt ins Spiel`); }
   const m = t.match(new RegExp(`^(?:${SELF}|this (?:creature|artifact|permanent|vehicle)) enters (?:the battlefield )?with (an?|one|two|three|four|five|six|\\d+) \\+1\\/\\+1 counters? on it\\.?$`, "im"));
   if(m && isCreature(c)){ const n = oppCtrHalf(nWord(m[1]) || +m[1] || 0, c); if(n){ c.c = (c.c || 0) + n; botLog(`${c.n} kommt mit ${n} +1/+1-Marke(n)`); } }

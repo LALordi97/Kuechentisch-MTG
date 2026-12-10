@@ -1,0 +1,44 @@
+// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Testkarten nur mit X-Text
+const {JSDOM} = require('jsdom'); const fs = require('fs');
+let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
+const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
+const w = dom.window, d = w.document, $ = s => d.querySelector(s), ev = c => w.eval(c);
+w.addEventListener('error', e => console.log('ERR', e.message));
+let fails = 0; const check = (ok, msg) => { console.log((ok ? 'OK     ' : 'FEHLER ') + msg); if(!ok) fails++; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  $('#lName').value = 'Lukas'; $('#lSolo').click(); await wait(30); ev('closeModal()');
+  ev('startBot("Test", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})))'); ev('injectBot(); commit()'); await wait(30);
+  const reset = () => { ev('BOT.bf = []; BOT.hand = []; BOT.gy = []; BOT.life = 20; S.bf = []; S.hand = []; S.life = 20; TURN = {active:BOT_ID, n:30, starter:BOT_ID, phase:2}; botChanged(); commit()'); };
+  const land = n => { w.__l = ev('newCard')({n, type:'Basic Land — Mountain', o:'', img:null}); ev('BOT.bf.push(window.__l)'); };
+  const card = (n, type, o, mc, pw, tg) => { w.__h = ev('newCard')({n, type, o, mc, cmc:0, pw, tg, img:null}); ev('BOT.hand.push(window.__h); botChanged()'); return w.__h; };
+  const lands = k => { for(let i = 0; i < k; i++) land('Berg' + i); };
+
+  // 1: Brand mit X – grösstes X, Schaden geht ins Gesicht
+  reset(); { lands(4); const b = card('X-Brand', 'Sorcery', 'X-Brand deals X damage to any target.', '{X}{R}');
+    const plan = ev('withBot("bot", () => castPlan(window.__h))');
+    check(plan && b.lastX === 3, `X-Brand: mit 4 Bergen X = 3 (${b.lastX})`);
+    check(ev('withBot("bot", () => burnFace(window.__h))') === 3, 'X-Brand: Heuristik rechnet mit 3 Schaden');
+    ev('withBot("bot", () => botCastHeur(window.__h, "", {face:true}))'); await wait(50);
+    check(ev('S.life') === 17, `X-Brand: 3 Schaden an mich (${20 - ev('S.life')})`);
+    check(ev('BOT.bf.filter(c => c.tap).length') === 4, 'X-Brand: alle vier Berge getappt'); }
+
+  // 2: X-Kreatur mit {X}{X} – Marken nach X, nie mit X = 0
+  reset(); { lands(1); const k = card('X-Konstrukt', 'Artifact Creature — Construct', 'This creature enters with X +1/+1 counters on it.', '{X}{X}', 0, 0);
+    check(!ev('withBot("bot", () => castPlan(window.__h))'), 'X-Konstrukt: mit einem Land nicht (X wäre 0)');
+    lands(4); check(ev('withBot("bot", () => castPlan(window.__h))') && k.lastX === 2, `X-Konstrukt: mit 5 Ländern X = 2 ({X}{X}) (${k.lastX})`);
+    ev('withBot("bot", () => botCastHeur(window.__h, ""))'); await wait(50);
+    check(ev('BOT.bf.includes(window.__h)') && k.c === 2 && ev('power(window.__h)') === 2, `X-Konstrukt: kommt mit 2 Marken als 2/2 (${k.c})`);
+    check(ev('BOT.bf.filter(c => c.tap).length') === 4, 'X-Konstrukt: vier Länder getappt, eins bleibt'); }
+
+  // 3: Removal mit X – Schadenshöhe für die Zielwahl
+  reset(); { lands(3); card('X-Strahl', 'Instant', 'X-Strahl deals X damage to target creature.', '{X}{R}');
+    const r = ev('withBot("bot", () => removalOf(window.__h))');
+    check(r && r.kind === 'damage' && r.amount === 2, `X-Strahl: Removal mit 2 Schaden bei 3 Ländern (${JSON.stringify(r)})`); }
+
+  // 4: Karten ohne X in den Kosten bleiben unverändert
+  reset(); { lands(2); const z = card('Zähler', 'Creature — Elf', 'Whenever you cast a spell, put X +1/+1 counters on this creature, where X is that spell\'s mana value.', '{1}{R}', 1, 1);
+    check(ev('xo(window.__h)') === z.o, 'xo: «where X is» bleibt unverändert'); check(ev('withBot("bot", () => !!castPlan(window.__h))'), 'Zähler: normal bezahlbar'); }
+
+  console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
+})();
