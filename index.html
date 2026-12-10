@@ -2384,9 +2384,16 @@ function freePlan(c){
   return {srcs:[], life:0, free:true};
 }
 function castPlan(c, extra = 0){
-  const xn = botXn(c); if(!xn) return planPayment(costOf(c), extra) || freePlan(c);
+  const xn = botXn(c); if(!xn) return planPayment(costOf(c), extra) || botDelvePlan(c, extra) || freePlan(c);
   const k = botXMax(c, extra); if(!k) return freePlan(c); // KI verbessern (10.12.2026): X-Zauber nie mit X = 0, sondern mit dem grössten bezahlbaren X
   c.lastX = k; return planPayment(costOf(c), extra + k * xn);
+}
+/* KI verbessern (10.12.2026): Delve der KI – so wenige Friedhofskarten wie nötig verbannen (zuerst Länder und Kreaturen, Spontanzauber/Hexereien zuletzt) */
+function botDelvePlan(c, extra = 0){
+  if(!/^Delve\b/m.test(String(c.o || "")) || !Array.isArray(BOT.gy)) return null;
+  const gen = parseCost(costOf(c)).generic + extra, max = Math.min(BOT.gy.filter(x => x !== c).length, Math.max(0, gen));
+  for(let k = 1; k <= max; k++){ const p = planPayment(costOf(c), extra - k); if(p){ p.delve = k; p.card = c; return p; } }
+  return null;
 }
 /* KI verbessern (10.12.2026): X in den Kosten – Anzahl {X}, grösstes bezahlbares X, Text mit eingesetztem X für die Heuristik */
 function botXn(c){ return (String(costOf(c)).split("//")[0].match(/\{X\}/g) || []).length; }
@@ -2405,6 +2412,8 @@ function payPlan(p){
   });
   BOT.life -= p.life || 0;
   if(p.pitch){ BOT.hand.splice(BOT.hand.indexOf(p.pitch), 1); BOT.ex.push(p.pitch); botLog(`verbannt ${p.pitch.n} für die alternative Bezahlung`); }
+  if(p.delve){ const isIS = x => /\b(Instant|Sorcery)\b/.test(x.type || "") ? 1 : 0, murk = p.card && /for each instant and sorcery card exiled with it/i.test(p.card.o || ""); // Murktide Regent: Spontanzauber/Hexereien zuerst
+    const order = BOT.gy.filter(x => x !== p.card).sort((a, b) => murk ? isIS(b) - isIS(a) : isIS(a) - isIS(b)).slice(0, p.delve); if(murk) p.card._delveIS = order.filter(isIS).length; order.forEach(x => { BOT.gy.splice(BOT.gy.indexOf(x), 1); BOT.ex.push(x); }); botLog(`Delve: verbannt ${order.map(x => x.n).join(", ")} aus dem Friedhof`); } // KI verbessern (10.12.2026)
 }
 function describeMana(){ return manaUnits().map(u => `${u.c.n}:${u.cols.join("")}`).join(", ") || "keine"; }
 
@@ -2915,6 +2924,7 @@ function botPlayLand(){
 function botEnterState(c){
   botSpeedStart(c); // KI-Geschwindigkeit (06.12.2026)
   botSagaEnter(c); // KI verbessern (10.12.2026)
+  if(c._delveIS != null){ const n = c._delveIS; delete c._delveIS; if(n && isCreature(c)){ c.c = (c.c || 0) + n; botLog(`${c.n} kommt mit ${n} +1/+1-Marke(n) (Delve)`); } }
   const SELF = selfPat(c), t = noReminder(xo(c));
   if(new RegExp(`^(?:${SELF}|this (?:creature|artifact|enchantment|permanent|vehicle)) enters tapped\\.?$`, "im").test(t)){ c.tap = true; botLog(`${c.n} kommt getappt ins Spiel`); }
   const m = t.match(new RegExp(`^(?:${SELF}|this (?:creature|artifact|permanent|vehicle)) enters (?:the battlefield )?with (an?|one|two|three|four|five|six|\\d+) \\+1\\/\\+1 counters? on it\\.?$`, "im"));

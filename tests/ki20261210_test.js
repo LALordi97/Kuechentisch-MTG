@@ -1,4 +1,4 @@
-// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Sagas der KI (botSagaTurn); Removal/Brand gegen meine Planeswalker (remPool); Evoke der KI (botEvoke, Solitude-Text aus oracle_decks.json); Testkarten nur mit dem jeweiligen Text
+// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Sagas der KI (botSagaTurn); Removal/Brand gegen meine Planeswalker (remPool); Evoke der KI (botEvoke, Solitude-Text aus oracle_decks.json); Delve der KI (botDelvePlan, Treasure Cruise und Murktide Regent aus oracle_decks.json); Testkarten nur mit dem jeweiligen Text
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -91,6 +91,22 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     card('Rote Karte', 'Instant', 'You gain 1 life.', '{R}'); w.__r = ev('newCard')({n:'Riese', type:'Creature — Giant', o:'', mc:'{2}{G}', cmc:3, pw:4, tg:4, img:null}); ev('S.bf.push(window.__r); commit()');
     ev('withBot("bot", () => heurPrecombat())'); await wait(50);
     check(ev('S.bf.includes(window.__r)') && ev('BOT.hand.includes(window.__so)'), 'KI: ohne weisse Karte kein Evoke'); }
+
+  // 10: Delve – Treasure Cruise mit 3 Ländern und 5 Friedhofskarten
+  reset(); { lands(3); ev('BOT.bf.forEach(c => { c.type = "Basic Land — Island"; })');
+    ev('BOT.gy = [...Array(4).fill(0).map((_, i) => newCard({n:"Land " + i, type:"Basic Land — Island", o:""})), newCard({n:"Alter Spruch", type:"Instant", o:""})]');
+    w.__tc = ev('newCard')({...OD['Treasure Cruise'], img:null}); ev('BOT.hand.push(window.__tc)');
+    const plan = ev('withBot("bot", () => castPlan(window.__tc))');
+    check(plan && plan.delve === 5, `Treasure Cruise: {7}{U} mit 3 Ländern – 5 Karten Delve (${plan && plan.delve})`);
+    const h = ev('BOT.hand.length'), lib = ev('BOT.library.length');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.gy.filter(c => c.n !== "Treasure Cruise").length') === 0 && ev('BOT.ex.length') >= 5 && ev('BOT.library.length') === lib - 3, `Treasure Cruise: Friedhof verbannt, drei Karten gezogen (${ev('BOT.gy.map(c=>c.n)')}, ${lib - ev('BOT.library.length')})`); }
+  // Murktide Regent: Spontanzauber/Hexereien zuerst, Marken dafür
+  reset(); { lands(2); ev('BOT.bf.forEach(c => { c.type = "Basic Land — Island"; })');
+    ev('BOT.gy = [newCard({n:"Spruch A", type:"Instant", o:""}), newCard({n:"Spruch B", type:"Sorcery", o:""}), ...Array(5).fill(0).map((_, i) => newCard({n:"Land " + i, type:"Basic Land — Island", o:""}))]');
+    w.__mr = ev('newCard')({...OD['Murktide Regent'], pw:3, tg:3, img:null}); ev('BOT.hand.push(window.__mr)');
+    ev('withBot("bot", () => botCastHeur(window.__mr, ""))'); await wait(50);
+    check(ev('BOT.bf.includes(window.__mr)') && w.__mr.c === 2, `Murktide Regent: beide Sprüche verbannt, 2 Marken (${w.__mr.c})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
