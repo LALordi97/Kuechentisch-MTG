@@ -120,5 +120,21 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(S().ex.includes(mine) && !S().gy.includes(mine), 'Valgavoth der KI: mein Bär kommt ins Exil statt in den Friedhof');
   }
 
+  // ---- Nashi, Moon Sage's Scion ----
+  ["Nashi, Moon Sage's Scion"].forEach(isAuto);
+  await reset(); {
+    const na = C("Nashi, Moon Sage's Scion", {pw:3, tg:2}); put(na);
+    ev('S.library.unshift(newCard({n:"Mein Zauber", type:"Sorcery", o:"Draw a card.", mc:"{3}{U}", cmc:4}))');
+    ev('BOT.library.unshift(newCard({n:"KI-Wolf", type:"Creature — Wolf", o:"", mc:"{1}{G}", cmc:2, pw:2, tg:2})); botChanged(); commit()'); await wait(200);
+    await ss(na, "exile the top card of each player's library. Until end of turn, you may play one of those cards. If you cast a spell this way, pay life equal to its mana value rather than paying its mana cost."); await wait(300); await drain();
+    const mz = S().ex.find(x => x.n === 'Mein Zauber'), kw0 = S().ex.find(x => x.n === 'KI-Wolf');
+    check(mz && kw0, `Nashi: beide obersten Karten im Exil (${S().ex.map(x => x.n)})`);
+    check(kw0 && menu(kw0, 'ex').some(l => /^Spielen \(Nashi: 2 Leben/.test(l)), 'Nashi: Exil-Menü «Spielen (Nashi: 2 Leben statt Mana)»');
+    const life = S().life;
+    if(kw0){ await menuRun(kw0, 'ex', /^Spielen \(Nashi/); await wait(500); await drain(); await wait(200); await drain(); }
+    check(S().life === life - 2 && S().bf.some(x => x.n === 'KI-Wolf'), `Nashi: KI-Wolf für 2 Leben gewirkt (${life - S().life}, ${S().bf.map(x => x.n)})`);
+    check(mz && !menu(mz, 'ex').some(l => /Nashi/.test(l)), 'Nashi: nur eine der Karten – die andere ist nicht mehr spielbar');
+  }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

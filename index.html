@@ -1285,6 +1285,15 @@ async function faceTwo(c){
   try{ const r = await fetch(API + "/cards/named?exact=" + encodeURIComponent(c.n)); if(r.ok){ const j = await r.json(); const f2 = (j.card_faces || [])[1]; if(f2){ c.n2 = f2.name || ""; c.t2 = f2.type_line || ""; c.o2 = f2.oracle_text || ""; c.mc2 = f2.mana_cost || ""; return {n:c.n2, type:c.t2, o:c.o2, mc:c.mc2}; } } }catch(e){}
   return null;
 }
+async function nashiPlay(c){ // Nashi, Moon Sage's Scion (Nacht 10.12.2026)
+  if(!S.ex.includes(c) || c.nashiKey !== turnKey()) return;
+  const grp = S.ex.filter(x => x.nashiGrp === c.nashiGrp);
+  grp.forEach(x => { delete x.nashiKey; }); c.playOk = true;
+  const mv = isLand(c) ? 0 : (c.cmc || 0);
+  if(!isLand(c)){ S.life -= mv; c.freeCast = true; act(`wirkt ${c.n} aus dem Exil und zahlt ${mv} Leben statt Mana (Nashi)`); commit(); }
+  await castFromExile(c);
+  if(S.ex.includes(c)){ if(mv){ S.life += mv; } delete c.freeCast; delete c.playOk; grp.forEach(x => { if(S.ex.includes(x)) x.nashiKey = turnKey(); }); commit(); }
+}
 async function preparedCast(c){
   if(!c.prepared || !S.bf.includes(c)) return;
   const f = await faceTwo(c);
@@ -7090,6 +7099,9 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^regenerate another target ([A-Z][a-z]+)$/i))) return [{t:"regen", who:m[1], other:true}];
   if(/^each opponent gets a number of rad counters equal to its power$/i.test(p)) return [{t:"oppRadPow"}];
   if((m = p.match(/^(?:then )?(create an? .+? creature token) and attach this Equipment to it$/i))){ const sub = matchStep2(m[1], src, full, SELF); if(sub.length && !sub.some(x => x.t === "manual")) return [...sub, {t:"eqToTok"}]; }
+  { const NASHI_F = /Until end of turn, you may play one of those cards\. If you cast a spell this way, pay life equal to its mana value rather than paying its mana cost/i; // Nashi, Moon Sage's Scion (Nacht 10.12.2026)
+    if(/^exile the top card of each player's library$/i.test(p) && NASHI_F.test(full || "")) return [{t:"nashiTop"}];
+    if(/^(?:until end of turn, you may play one of those cards|if you cast a spell this way, pay life equal to its mana value rather than paying its mana cost)$/i.test(p) && NASHI_F.test(full || "")) return [{t:"skip"}]; }
   if(/^exile the top card of each player's library$/i.test(p) && /then you may cast any number of spells from among those cards without paying their mana costs/i.test(full || "")) return [{t:"etaliTop"}];
   if(/^(?:then )?you may cast any number of spells from among those cards without paying their mana costs$/i.test(p) && /exile the top card of each player's library/i.test(full || "")) return [{t:"skip"}];
   if(/^that player exiles the top two cards of their library$/i.test(p) && /Until end of turn, you may play those cards without paying their mana costs/i.test(full || "")) return [{t:"shinobi", n:2}];
@@ -12768,6 +12780,12 @@ async function runSteps(steps, src, ctx = {}){
         j.c = (j.c || 0) + st.n; act(`${src.n}: Empower Jace ${st.n} → ${j.n} hat ${j.c} Loyalität`); commit(); break;
       }
       case "untapLast1": { const c = ctx.last; if(c && S.bf.includes(c)){ c.tap = false; act(`${src.n}: enttappt ${c.n}`); commit(); } break; }
+      case "nashiTop": { // Nashi: oberste Karte jeder Bibliothek ins Exil, eine davon bis Zugende spielen, Zauber für Leben statt Mana (Nacht 10.12.2026)
+        const got = [], grp = "n" + uid(); const mt = S.library.shift(); if(mt){ S.ex.push(mt); got.push(mt); }
+        for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"exileTop", src:src.n}); if(r && r.card){ receiveGive({card:{...r.card, ow:{id:o.id, name:o.name}}, zone:"ex"}); got.push(S.ex[S.ex.length - 1]); } }
+        got.forEach(c => { c.fd = false; c.nashiKey = turnKey(); c.nashiGrp = grp; });
+        act(`${src.n}: verbannt ${got.map(c => c.n + (c.ow ? ` (${c.ow.name})` : "")).join(", ") || "nichts"} – eine davon darfst du bis Zugende spielen (Exil-Menü, Zauber für Leben statt Mana)`); commit(); break;
+      }
       case "etaliTop": { // Etali, Primal Storm
         const got = []; const mt = S.library.shift(); if(mt){ S.ex.push(mt); got.push(mt); act(`${src.n}: verbannt ${mt.n} von deiner Bibliothek`); }
         for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"exileTop", src:src.n}); if(r && r.card){ receiveGive({card:{...r.card, ow:{id:o.id, name:o.name}}, zone:"ex"}); got.push(S.ex[S.ex.length - 1]); act(`${src.n}: ${o.name} verbannt ${r.card.n}`); } }
@@ -15263,6 +15281,7 @@ function abilMenuItems(c, zone){
   }
   if(zone === "gy" && isLand(c) && S.bf.some(x => !x.fd && /^You may play lands from your graveyard/im.test(x.o || ""))) items.push({l:"Land aus dem Friedhof spielen", f:() => { const f = findCard(c.u); if(!f || f.z !== "gy") return; S.gy.splice(f.i, 1); S.hand.push(c); commit(); play(c.u); }});
   if(zone === "gy" && /^Dredge (\d+)/im.test(c.o || "")){ const n = +c.o.match(/^Dredge (\d+)/im)[1]; items.push({l:`Dredge ${n} (statt deiner nächsten Ziehung)`, f:() => { if(S.library.length < n){ toast(`Du brauchst mindestens ${n} Karten in der Bibliothek.`); return; } const ml = S.library.splice(0, n); S.gy.push(...ml); moveCard(c.u, "hand"); S.dredgeSkip = (S.dredgeSkip || 0) + 1; act(`Dredge ${n}: mahlt ${ml.map(x => x.n).join(", ")} und nimmt ${c.n} zurück (die nächste Ziehung entfällt)`); commit(); }}); }
+  if(zone === "ex" && c.nashiKey && c.nashiKey === turnKey()) items.push({l:`Spielen (Nashi${isLand(c) ? "" : `: ${c.cmc || 0} Leben statt Mana`})`, f:() => queued(() => nashiPlay(c))}); // Nacht 10.12.2026
   if(zone === "ex" && /^You may cast this card from exile/im.test(c.o || "") && !c.ow) items.push({l:"Aus dem Exil wirken", f:() => { c.castKey = c.castKey || turnKey(); castFromExile(c); }});
   if(zone === "ex" && c.foretoldKey && c.foretoldKey !== turnKey()){ const fm = String(c.o || "").match(/^Foretell ((?:\{[^}]+\})+)/im); if(fm) items.push({l:`Vorhergesagt wirken (${fm[1]})`, f:() => { c.fd = false; c.castKey = turnKey(); c.payMc = fm[1]; castFromExile(c); }}); }
   if(zone === "hand" && /^Foretell (?:\{[^}]+\})+/im.test(c.o || "") && TURN.active === me.id) items.push({l:"Vorhersagen (Foretell): {2} zahlen, verdeckt ins Exil", f:() => queued(async () => { if(!(await payFor({n:`Foretell ${c.n}`, mc:"{2}", cmc:0, type:"Ability", o:""}))) return; moveCard(c.u, "ex"); c.fd = true; c.foretoldKey = turnKey(); act("sagt eine Karte vorher (Foretell)"); commit(); })});
