@@ -94,5 +94,31 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(S().gy.length === gy + 1 && S().gy.some(x => /Forest|Swamp/.test(x.n)), `Enroot (Kopie): Land in den Friedhof (${S().gy.map(x => x.n)})`);
   }
 
+  // ---- Valgavoth, Terror Eater ----
+  ["Valgavoth, Terror Eater"].forEach(isAuto);
+  await reset(); {
+    const vg = C('Valgavoth, Terror Eater', {pw:9, tg:9}); put(vg);
+    w.__kb = N('KI-Riese', 'Creature — Giant', '', {pw:3, tg:3, mc:'{2}{G}', cmc:3}); ev('BOT.bf.push(window.__kb); botChanged(); commit()');
+    ev('botToZone(window.__kb, "gy"); botChanged(); commit()'); await wait(200);
+    check(ev('BOT.ex.includes(window.__kb) && !BOT.gy.includes(window.__kb)'), 'Valgavoth: KI-Kreatur kommt ins Exil statt in den Friedhof');
+    check(w.__kb.valga === vg.u, 'Valgavoth: Karte als «mit Valgavoth verbannt» gemerkt');
+    w.__ks = N('KI-Spruch', 'Sorcery', 'Draw a card.', {mc:'{1}{U}', cmc:2}); ev('BOT.gy.push(window.__ks); BOT.gy.pop(); BOT.hand.push(window.__ks); botToZone(window.__ks, "gy"); botChanged(); commit()'); await wait(200);
+    check(ev('BOT.ex.includes(window.__ks)'), 'Valgavoth: auch Nicht-bleibende Karten gehen ins Exil');
+    await wait(300);
+    check(menu(vg, 'bf').some(l => /verbannte Karte spielen/.test(l)), 'Valgavoth: Menüpunkt im eigenen Zug');
+    const life = S().life;
+    await menuRun(vg, 'bf', /verbannte Karte spielen/); await wait(300); await clickCard('KI-Riese'); await wait(600); await drain(); await wait(300); await drain();
+    check(S().life === life - 3, `Valgavoth: 3 Leben statt Mana bezahlt (${life - S().life})`);
+    check(S().bf.some(x => x.n === 'KI-Riese') && ev('!BOT.ex.some(c => c.n === "KI-Riese")'), `Valgavoth: KI-Riese kommt unter meine Kontrolle (${S().bf.map(x => x.n)})`);
+    const h = S().hand.length; const life2 = S().life;
+    await menuRun(vg, 'bf', /verbannte Karte spielen/); await wait(300); await clickCard('KI-Spruch'); await wait(600); await drain(); await wait(300); await drain();
+    check(S().life === life2 - 2 && S().hand.length === h + 1, `Valgavoth: KI-Spruch für 2 Leben gewirkt, eine Karte gezogen (${life2 - S().life}, ${S().hand.length - h})`);
+    // umgekehrt: KI kontrolliert Valgavoth – meine Karte geht ins Exil
+    ev('S.bf = S.bf.filter(x => x.n !== "Valgavoth, Terror Eater"); commit()');
+    w.__kv = C('Valgavoth, Terror Eater', {pw:9, tg:9}); ev('BOT.bf.push(window.__kv); botChanged(); commit()'); await wait(300);
+    const mine = N('Mein Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(mine); w.__m = mine; ev('moveCard(window.__m.u, "gy"); commit()'); await wait(150);
+    check(S().ex.includes(mine) && !S().gy.includes(mine), 'Valgavoth der KI: mein Bär kommt ins Exil statt in den Friedhof');
+  }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

@@ -531,6 +531,7 @@ function findCard(u){ for(const z of ["library","hand","bf","gy","ex","cz","st"]
 let CASTING_U = null;
 function gyToExile(c){
   if(c.exileOnLeave){ delete c.exileOnLeave; return true; }
+  if(!c.ow && valgaOpp()) return true; // Valgavoth (Nacht 10.12.2026)
   if(!c.ow && oppBfCards().some(x => x.n === "Leyline of the Void" || /^If a card would be put into an opponent's graveyard from anywhere, exile it instead/im.test(x.o || ""))) return true;
   if(sanctifierHits(c)) return true;
   if(c.tok) return false;
@@ -542,6 +543,28 @@ function gyToExile(c){
 const SANCT_RE = /If a black or red permanent, spell, or card not on the battlefield would be put into a graveyard, exile it instead/i;
 function sanctifierHits(c){ if(!c) return false; const col = colorsOfMc(c.mc); if(!col.includes("B") && !col.includes("R")) return false; return allBfCards().some(x => x.n === "Sanctifier en-Vec" || SANCT_RE.test(x.o || "")); }
 const dauthiOpp = () => Object.entries(others).some(([id, o]) => id !== me.id && (Array.isArray(o && o.bf) ? o.bf : []).some(x => x && !x.fd && x.n === "Dauthi Voidwalker"));
+/* Valgavoth, Terror Eater (Nacht 10.12.2026): Karten, die in den Friedhof eines Gegners kämen, gehen ins Exil (gemerkt mit c.valga = u des Valgavoth); in seinem Zug darf der Besitzer des Valgavoth sie spielen und zahlt Leben statt Mana */
+const VALGA_GY_RE = /^If a card you didn't control would be put into an opponent's graveyard from anywhere, exile it instead\.?$/m;
+const VALGA_PLAY_RE = /^During your turn, you may play cards exiled with [^.\n]+\. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost\.?$/m;
+const valgaOpp = () => oppBfCards().find(x => !x.noAb && (VALGA_GY_RE.test(x.o || "") || x.n === "Valgavoth, Terror Eater")); // KI-Karten im öffentlichen Stand ohne Text: Name
+const valgaMine = () => (S.bf || []).find(x => !x.fd && !x.noAb && VALGA_GY_RE.test(x.o || ""));
+async function valgaPlay(v){
+  if(TURN.active !== me.id){ toast(`${v.n}: nur während deines Zuges.`); return; }
+  const groups = liveOpps().map(o => ({o, cards:(Array.isArray((others[o.id] || {}).ex) ? others[o.id].ex : []).filter(c => c && c.valga === v.u && !c.fd)})).filter(g => g.cards.length);
+  if(!groups.length){ toast(`${v.n}: keine mit ihm verbannte Karte.`); return; }
+  const pick = await abilModal(`${v.n}: welche verbannte Karte spielen? (Zauber: Leben statt Mana)`, (box, done) => {
+    groups.forEach(g => { box.append(Object.assign(document.createElement("h3"), {textContent:g.o.name})); const grid = document.createElement("div"); grid.className = "grid z-modal"; g.cards.forEach(c => grid.append(miniCard(c, false, () => done({pid:g.o.id, card:c})))); box.append(grid); });
+    box.append(btn("Keine", () => done(null), "small"));
+  });
+  if(!pick || !S.bf.includes(v)) return;
+  const r = await requestOpp(pick.pid, {kind:"giveExiled", u:pick.card.u, src:v.n});
+  if(!r || !r.card){ act(`${v.n}: Karte nicht mehr da`); return; }
+  receiveGive({card:{...r.card, ow:{id:pick.pid, name:oppByPid(pick.pid)}}, zone:"ex"});
+  const c = S.ex[S.ex.length - 1]; c.castKey = turnKey(); c.playOk = true; delete c.valga;
+  if(isLand(c)){ act(`${v.n}: spielt ${c.n} aus dem Exil`); await castFromExile(c); return; }
+  const mv = c.cmc || 0; S.life -= mv; c.freeCast = true; act(`${v.n}: wirkt ${c.n} aus dem Exil und zahlt ${mv} Leben statt Mana`); commit();
+  await castFromExile(c);
+}
 const dauthiMine = () => (S.bf || []).some(x => !x.fd && /If a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter/i.test(x.o || ""));
 function jailerBlocks(c, from, to){ return to === "bf" && from === "gy" && c && isPermanentType(c) && typeof allBfCards === "function" && allBfCards().some(x => x.n === "Soulless Jailer" || /^Permanent cards in graveyards can't enter the battlefield/im.test(x.o || "")); }
 function moveCard(u, to, where){
@@ -574,7 +597,7 @@ function moveCard(u, to, where){
   if(from === "bf" && to !== "bf" && c.stole){ const g = S.bf.find(x => x.u === c.stole); delete c.stole; if(g && g.ow) setTimeout(() => giveControl(g.u, g.ow.id), 0); }
   if(from === "bf" && to !== "bf" && c.cipher) delete c.cipher;
   if(from === "bf" && to !== "bf" && c._orig){ Object.assign(c, c._orig); delete c._orig; delete c._ab; delete c._abO; }
-  if(to === "gy" && gyToExile(c)){ to = "ex"; if(dauthiOpp()) c.void = true; act(`${c.n} kommt ins Exil statt in den Friedhof`); }
+  if(to === "gy" && gyToExile(c)){ to = "ex"; if(dauthiOpp()) c.void = true; { const vg = !c.ow && valgaOpp(); if(vg) c.valga = vg.u; } act(`${c.n} kommt ins Exil statt in den Friedhof`); }
   moveCardRaw(u, to, where);
   if(from === "hand" && to === "gy" && CASTING_U !== u && typeof abilEvent === "function") abilEvent({kind:"youDiscard", c});
   markOnMove(c, from, to, wasFd);
@@ -1598,7 +1621,7 @@ let STACK = [];
 function setStatus(t){ $("#status").textContent = t; }
 function pub(){
   const strip = c => {
-    const base = {u:c.u, tap:c.tap, c:c.c, type:c.type, x:c.x, y:c.y, eq: typeof c.eq === "string" ? c.eq : undefined, chosen: typeof c.chosen === "string" ? c.chosen.slice(0, 60) : undefined, ow: c.ow ? c.ow.name : undefined, phased: c.phased ? true : undefined, void: c.void ? true : undefined, eqPid: typeof c.eqPid === "string" ? c.eqPid : undefined};
+    const base = {u:c.u, tap:c.tap, c:c.c, type:c.type, x:c.x, y:c.y, eq: typeof c.eq === "string" ? c.eq : undefined, chosen: typeof c.chosen === "string" ? c.chosen.slice(0, 60) : undefined, ow: c.ow ? c.ow.name : undefined, phased: c.phased ? true : undefined, void: c.void ? true : undefined, valga: typeof c.valga === "string" ? c.valga : undefined, eqPid: typeof c.eqPid === "string" ? c.eqPid : undefined};
     return c.fd ? {...base, fd:true} : {...base, n:c.n, img:c.img, back:c.back, flip:c.flip, tok:c.tok, pw:c.pwO ?? c.pw, tg:c.tgO ?? c.tg, pto: c.pwO != null, kw:[...(c.kw || []), ...(c.tkw || []), ...(c.kwc || []), ...(innWard(c) ? [`Ward {${innWard(c)}}`] : [])].filter(k => !(c.tkwOff || []).includes(String(k).toLowerCase())).slice(0, 10), mc:String(c.mc || "").slice(0, 40), cmc:Number(c.cmc) || 0, cmdr: c.cmdr ? true : undefined};
   };
   const m = S.match || {w:0, l:0};
@@ -2213,7 +2236,7 @@ const tough0 = c => (c.pumpBase ? c.pumpBase.t : (c.tgO ?? (goyfPT(c) || {}).t ?
 function botLog(text){ sendLog({from:botName(), text, sys:true}); }
 function botSay(text){ if(text && String(text).trim()) sendLog({from:botName(), text:String(text).trim().slice(0, 200), sys:false}); }
 function botPub(){
-  const strip = c => ({u:c.u, n:c.n, img:c.img, back:c.back, type:c.type, tap:c.tap, flip:false, c:c.c, tok:c.tok, x:c.x, y:c.y, void:!!c.void, pw:c.pwO ?? c.pw, tg:c.tgO ?? c.tg, kw:[...(c.kw || []), ...(c.tkw || [])].slice(0, 10), mc:c.mc, cmc:c.cmc, cmdr: c.cmdr ? true : undefined});
+  const strip = c => ({u:c.u, n:c.n, img:c.img, back:c.back, type:c.type, tap:c.tap, flip:false, c:c.c, tok:c.tok, x:c.x, y:c.y, void:!!c.void, valga: typeof c.valga === "string" ? c.valga : undefined, pw:c.pwO ?? c.pw, tg:c.tgO ?? c.tg, kw:[...(c.kw || []), ...(c.tkw || [])].slice(0, 10), mc:c.mc, cmc:c.cmc, cmdr: c.cmdr ? true : undefined});
   return {name: botName() + (BOT.deckName ? " · " + BOT.deckName : "") + (claudeOn() ? " (Claude)" : ""), initiative: !!BOT.initiative, monarch: !!BOT.monarch, life:BOT.life, poison:BOT.poison, turn:BOT.turn,
     handN:BOT.hand.length, libN:BOT.library.length, bf:BOT.bf.map(strip), gy:BOT.gy.map(strip), ex:BOT.ex.map(strip), cz:BOT.cz.map(strip)};
 }
@@ -2249,7 +2272,7 @@ function botDraw(n = 1){
 }
 function botRemove(c){ const i = BOT.bf.indexOf(c); if(i >= 0) BOT.bf.splice(i, 1); }
 function botToZone(c, zone){
-  if(zone === "bf" && (BOT.gy.includes(c) || BOT.library.includes(c)) && !isLand(c) && isPermanentType(c) && typeof runestoneOn === "function" && runestoneOn()){ botLog(`${c.n} kann nicht ins Spiel kommen (Weathered Runestone)`); return; } if(BOT.bf.includes(c)){ BOT.bf.filter(x => x !== c && x.eq === c.u).forEach(x => { delete x.eq; if(/\bAura\b/.test(x.type || "")){ botToZone(x, "gy"); botLog(`${x.n} kommt in den Friedhof (nichts mehr verzaubert)`); } }); delete c.eq; } if(zone === "gy" && c.dieEx && typeof turnKey === "function" && c.dieEx === turnKey()){ zone = "ex"; delete c.dieEx; } if(zone === "gy" && /\bCreature\b/.test(c.type || "") && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && typeof LIESA_RE !== "undefined" && LIESA_RE.test(x.o || "")) && BOT.bf.includes(c)) zone = "ex"; const reb = zone === "gy" && !c.tok && c.rebirth && typeof turnKey === "function" && c.rebirth === turnKey(); if(reb){ delete c.rebirth; botRemove(c); c.tap = true; c.c = 0; BOT.bf.push(c); return; } if(zone === "gy" && !c.tok && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && /^If a card would be put into an opponent's graveyard from anywhere, exile it instead/im.test(x.o || ""))) zone = "ex"; if(zone === "gy" && typeof S !== "undefined" && S.bf && sanctifierHits(c)) zone = "ex"; if(zone === "gy" && !c.tok && !c.noAb && BOT.bf.includes(c) && /\bCreature\b/.test(c.type || "") && typeof kwInst === "function"){ const und = kwInst(c, "undying") && !((c.c || 0) > 0), per = !und && kwInst(c, "persist") && !((c.c || 0) < 0); if(und || per){ botRemove(c); c.tap = false; c.sick = true; c.c = und ? 1 : -1; BOT.bf.push(c); botLog(`${c.n} kehrt zurück (${und ? "Undying" : "Persist"})`); return; } } /* KI: Undying, Persist (Nacht 05.12.2026) */ botRemove(c); c.tap = false; c.sick = false; c.c = 0; if(c.tok) return; if(zone === "gy" && typeof dauthiMine === "function" && dauthiMine()){ zone = "ex"; c.void = true; } (zone === "hand" ? BOT.hand : zone === "ex" ? BOT.ex : BOT.gy).push(c); }
+  if(zone === "bf" && (BOT.gy.includes(c) || BOT.library.includes(c)) && !isLand(c) && isPermanentType(c) && typeof runestoneOn === "function" && runestoneOn()){ botLog(`${c.n} kann nicht ins Spiel kommen (Weathered Runestone)`); return; } if(BOT.bf.includes(c)){ BOT.bf.filter(x => x !== c && x.eq === c.u).forEach(x => { delete x.eq; if(/\bAura\b/.test(x.type || "")){ botToZone(x, "gy"); botLog(`${x.n} kommt in den Friedhof (nichts mehr verzaubert)`); } }); delete c.eq; } if(zone === "gy" && c.dieEx && typeof turnKey === "function" && c.dieEx === turnKey()){ zone = "ex"; delete c.dieEx; } if(zone === "gy" && /\bCreature\b/.test(c.type || "") && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && typeof LIESA_RE !== "undefined" && LIESA_RE.test(x.o || "")) && BOT.bf.includes(c)) zone = "ex"; const reb = zone === "gy" && !c.tok && c.rebirth && typeof turnKey === "function" && c.rebirth === turnKey(); if(reb){ delete c.rebirth; botRemove(c); c.tap = true; c.c = 0; BOT.bf.push(c); return; } if(zone === "gy" && !c.tok && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && /^If a card would be put into an opponent's graveyard from anywhere, exile it instead/im.test(x.o || ""))) zone = "ex"; if(zone === "gy" && typeof S !== "undefined" && S.bf && sanctifierHits(c)) zone = "ex"; if(zone === "gy" && !c.tok && !c.noAb && BOT.bf.includes(c) && /\bCreature\b/.test(c.type || "") && typeof kwInst === "function"){ const und = kwInst(c, "undying") && !((c.c || 0) > 0), per = !und && kwInst(c, "persist") && !((c.c || 0) < 0); if(und || per){ botRemove(c); c.tap = false; c.sick = true; c.c = und ? 1 : -1; BOT.bf.push(c); botLog(`${c.n} kehrt zurück (${und ? "Undying" : "Persist"})`); return; } } /* KI: Undying, Persist (Nacht 05.12.2026) */ botRemove(c); c.tap = false; c.sick = false; c.c = 0; if(c.tok) return; if(zone === "gy" && typeof valgaMine === "function" && valgaMine()){ zone = "ex"; c.valga = valgaMine().u; botLog(`${c.n} kommt ins Exil statt in den Friedhof (Valgavoth)`); } if(zone === "gy" && typeof dauthiMine === "function" && dauthiMine()){ zone = "ex"; c.void = true; } (zone === "hand" ? BOT.hand : zone === "ex" ? BOT.ex : BOT.gy).push(c); }
 
 /* --- Mana mit Farben --- */
 const COLORS = ["W","U","B","R","G"];
@@ -15177,6 +15200,7 @@ function abilMenuItems(c, zone){
         delete t.payMc;
       })});
     }
+    if(!c.noAb && VALGA_PLAY_RE.test(c.o || "") && TURN.active === me.id) items.push({l:`Mit ${c.n.split(",")[0]} verbannte Karte spielen (Leben statt Mana)`, f:() => queued(() => valgaPlay(c))}); // Nacht 10.12.2026
     if(c.prepared && !c.fd) items.push({l:`Vorbereitet: Kopie von ${c.n2 || "Zauber"} wirken${c.mc2 ? " (" + c.mc2 + ")" : ""}`, f:() => queued(() => preparedCast(c))}); // Nacht 10.12.2026
     { const n = crewN(c); if(n && !crewedNow(c)) items.push({l:`Bemannen (Crew ${n})`, f:() => queued(() => crewVehicle(c, n))}); } // Nacht 05.12.2026
     abs.filter(a => a.kind === "equip").map(a => c.equipLess ? {...a, cost:lessGeneric(a.cost, c.equipLess)} : a).forEach(a => items.push({l:`Ausrüsten ${puresteelOn() ? "{0}" : a.cost}`, f:() => queued(async () => { const t = await pickTarget(`${c.n} ausrüsten an …`, "target creature you control", false); if(!t) return; const fa = forgeFree(); if(puresteelOn()) act(`Metalcraft: Ausrüsten für {0}`); else if(fa){ S.forgeKey = turnKey(); act(`${fa.n}: erstes Ausrüsten in diesem Zug für {0}`); } else { const hl = hojoLess(); if(!(await payFor({n:`Ausrüsten ${c.n}`, mc:hl ? lessGeneric(a.cost, hl) : a.cost, type:"Ability"}))) return; if(hl){ S.hojoKey = turnKey(); act(`Professor Hojo: Ausrüsten kostet {${hl}} weniger`); } } c.eq = t.card.u; act(`rüstet ${t.card.n} mit ${c.n} aus`); commit(); })}));
@@ -15397,7 +15421,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  PREPARED_ENTER_RE, // Nacht 10.12.2026
+  PREPARED_ENTER_RE, VALGA_GY_RE, VALGA_PLAY_RE, // Nacht 10.12.2026
   TWINNING_RE, BLOATFLY_RE, PW_GRANT_RE, GREENWARDEN_RE, CLOUD_TRIG_RE, MASAMUNE_ATK_RE, MASAMUNE_DIE_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, TINYBONES_RE, TINYBONES_PLAY_RE, TERGRID_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
   DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
   /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,
