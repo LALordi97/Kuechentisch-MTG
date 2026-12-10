@@ -476,7 +476,7 @@ let order = [];
 let modalState = null;
 
 function newCard(t){ return {n:t.n, img:t.img||null, back:t.back||null, type:t.type||"", tok:!!t.tok, u:uid(), tap:false, flip:false, fd:false, c:0,
-  cmc:t.cmc||0, pw:t.pw ?? null, tg:t.tg ?? null, kw:t.kw||[], o:t.o||"", mc:t.mc||"", pm:t.pm||[], tk:t.tk||[], cmdr:!!t.cmdr, loy:t.loy ?? null}; }
+  cmc:t.cmc||0, pw:t.pw ?? null, tg:t.tg ?? null, kw:t.kw||[], o:t.o||"", mc:t.mc||"", pm:t.pm||[], tk:t.tk||[], cmdr:!!t.cmdr, loy:t.loy ?? null, ...(t.o2 != null && t.n2 ? {n2:t.n2, t2:t.t2 || "", o2:t.o2, mc2:t.mc2 || ""} : {})}; }
 const isLand = c => /\bLand\b/.test(c.type||"") && !/\bCreature\b/.test(c.type||"");
 
 function save(){ LS.set("kt-state", S); LS.set("kt-me", me); }
@@ -1251,7 +1251,29 @@ function tpl(sc){
     kw: Array.isArray(sc.keywords) ? sc.keywords : [], o: String(sc.oracle_text || f0.oracle_text || "").slice(0, 1500), loy: sc.loyalty ?? f0.loyalty ?? null,
     mc: sc.mana_cost || f0.mana_cost || "", pm: Array.isArray(sc.produced_mana) ? sc.produced_mana : [],
     lights: Array.isArray(sc.attraction_lights) ? sc.attraction_lights.slice(0, 6) : (Array.isArray(f0.attraction_lights) ? f0.attraction_lights.slice(0, 6) : undefined),
-    tk: (sc.all_parts || []).filter(x => x.component === "token" && x.id).reduce((a, x) => a.some(y => y.n === x.name) ? a : [...a, {id: x.id, n: x.name}], [])};
+    tk: (sc.all_parts || []).filter(x => x.component === "token" && x.id).reduce((a, x) => a.some(y => y.n === x.name) ? a : [...a, {id: x.id, n: x.name}], []),
+    ...(f && f[1] && PREPARED_RE.test(String(f0.oracle_text || "")) ? {n2: f[1].name || "", t2: f[1].type_line || "", o2: String(f[1].oracle_text || "").slice(0, 1500), mc2: f[1].mana_cost || ""} : {})}; // prepared: Zauber der zweiten Hälfte (Nacht 10.12.2026)
+}
+/* Prepared (Nacht 10.12.2026): «This creature enters prepared» / «… becomes prepared»; solange vorbereitet, darf man eine Kopie des Zaubers der zweiten Hälfte wirken */
+const PREPARED_RE = /(?:enters|becomes) prepared\b/i;
+const PREPARED_ENTER_RE = /^(?:This creature|[A-Z][^.\n]*?) enters prepared\.?$/;
+async function faceTwo(c){
+  if(c.o2 != null && c.n2) return {n:c.n2, type:c.t2 || "", o:c.o2, mc:c.mc2 || ""};
+  try{ const r = await fetch(API + "/cards/named?exact=" + encodeURIComponent(c.n)); if(r.ok){ const j = await r.json(); const f2 = (j.card_faces || [])[1]; if(f2){ c.n2 = f2.name || ""; c.t2 = f2.type_line || ""; c.o2 = f2.oracle_text || ""; c.mc2 = f2.mana_cost || ""; return {n:c.n2, type:c.t2, o:c.o2, mc:c.mc2}; } } }catch(e){}
+  return null;
+}
+async function preparedCast(c){
+  if(!c.prepared || !S.bf.includes(c)) return;
+  const f = await faceTwo(c);
+  if(!f || !f.o){ toast("Der Zauber der zweiten Hälfte ist nicht bekannt (keine Verbindung zu Scryfall)."); return; }
+  if(/\bSorcery\b/.test(f.type) && TURN.active !== me.id){ toast(`${f.n} ist eine Hexerei – nur in deinem Zug.`); return; }
+  const sh = newCard({n:f.n, type:f.type, o:f.o, mc:f.mc, cmc:(String(f.mc).match(/\{[^}]+\}/g) || []).reduce((n, x) => n + (/^\{\d+\}$/.test(x) ? +x.slice(1, -1) : /^\{X\}$/i.test(x) ? 0 : 1), 0)}); sh.tok = true; sh.isCopy = true;
+  if(!(await payFor({n:`${f.n} (Kopie, ${c.n})`, mc:f.mc, cmc:0, type:"Ability", o:""}))) return;
+  if(!S.bf.includes(c) || !c.prepared) return;
+  c.prepared = false; act(`wirkt eine Kopie von ${f.n} (${c.n} ist nicht mehr vorbereitet)`);
+  markOnCast(sh); abilEvent({kind:"cast", c:sh}); commit();
+  for(const ab of parseAbilities(sh).filter(a => a.kind === "spell")) await runAbility(sh, ab, {});
+  commit();
 }
 function parseDeck(text, cmdText){
   const out = []; let section = "main";
@@ -6357,6 +6379,7 @@ function manaEnter(c){
   if(!c || c.fd) return;
   const t = String(c.o || "");
   enterTapped(c, t);
+  if(noReminder(t).split("\n").some(l => PREPARED_ENTER_RE.test(l.trim())) && typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c)){ c.prepared = true; if(typeof act === "function") act(`${c.n} kommt vorbereitet ins Spiel`); } // prepared (Nacht 10.12.2026)
   if(typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c)) speedStart(c); // Start your engines! (Nacht 05.12.2026)
   { const vm = noReminder(t).match(/^Vanishing (\d+)/m); if(vm && c.time == null) c.time = +vm[1]; } // Vanishing (Nacht 05.12.2026)
   if(typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c) && !c.noAb){ // Echo, Fading, Riot, Prototype (Nacht 05.12.2026)
@@ -6736,6 +6759,7 @@ function matchStep2(p, src, full, SELF){
   if(/^(?:copy those cards|you may cast any number of spells with total mana value \d+ or less from among the copies without paying their mana costs)$/i.test(p) && /exile up to one target nonland card of each card type from your graveyard/i.test(full || "")) return [{t:"skip"}];
   if(/^exile cards from the top of your library until you exile a nonland card$/i.test(p) && /That nonland card gains "Exile a card from your hand: Create a copy of this card\. You may cast the copy/i.test(full || "")) return [{t:"qExile"}]; // Q, Stacking the Deck (Nacht 09.12.2026)
   if(/^That nonland card gains "Exile a card from your hand: Create a copy of this card\. You may cast the copy\./i.test(p)) return [{t:"skip"}];
+  if(new RegExp(`^(?:${SELF}|this creature) becomes prepared$`, "i").test(p)) return [{t:"becomePrepared"}]; // prepared (Nacht 10.12.2026)
   if(/^choose a counter on target permanent$/i.test(p) && /Put an additional counter of that kind on that permanent/i.test(full || "")) return [{t:"ctrKindPlus"}]; // Ichormoon Gauntlet (Nacht 09.12.2026)
   if(/^put an additional counter of that kind on that permanent$/i.test(p) && /choose a counter on target permanent/i.test(full || "")) return [{t:"skip"}];
   if(/^gain control of that artifact until the end of your next turn$/i.test(p)) return [{t:"nabber"}]; // Treasure Nabber (Nacht 09.12.2026)
@@ -12478,6 +12502,10 @@ async function runSteps(steps, src, ctx = {}){
         const p = await pickCards(`${src.n}: Kreatur wählen oder Kreaturenkarte aus der Hand zeigen`, opts, 1, {}); const c = (p && p[0]) || opts[0]; const n = Math.max(0, S.bf.includes(c) ? power(c) : (Number(c.pw) || 0)); act(`${src.n}: ${S.bf.includes(c) ? "wählt" : "zeigt"} ${c.n} (Stärke ${n})`);
         const t = await pickTarget(`${src.n}: ${n} Schaden an …`, "target creature", false); if(!t) break; ctx.target = t; damageTarget(t, n, src); commit(); break; }
       case "ringTempt": { await ringTemptMe(src); break; }
+      case "becomePrepared": { // prepared (Nacht 10.12.2026)
+        if(S.bf.includes(src)){ if(src.prepared) act(`${src.n} ist schon vorbereitet`); else { src.prepared = true; act(`${src.n} wird vorbereitet`); } }
+        else act(`${src.n} ist nicht im Spiel – wird nicht vorbereitet`);
+        break; }
       case "ringBearerIf": { // Frodo, Adventurous Hobbit: nur wenn diese Karte Ring-Träger ist und der Ring N-mal versucht hat (Nacht 09.12.2026)
         if(S.ringBearer === src.u && S.bf.includes(src) && (S.ringN || 0) >= st.n) await runSteps(st.sub.length ? st.sub : [{t:"manual", text:st.text}], src, ctx);
         else act(`${src.n}: ${S.ringBearer === src.u ? `der Ring hat dich erst ${S.ringN || 0}-mal versucht` : "ist nicht dein Ring-Träger"} – nichts weiter`);
@@ -14465,6 +14493,7 @@ function interveningIf(text, src, opts){
   else if((k = c.match(/^there are (\w+) or more cards in your graveyard$/))) ok = S.gy.length >= (nWord(k[1]) || 0);
   else if((k = c.match(/^there are (\w+) or more (\w+) cards in your graveyard$/))) ok = S.gy.filter(x => new RegExp(`\\b${k[2]}\\b`, "i").test(x.type || "")).length >= (nWord(k[1]) || +k[1] || 0); // Chakra Meditation (Nacht 03.12.2026)
   // laufende Komplotte
+  else if((k = c.match(/^(\w+) or more creatures died this turn$/))) ok = (S.diedTK === turnKey() ? (S.diedN || 0) : 0) + (S.oppDiedTK === turnKey() ? (S.oppDiedN || 0) : 0) >= (nWord(k[1]) || +k[1] || 0); // Emeritus of Woe (Nacht 10.12.2026)
   else if((k = c.match(/^(\w+) or more creatures died under your control this turn$/))) ok = (S.diedTK === turnKey() ? (S.diedN || 0) : 0) >= (nWord(k[1]) || +k[1] || 0);
   else if((k = c.match(/^(\w+) or more cards were put into your graveyard this turn from anywhere$/))){ gyTrack(); ok = (S.gyTK === turnKey() ? (S.gyN || 0) : 0) >= (nWord(k[1]) || +k[1] || 0); }
   else if(/^no opponent cast a spell since your last turn ended$/.test(c)) ok = !S.oppCastSince;
@@ -14719,6 +14748,7 @@ let LAST_CAST = null; const OPP_COUNT = {};
 /* Nacht 23.11.2026: geopferte Karten pro Zug (Elanor Gardner: «if you sacrificed a Food this turn») */
 function noteSac(c){ if(!c || typeof S === "undefined" || !S) return; const k = turnKey(); if(!S.sacT || S.sacT.k !== k) S.sacT = {k, l:[]}; S.sacT.l.push({n:c.n, type:c.type || "", tok:!!c.tok, o:""}); }
 function abilEvent(ev, extraSrc){
+  if(ev && ev.kind === "die" && ev.opp && ev.c && isCreature(ev.c)){ const k = turnKey(); if(S.oppDiedTK !== k){ S.oppDiedTK = k; S.oppDiedN = 0; } S.oppDiedN++; } // «creatures died this turn» auch bei Gegnern (Nacht 10.12.2026)
   if(ev && ev.kind === "youSac" && ev.c) noteSac(ev.c);
   if(ev && ev.kind === "combatDamage" && ev.c && ev.pid && /^Gollum, Obsessed Stalker$/.test(ev.c.n || "")){ S.gollumHit = [...new Set([...(Array.isArray(S.gollumHit) ? S.gollumHit : []), ev.pid])]; } // Nacht 24.11.2026
   if(ev && ev.kind === "attack" && ev.c && S.bf.includes(ev.c) && ev.c.fireb && ev.c.fireb.key === turnKey()){ S.pool.R = (S.pool.R || 0) + ev.c.fireb.n; act(`${ev.c.n}: Firebending ${ev.c.fireb.n} – +${"{R}".repeat(ev.c.fireb.n)} bis Ende des Kampfes`); } // Fire Nation Palace
@@ -15147,6 +15177,7 @@ function abilMenuItems(c, zone){
         delete t.payMc;
       })});
     }
+    if(c.prepared && !c.fd) items.push({l:`Vorbereitet: Kopie von ${c.n2 || "Zauber"} wirken${c.mc2 ? " (" + c.mc2 + ")" : ""}`, f:() => queued(() => preparedCast(c))}); // Nacht 10.12.2026
     { const n = crewN(c); if(n && !crewedNow(c)) items.push({l:`Bemannen (Crew ${n})`, f:() => queued(() => crewVehicle(c, n))}); } // Nacht 05.12.2026
     abs.filter(a => a.kind === "equip").map(a => c.equipLess ? {...a, cost:lessGeneric(a.cost, c.equipLess)} : a).forEach(a => items.push({l:`Ausrüsten ${puresteelOn() ? "{0}" : a.cost}`, f:() => queued(async () => { const t = await pickTarget(`${c.n} ausrüsten an …`, "target creature you control", false); if(!t) return; const fa = forgeFree(); if(puresteelOn()) act(`Metalcraft: Ausrüsten für {0}`); else if(fa){ S.forgeKey = turnKey(); act(`${fa.n}: erstes Ausrüsten in diesem Zug für {0}`); } else { const hl = hojoLess(); if(!(await payFor({n:`Ausrüsten ${c.n}`, mc:hl ? lessGeneric(a.cost, hl) : a.cost, type:"Ability"}))) return; if(hl){ S.hojoKey = turnKey(); act(`Professor Hojo: Ausrüsten kostet {${hl}} weniger`); } } c.eq = t.card.u; act(`rüstet ${t.card.n} mit ${c.n} aus`); commit(); })}));
   }
@@ -15366,6 +15397,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
+  PREPARED_ENTER_RE, // Nacht 10.12.2026
   TWINNING_RE, BLOATFLY_RE, PW_GRANT_RE, GREENWARDEN_RE, CLOUD_TRIG_RE, MASAMUNE_ATK_RE, MASAMUNE_DIE_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, TINYBONES_RE, TINYBONES_PLAY_RE, TERGRID_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
   DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
   /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,
