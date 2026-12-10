@@ -126,14 +126,14 @@ def main():
                 continue
             seen.add(norm(pn))
             parts.append(card_row(ps) + [sc["name"]])
-    # Rückseiten und zweite Hälften (prepared, Adventure, Transform, Disturb …): Text der zweiten Seite, sechster Eintrag = Deck-Karte
+    # Rückseiten und zweite Hälften (prepared, Adventure, Transform, Disturb …): Text der zweiten Seite, sechster Eintrag = Deck-Karte, dann Stärke und Widerstandskraft der zweiten Seite
     faces = []
     for sc in found:
         fs = sc.get("card_faces") or []
         if len(fs) < 2:
             continue
         f1 = fs[1]
-        faces.append([f1.get("name", ""), f1.get("type_line", ""), (f1.get("oracle_text") or "")[:1500], f1.get("mana_cost") or "", 0, sc["name"]])
+        faces.append([f1.get("name", ""), f1.get("type_line", ""), (f1.get("oracle_text") or "")[:1500], f1.get("mana_cost") or "", 0, sc["name"], f1.get("power"), f1.get("toughness")])
     faces.sort(key=lambda c: c[5])
     (ROOT / "tests" / "oracle_faces.json").write_text(json.dumps(faces, ensure_ascii=False, indent=0) + "\n", encoding="utf8")
     print(f"{len(faces)} zweite Seiten geschrieben")
