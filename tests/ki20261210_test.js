@@ -1,4 +1,4 @@
-// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Sagas der KI (botSagaTurn); Testkarten nur mit dem jeweiligen Text
+// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Sagas der KI (botSagaTurn); Removal/Brand gegen meine Planeswalker (remPool); Testkarten nur mit dem jeweiligen Text
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -61,6 +61,21 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     check(ev('BOT.bf.includes(window.__h)') && sg.c === 1 && ev('BOT.bf.filter(c => c.tok).length') === 1, `Saga: Kapitel I beim Eintreten – ein Token (${sg.c}, ${ev('BOT.bf.filter(c => c.tok).length')})`);
     ev('withBot("bot", () => botSagaTurn())'); check(sg.c === 2 && ev('BOT.life') === 22, `Saga: Kapitel II – 2 Leben (${ev('BOT.life')})`);
     ev('withBot("bot", () => botSagaTurn())'); check(ev('BOT.life') === 24 && !ev('BOT.bf.includes(window.__h)') && ev('BOT.gy.includes(window.__h)'), `Saga: Kapitel III – 2 Leben, dann geopfert (${ev('BOT.life')})`); }
+
+  // 8: Brand «any target» gegen meinen Planeswalker, wenn der Schaden die Loyalität erreicht
+  reset(); { lands(1); w.__pw = ev('newCard')({n:'Test-Walker', type:'Legendary Planeswalker — Test', o:'+1: Draw a card.', mc:'{2}{U}{U}', cmc:4, loy:3, img:null}); w.__pw.c = 3; w.__pw.cn = 'loyalty'; ev('S.bf.push(window.__pw); commit()');
+    card('Blitz-Test', 'Instant', 'Blitz-Test deals 3 damage to any target.', '{R}');
+    const r = ev('removalOf(window.__h)'); check(r && r.pw, 'Brand «any target»: auch Planeswalker');
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.includes(window.__pw)') && ev('BOT.gy.some(c => c.n === "Blitz-Test")'), 'KI: Brand tötet meinen Planeswalker mit 3 Loyalität'); }
+  reset(); { lands(1); w.__pw = ev('newCard')({n:'Test-Walker', type:'Legendary Planeswalker — Test', o:'+1: Draw a card.', mc:'{2}{U}{U}', cmc:4, loy:5, img:null}); w.__pw.c = 5; w.__pw.cn = 'loyalty'; ev('S.bf.push(window.__pw); commit()');
+    card('Blitz-Test', 'Instant', 'Blitz-Test deals 3 damage to any target.', '{R}');
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.bf.includes(window.__pw)') && ev('BOT.hand.some(c => c.n === "Blitz-Test")'), 'KI: 3 Schaden reichen nicht für 5 Loyalität – Brand bleibt auf der Hand'); }
+  reset(); { lands(2); w.__pw = ev('newCard')({n:'Test-Walker', type:'Legendary Planeswalker — Test', o:'+1: Draw a card.', mc:'{2}{U}{U}', cmc:4, loy:4, img:null}); w.__pw.c = 4; w.__pw.cn = 'loyalty'; ev('S.bf.push(window.__pw); commit()');
+    card('Mord-Test', 'Instant', 'Destroy target creature or planeswalker.', '{1}{B}'); ev('BOT.bf.forEach(c => { c.type = "Basic Land — Swamp"; })');
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.includes(window.__pw)'), 'KI: «Destroy target creature or planeswalker» trifft meinen Planeswalker'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
