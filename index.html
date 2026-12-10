@@ -2384,7 +2384,9 @@ function freePlan(c){
   return {srcs:[], life:0, free:true};
 }
 function castPlan(c, extra = 0){
-  const xn = botXn(c); if(!xn) return planPayment(costOf(c), extra) || botDelvePlan(c, extra) || botConvokePlan(c, extra) || freePlan(c);
+  const xn = botXn(c);
+  if(!xn){ const kc = botKickCost(c); if(kc){ const pk = planPayment(costOf(c) + kc, extra); c._kick = !!pk; if(pk) return pk; } } // KI verbessern (10.12.2026): Kicker, wenn bezahlbar
+  if(!xn) return planPayment(costOf(c), extra) || botDelvePlan(c, extra) || botConvokePlan(c, extra) || freePlan(c);
   const k = botXMax(c, extra); if(!k) return freePlan(c); // KI verbessern (10.12.2026): X-Zauber nie mit X = 0, sondern mit dem grössten bezahlbaren X
   c.lastX = k; return planPayment(costOf(c), extra + k * xn);
 }
@@ -2406,7 +2408,22 @@ function botConvokePlan(c, extra = 0){
 /* KI verbessern (10.12.2026): X in den Kosten – Anzahl {X}, grösstes bezahlbares X, Text mit eingesetztem X für die Heuristik */
 function botXn(c){ return (String(costOf(c)).split("//")[0].match(/\{X\}/g) || []).length; }
 function botXMax(c, extra = 0){ const xn = botXn(c); if(!xn) return 0; const units = manaUnits().length; for(let k = Math.floor(units / xn); k >= 1; k--) if(planPayment(costOf(c), extra + k * xn)) return k; return 0; }
+/* KI verbessern (10.12.2026): Kicker der KI – einfache Mana-Kicker; Text mit «If this spell was kicked, it deals N damage instead» / «instead destroy target …» */
+function botKickCost(c){ const m = noReminder(String((c && c.o) || "")).match(/^Kicker ((?:\{[^}]+\})+)$/m); return m && botKickText(c, true) !== null ? m[1] : null; }
+function botKickText(c, kicked){
+  const o = String((c && c.o) || ""); const km = o.match(/(?:^|\s)If this spell was kicked, ([^.]+)\./); if(!km) return null;
+  const base = o.replace(km[0], "").replace(/^Kicker [^\n]*\n?/m, "");
+  if(!kicked) return base;
+  let k;
+  if((k = km[1].match(/^it deals (\d+) damage instead$/i))) return base.replace(/deals \d+ damage to/i, `deals ${k[1]} damage to`);
+  if((k = km[1].match(/^instead (destroy|exile) target ([^.]+)$/i))) return base.replace(/(?:Destroy|Exile) target [^.]+\./i, `${k[1][0].toUpperCase() + k[1].slice(1)} target ${k[2]}.`);
+  return null;
+}
 function xo(c){
+  if(c && /If this spell was kicked/.test(c.o || "") && /^Kicker /m.test(c.o || "") && typeof BOT !== "undefined" && BOT){ // Kicker: Text je nach Bezahlbarkeit
+    const inHand = BOT.hand && BOT.hand.includes(c); const kc = botKickCost(c);
+    const kicked = kc && (inHand ? !!planPayment(costOf(c) + kc) : !!c._kick); const t = botKickText(c, !!kicked); if(t != null) return t;
+  }
   const o = String((c && c.o) || ""); if(!c || !/\bX\b/.test(o) || /\bX is\b|\bX was\b|where X\b/i.test(o) || typeof BOT === "undefined" || !BOT) return o;
   if(!botXn(c)) return o;
   const k = BOT.hand && BOT.hand.includes(c) ? botXMax(c, 0) : (c.lastX ?? 0);
@@ -2447,7 +2464,7 @@ function counterMatch(counter, spell){
 function removalOf(c){
   const o = xo(c).replace(/\n/g, " ").replace(/\bup to one (?:other )?target\b/gi, "target").replace(/\banother target\b/gi, "target"); // «up to one other target» (Solitude) wie «target» (KI verbessern 10.12.2026)
   let m;
-  if((m = o.match(/(destroy|exile) target (creature or planeswalker|creature|nonland permanent|permanent|artifact or creature|attacking creature)/i))) return {kind: m[1].toLowerCase(), any: /permanent/i.test(m[2]), attacking: /attacking/i.test(m[2]), pw: /planeswalker/i.test(m[2])};
+  if((m = o.match(/(destroy|exile) target (creature or planeswalker|creature|nonland permanent|permanent|artifact or creature|attacking creature)( with mana value (\d+) or less)?/i))) return {kind: m[1].toLowerCase(), any: /permanent/i.test(m[2]), attacking: /attacking/i.test(m[2]), pw: /planeswalker/i.test(m[2]), mvMax: m[4] != null ? +m[4] : undefined};
   if((m = o.match(/deals (\d+) damage to (target creature|any target|target creature or planeswalker)/i))) return {kind:"damage", amount:+m[1], face: /any/i.test(m[2]), pw: /any|planeswalker/i.test(m[2])};
   if((m = o.match(/target creature gets -(\d+)\/-(\d+)/i))) return {kind:"damage", amount:+m[2], shrink:true};
   if(/return target (creature|nonland permanent)[^.]* to its owner's hand/i.test(o)) return {kind:"bounce"};
@@ -2597,6 +2614,7 @@ function remPool(rem){ return rem.any ? S.bf.filter(x => !isLand(x)) : rem.pw ? 
 function remFits(rem, inCombat = false){
   return x => {
     if(rem.attacking && !inCombat) return false;
+    if(rem.mvMax != null && (x.cmc || 0) > rem.mvMax) return false; // «with mana value N or less» (KI verbessern 10.12.2026)
     if(isPwOnly(x)){ if(rem.kind === "damage") return !rem.shrink && (x.c || 0) <= archDmg(rem.amount, false); if(rem.kind === "destroy") return !kwHas(x, "indestructible"); return true; }
     if(rem.kind === "damage") return isCreature(x) && (rem.shrink ? tough(x) <= rem.amount : (!kwHas(x, "indestructible") && !(S.bf.includes(x) && myCreaturesShielded(x)) && tough(x) <= archDmg(rem.amount, false)));
     if(rem.kind === "destroy") return !kwHas(x, "indestructible");

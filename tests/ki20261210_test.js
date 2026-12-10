@@ -1,4 +1,4 @@
-// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Sagas der KI (botSagaTurn); Removal/Brand gegen meine Planeswalker (remPool); Evoke der KI (botEvoke, Solitude-Text aus oracle_decks.json); Convoke der KI (botConvokePlan); Delve der KI (botDelvePlan, Treasure Cruise und Murktide Regent aus oracle_decks.json); Testkarten nur mit dem jeweiligen Text
+// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Sagas der KI (botSagaTurn); Removal/Brand gegen meine Planeswalker (remPool); Evoke der KI (botEvoke, Solitude-Text aus oracle_decks.json); Convoke der KI (botConvokePlan); Kicker der KI (botKickText; Burst Lightning, Bloodchief's Thirst aus oracle_decks.json); Delve der KI (botDelvePlan, Treasure Cruise und Murktide Regent aus oracle_decks.json); Testkarten nur mit dem jeweiligen Text
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -117,6 +117,23 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     ev('withBot("bot", () => botCastHeur(window.__h, ""))'); await wait(50);
     check(ev('BOT.bf.includes(window.__h)') && bears.every(b => b.tap), 'Konvoke-Riese: im Spiel, Bären getappt');
     card('Zu teuer', 'Creature — Giant', 'Convoke', '{6}{G}', 7, 7); check(!ev('withBot("bot", () => castPlan(window.__h))'), 'Convoke: ohne genug Kreaturen nicht bezahlbar'); }
+
+  // 12: Kicker – Burst Lightning mit 5 Ländern gekickt (4 Schaden), mit 1 Land 2 Schaden
+  reset(); { lands(1); w.__bl = ev('newCard')({...OD['Burst Lightning'], img:null}); ev('BOT.hand.push(window.__bl)');
+    let r = ev('withBot("bot", () => removalOf(window.__bl))'); check(r && r.amount === 2, `Burst Lightning: mit einem Land 2 Schaden (${r && r.amount})`);
+    lands(4); r = ev('withBot("bot", () => removalOf(window.__bl))'); check(r && r.amount === 4, `Burst Lightning: mit 5 Ländern gekickt 4 Schaden (${r && r.amount})`);
+    w.__r = ev('newCard')({n:'Riese', type:'Creature — Giant', o:'', mc:'{3}{G}', cmc:4, pw:4, tg:4, img:null}); ev('S.bf.push(window.__r); commit()');
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.includes(window.__r)') && ev('BOT.bf.filter(c => c.tap).length') === 5, `Burst Lightning gekickt: Riese 4/4 stirbt, alle 5 Länder getappt (${ev('BOT.bf.filter(c => c.tap).length')})`); }
+  // Bloodchief's Thirst: ungekickt nur Manawert 2 oder weniger
+  reset(); { lands(1); ev('BOT.bf.forEach(c => { c.type = "Basic Land — Swamp"; })'); w.__bt = ev('newCard')({...OD["Bloodchief's Thirst"], img:null}); ev('BOT.hand.push(window.__bt)');
+    w.__r = ev('newCard')({n:'Riese', type:'Creature — Giant', o:'', mc:'{3}{G}', cmc:4, pw:4, tg:4, img:null}); ev('S.bf.push(window.__r); commit()');
+    const r = ev('withBot("bot", () => removalOf(window.__bt))'); check(r && r.mvMax === 2, `Bloodchief's Thirst ungekickt: nur Manawert ≤ 2 (${JSON.stringify(r)})`);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.bf.includes(window.__r)') && ev('BOT.hand.includes(window.__bt)'), 'Bloodchief\'s Thirst: Riese mit Manawert 4 bleibt ohne Kicker verschont');
+    lands(3); ev('BOT.bf.forEach(c => { c.type = "Basic Land — Swamp"; })');
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.includes(window.__r)'), 'Bloodchief\'s Thirst gekickt: Riese zerstört'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
