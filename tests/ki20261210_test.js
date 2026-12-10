@@ -1,4 +1,4 @@
-// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Testkarten nur mit dem jeweiligen Text
+// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Sagas der KI (botSagaTurn); Testkarten nur mit dem jeweiligen Text
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -53,6 +53,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     check(ev('BOT.bf.filter(c => c.tok).length') === 3 && ev('BOT.life') === 22, `X-Ruf: drei Token (X = 3) und 2 Leben (${ev('BOT.bf.filter(c => c.tok).length')}, ${ev('BOT.life')})`);
     card('Gemischt', 'Sorcery', 'Create a 1/1 white Spirit creature token. Draw a card.', '{W}');
     check(!ev('tokenSpellOf(window.__h)'), 'Gemischter Text (Token und Ziehen) wird nicht als Token-Zauber behandelt'); }
+
+  // 7: Saga der KI – Kapitel I beim Eintreten, II und III in ihren nächsten Zügen, dann geopfert
+  reset(); { lands(3); ev('BOT.bf.forEach(c => { c.type = "Basic Land — Plains"; })');
+    const sg = card('Test-Saga', 'Enchantment — Saga', '(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — Create a 1/1 white Soldier creature token.\nII, III — You gain 2 life.', '{1}{W}');
+    ev('withBot("bot", () => botCastHeur(window.__h, ""))'); await wait(50);
+    check(ev('BOT.bf.includes(window.__h)') && sg.c === 1 && ev('BOT.bf.filter(c => c.tok).length') === 1, `Saga: Kapitel I beim Eintreten – ein Token (${sg.c}, ${ev('BOT.bf.filter(c => c.tok).length')})`);
+    ev('withBot("bot", () => botSagaTurn())'); check(sg.c === 2 && ev('BOT.life') === 22, `Saga: Kapitel II – 2 Leben (${ev('BOT.life')})`);
+    ev('withBot("bot", () => botSagaTurn())'); check(ev('BOT.life') === 24 && !ev('BOT.bf.includes(window.__h)') && ev('BOT.gy.includes(window.__h)'), `Saga: Kapitel III – 2 Leben, dann geopfert (${ev('BOT.life')})`); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

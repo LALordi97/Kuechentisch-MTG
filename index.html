@@ -2738,14 +2738,40 @@ function botEtb(c){
   String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()).forEach(l => {
     const m = l.match(new RegExp(`^When (?:this (?:creature|permanent|artifact|enchantment)|${SELF}) enters(?: the battlefield)?, (.+?)\\.?$`, "i")); if(!m) return;
     const t = m[1]; if(/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(t)) return;
-    let k;
-    if((k = t.match(/^(?:you may )?draw (a|one|two|three|\d+) cards?$/i))){ const n = nWord(k[1]) || +k[1] || 1; botDraw(n); botLog(`${c.n}: zieht ${n}`); }
-    else if((k = t.match(/^create (a|an|one|two|three|\d+) (\d+\/\d+ [a-z ]+?) creature tokens?(?: with ([a-z, ]+?))?$/i))){ const n = nWord(k[1]) || +k[1] || 1; botTokens(k[2], n, false, k[3] || ""); botLog(`${c.n}: ${n} Token (${k[2]})`); }
-    else if((k = t.match(/^you gain (\d+|one|two|three|four|five) life$/i))){ const n = nWord(k[1]) || +k[1] || 0; BOT.life += n; botLog(`${c.n}: erhält ${n} Leben`); }
-    else if((k = t.match(/^(?:it|this creature|[^,]+?) deals (\d+) damage to each opponent$/i))){ const v = oppDmgToMe(+k[1], c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); }
-    else if((k = t.match(/^each opponent loses (\d+|one|two|three) life$/i))){ const n = nWord(k[1]) || +k[1] || 0; S.life -= n; botLog(`${c.n}: du verlierst ${n} Leben`); }
-    else return;
+    if(!botSimpleFx(c, t)) return;
     botChanged(); commit();
+  });
+}
+/* einfache Effekte der KI (aus botEtb; auch für Saga-Kapitel): ziehen, Token, Leben, Schaden/Verlust für jeden Gegner */
+function botSimpleFx(c, t){
+  let k;
+  if((k = t.match(/^(?:you may )?draw (a|one|two|three|\d+) cards?$/i))){ const n = nWord(k[1]) || +k[1] || 1; botDraw(n); botLog(`${c.n}: zieht ${n}`); }
+  else if((k = t.match(/^create (a|an|one|two|three|\d+) (\d+\/\d+ [a-z ]+?) creature tokens?(?: with ([a-z, ]+?))?$/i))){ const n = nWord(k[1]) || +k[1] || 1; botTokens(k[2], n, false, k[3] || ""); botLog(`${c.n}: ${n} Token (${k[2]})`); }
+  else if((k = t.match(/^you gain (\d+|one|two|three|four|five) life$/i))){ const n = nWord(k[1]) || +k[1] || 0; BOT.life += n; botLog(`${c.n}: erhält ${n} Leben`); }
+  else if((k = t.match(/^(?:it|this creature|[^,]+?) deals (\d+) damage to each opponent$/i))){ const v = oppDmgToMe(+k[1], c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); }
+  else if((k = t.match(/^each opponent loses (\d+|one|two|three) life$/i))){ const n = nWord(k[1]) || +k[1] || 0; S.life -= n; botLog(`${c.n}: du verlierst ${n} Leben`); }
+  else return false;
+  return true;
+}
+/* KI verbessern (10.12.2026): Sagas der KI – Kunde-Marke beim Eintreten und zu Beginn ihres ersten Hauptsegments, Kapitel mit einfachen Effekten (botSimpleFx), nach dem letzten Kapitel geopfert */
+const SAGA_ROMAN = {I:1, II:2, III:3, IV:4, V:5, VI:6};
+function botSagaChapters(c){
+  const ch = {}; let max = 0;
+  noReminder(String(c.o || "")).split("\n").forEach(l => { const m = l.trim().match(/^((?:I|II|III|IV|V|VI)(?:, (?:I|II|III|IV|V|VI))*) [—-] (.+)$/); if(!m) return; m[1].split(/,\s*/).forEach(r => { const n = SAGA_ROMAN[r]; ch[n] = m[2]; max = Math.max(max, n); }); });
+  return {ch, max};
+}
+function botSagaChapter(c, n){
+  const {ch} = botSagaChapters(c); const t = ch[n]; if(!t) return;
+  const ok = t.replace(/\.$/, "").split(/\.\s+/).every(x => botSimpleFx(c, x.trim().replace(/\.$/, "")));
+  if(!ok) botLog(`${c.n}, Kapitel ${n}: ${t} (nicht automatisch)`); else botLog(`${c.n}: Kapitel ${n}`);
+  botChanged(); commit();
+}
+function botSagaEnter(c){ if(!/\bSaga\b/.test(c.type || "")) return; c.c = 1; c.cn = "lore"; botSagaChapter(c, 1); }
+function botSagaTurn(){
+  BOT.bf.filter(c => /\bSaga\b/.test(c.type || "")).forEach(c => {
+    const {max} = botSagaChapters(c); if(!max) return;
+    c.c = (c.c || 0) + 1; c.cn = "lore"; botSagaChapter(c, c.c);
+    if(c.c >= max && BOT.bf.includes(c)){ botToZone(c, "gy"); botLog(`${c.n}: letztes Kapitel – geopfert`); botChanged(); }
   });
 }
 function botCastHeur(c, why, opts = {}){
@@ -2857,6 +2883,7 @@ function botPlayLand(){
 /* KI verbessern (01.12.2026): bleibende Karten der KI, die getappt oder mit +1/+1-Marken ins Spiel kommen */
 function botEnterState(c){
   botSpeedStart(c); // KI-Geschwindigkeit (06.12.2026)
+  botSagaEnter(c); // KI verbessern (10.12.2026)
   const SELF = selfPat(c), t = noReminder(xo(c));
   if(new RegExp(`^(?:${SELF}|this (?:creature|artifact|enchantment|permanent|vehicle)) enters tapped\\.?$`, "im").test(t)){ c.tap = true; botLog(`${c.n} kommt getappt ins Spiel`); }
   const m = t.match(new RegExp(`^(?:${SELF}|this (?:creature|artifact|permanent|vehicle)) enters (?:the battlefield )?with (an?|one|two|three|four|five|six|\\d+) \\+1\\/\\+1 counters? on it\\.?$`, "im"));
@@ -3768,6 +3795,7 @@ async function botTurn(){
     botLog(`beginnt Zug ${BOT.turn}`);
     if(!(BOT.turn === 1 && BOT.onPlay)) { if(!botDraw(1)){ const id0 = BOT_ID; setTimeout(() => { if(TURN.active === id0) advanceTurn(); }, 400); return; } { const fd = fontDraws(); if(fd){ botDraw(fd); botLog(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); } } for(let i = puzzleBoxes(); i > 0; i--){ const n = BOT.hand.length; BOT.library.push(...BOT.hand.splice(0)); botDraw(n); botLog(`Teferi's Puzzle Box: legt ${n} Handkarten unter die Bibliothek und zieht ${n}`); } }
     botRadiation(); // Nacht 06.12.2026
+    botSagaTurn(); // KI verbessern (10.12.2026)
     let plan = null;
     if(claudeOn()){
       try { botLog("denkt nach …"); plan = await callClaude(`Es ist dein Zug ${BOT.turn}; du hast bereits gezogen. Plane den ganzen Zug.`, TURN_TOOL); }
