@@ -1,4 +1,4 @@
-// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Sagas der KI (botSagaTurn); Removal/Brand gegen meine Planeswalker (remPool); Evoke der KI (botEvoke, Solitude-Text aus oracle_decks.json); Delve der KI (botDelvePlan, Treasure Cruise und Murktide Regent aus oracle_decks.json); Testkarten nur mit dem jeweiligen Text
+// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Sagas der KI (botSagaTurn); Removal/Brand gegen meine Planeswalker (remPool); Evoke der KI (botEvoke, Solitude-Text aus oracle_decks.json); Convoke der KI (botConvokePlan); Delve der KI (botDelvePlan, Treasure Cruise und Murktide Regent aus oracle_decks.json); Testkarten nur mit dem jeweiligen Text
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -107,6 +107,16 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     w.__mr = ev('newCard')({...OD['Murktide Regent'], pw:3, tg:3, img:null}); ev('BOT.hand.push(window.__mr)');
     ev('withBot("bot", () => botCastHeur(window.__mr, ""))'); await wait(50);
     check(ev('BOT.bf.includes(window.__mr)') && w.__mr.c === 2, `Murktide Regent: beide Sprüche verbannt, 2 Marken (${w.__mr.c})`); }
+
+  // 11: Convoke – generisches Mana mit ungetappten Kreaturen
+  reset(); { lands(1); ev('BOT.bf.forEach(c => { c.type = "Basic Land — Forest"; })');
+    const bears = [1, 2, 3].map(i => { w.__b = ev('newCard')({n:'Bär ' + i, type:'Creature — Bear', o:'', pw:i, tg:2, img:null}); ev('BOT.bf.push(window.__b)'); return w.__b; });
+    const k = card('Konvoke-Riese', 'Creature — Giant', 'Convoke', '{3}{G}', 5, 5);
+    const plan = ev('withBot("bot", () => castPlan(window.__h))');
+    check(plan && plan.convoke && plan.convoke.length === 3, `Konvoke-Riese: {3}{G} mit einem Wald und drei Bären (${plan && plan.convoke && plan.convoke.length})`);
+    ev('withBot("bot", () => botCastHeur(window.__h, ""))'); await wait(50);
+    check(ev('BOT.bf.includes(window.__h)') && bears.every(b => b.tap), 'Konvoke-Riese: im Spiel, Bären getappt');
+    card('Zu teuer', 'Creature — Giant', 'Convoke', '{6}{G}', 7, 7); check(!ev('withBot("bot", () => castPlan(window.__h))'), 'Convoke: ohne genug Kreaturen nicht bezahlbar'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

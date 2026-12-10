@@ -2384,7 +2384,7 @@ function freePlan(c){
   return {srcs:[], life:0, free:true};
 }
 function castPlan(c, extra = 0){
-  const xn = botXn(c); if(!xn) return planPayment(costOf(c), extra) || botDelvePlan(c, extra) || freePlan(c);
+  const xn = botXn(c); if(!xn) return planPayment(costOf(c), extra) || botDelvePlan(c, extra) || botConvokePlan(c, extra) || freePlan(c);
   const k = botXMax(c, extra); if(!k) return freePlan(c); // KI verbessern (10.12.2026): X-Zauber nie mit X = 0, sondern mit dem grössten bezahlbaren X
   c.lastX = k; return planPayment(costOf(c), extra + k * xn);
 }
@@ -2393,6 +2393,14 @@ function botDelvePlan(c, extra = 0){
   if(!/^Delve\b/m.test(String(c.o || "")) || !Array.isArray(BOT.gy)) return null;
   const gen = parseCost(costOf(c)).generic + extra, max = Math.min(BOT.gy.filter(x => x !== c).length, Math.max(0, gen));
   for(let k = 1; k <= max; k++){ const p = planPayment(costOf(c), extra - k); if(p){ p.delve = k; p.card = c; return p; } }
+  return null;
+}
+/* KI verbessern (10.12.2026): Convoke der KI – ungetappte Kreaturen (die schwächsten zuerst) zahlen generisches Mana */
+function botConvokePlan(c, extra = 0){
+  if(!/^Convoke\b/m.test(String(c.o || ""))) return null;
+  const crs = BOT.bf.filter(x => isCreature(x) && !x.tap && x !== c).sort((a, b) => threatScore(a) - threatScore(b));
+  const gen = parseCost(costOf(c)).generic + extra, max = Math.min(crs.length, Math.max(0, gen));
+  for(let k = 1; k <= max; k++){ const p = planPayment(costOf(c), extra - k); if(p){ p.convoke = crs.slice(0, k); return p; } }
   return null;
 }
 /* KI verbessern (10.12.2026): X in den Kosten – Anzahl {X}, grösstes bezahlbares X, Text mit eingesetztem X für die Heuristik */
@@ -2412,6 +2420,7 @@ function payPlan(p){
   });
   BOT.life -= p.life || 0;
   if(p.pitch){ BOT.hand.splice(BOT.hand.indexOf(p.pitch), 1); BOT.ex.push(p.pitch); botLog(`verbannt ${p.pitch.n} für die alternative Bezahlung`); }
+  if(p.convoke){ p.convoke.forEach(x => { x.tap = true; }); botLog(`Convoke: tappt ${p.convoke.map(x => x.n).join(", ")}`); } // KI verbessern (10.12.2026)
   if(p.delve){ const isIS = x => /\b(Instant|Sorcery)\b/.test(x.type || "") ? 1 : 0, murk = p.card && /for each instant and sorcery card exiled with it/i.test(p.card.o || ""); // Murktide Regent: Spontanzauber/Hexereien zuerst
     const order = BOT.gy.filter(x => x !== p.card).sort((a, b) => murk ? isIS(b) - isIS(a) : isIS(a) - isIS(b)).slice(0, p.delve); if(murk) p.card._delveIS = order.filter(isIS).length; order.forEach(x => { BOT.gy.splice(BOT.gy.indexOf(x), 1); BOT.ex.push(x); }); botLog(`Delve: verbannt ${order.map(x => x.n).join(", ")} aus dem Friedhof`); } // KI verbessern (10.12.2026)
 }
