@@ -1,4 +1,4 @@
-// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Sagas der KI (botSagaTurn); Removal/Brand gegen meine Planeswalker (remPool); Testkarten nur mit dem jeweiligen Text
+// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Sagas der KI (botSagaTurn); Removal/Brand gegen meine Planeswalker (remPool); Evoke der KI (botEvoke, Solitude-Text aus oracle_decks.json); Testkarten nur mit dem jeweiligen Text
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -6,6 +6,7 @@ const w = dom.window, d = w.document, $ = s => d.querySelector(s), ev = c => w.e
 w.addEventListener('error', e => console.log('ERR', e.message));
 let fails = 0; const check = (ok, msg) => { console.log((ok ? 'OK     ' : 'FEHLER ') + msg); if(!ok) fails++; };
 const wait = ms => new Promise(r => setTimeout(r, ms));
+const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
 (async () => {
   $('#lName').value = 'Lukas'; $('#lSolo').click(); await wait(30); ev('closeModal()');
   ev('startBot("Test", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})))'); ev('injectBot(); commit()'); await wait(30);
@@ -76,6 +77,20 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     card('Mord-Test', 'Instant', 'Destroy target creature or planeswalker.', '{1}{B}'); ev('BOT.bf.forEach(c => { c.type = "Basic Land — Swamp"; })');
     ev('withBot("bot", () => heurPrecombat())'); await wait(50);
     check(ev('S.gy.includes(window.__pw)'), 'KI: «Destroy target creature or planeswalker» trifft meinen Planeswalker'); }
+
+  // 9: Evoke – Solitude für eine weisse Karte aus der Hand gegen meine grösste Kreatur
+  reset(); { w.__so = ev('newCard')({...OD['Solitude'], pw:3, tg:2, img:null}); ev('BOT.hand.push(window.__so)');
+    card('Weisse Karte', 'Instant', 'You gain 1 life.', '{W}');
+    const r = mine => { w.__r = ev('newCard')({n:mine, type:'Creature — Giant', o:'', mc:'{2}{G}', cmc:3, pw:4, tg:4, img:null}); ev('S.bf.push(window.__r); commit()'); return w.__r; };
+    const g = r('Riese');
+    check(ev('JSON.stringify(botEvokeCost(window.__so))') === '{"col":"W"}', 'Solitude: Evoke-Kosten «weisse Karte» erkannt');
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.ex.includes(window.__r)') && ev('BOT.gy.includes(window.__so)') && ev('BOT.ex.some(c => c.n === "Weisse Karte")'), `KI: Solitude mit Evoke – Riese verbannt, Solitude geopfert, weisse Karte verbannt (${ev('S.ex.map(c=>c.n)')}, ${ev('BOT.gy.map(c=>c.n)')})`);
+    check(ev('S.life') === 24, `Solitude: ich erhalte Leben in Höhe der Stärke (${ev('S.life')})`); }
+  reset(); { w.__so = ev('newCard')({...OD['Solitude'], pw:3, tg:2, img:null}); ev('BOT.hand.push(window.__so)');
+    card('Rote Karte', 'Instant', 'You gain 1 life.', '{R}'); w.__r = ev('newCard')({n:'Riese', type:'Creature — Giant', o:'', mc:'{2}{G}', cmc:3, pw:4, tg:4, img:null}); ev('S.bf.push(window.__r); commit()');
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.bf.includes(window.__r)') && ev('BOT.hand.includes(window.__so)'), 'KI: ohne weisse Karte kein Evoke'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
