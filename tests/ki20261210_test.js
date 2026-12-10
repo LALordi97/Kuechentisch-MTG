@@ -1,4 +1,4 @@
-// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Testkarten nur mit X-Text
+// KI verbessern (10.12.2026): X-Zauber der KI – grösstes bezahlbares X statt X = 0 (castPlan, botXMax, xo); Token-Zauber der KI (tokenSpellOf); Testkarten nur mit dem jeweiligen Text
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -39,6 +39,20 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // 4: Karten ohne X in den Kosten bleiben unverändert
   reset(); { lands(2); const z = card('Zähler', 'Creature — Elf', 'Whenever you cast a spell, put X +1/+1 counters on this creature, where X is that spell\'s mana value.', '{1}{R}', 1, 1);
     check(ev('xo(window.__h)') === z.o, 'xo: «where X is» bleibt unverändert'); check(ev('withBot("bot", () => !!castPlan(window.__h))'), 'Zähler: normal bezahlbar'); }
+
+  // 5: Token-Hexerei – KI wirkt sie im zweiten Hauptsegment und erhält die Token
+  reset(); { lands(3); card('Alarm-Test', 'Sorcery', 'Create two 1/1 white Soldier creature tokens with flying.\nFlashback {1}{B}', '{1}{W}');
+    check(!!ev('tokenSpellOf(window.__h)'), 'Token-Hexerei: erkannt (Flashback-Zeile stört nicht)');
+    ev('BOT.bf.forEach(c => { if(/Berg/.test(c.n)) c.type = "Basic Land — Plains"; })');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    const toks = ev('BOT.bf.filter(c => c.tok && isCreature(c)).length');
+    check(toks === 2 && ev('BOT.gy.some(c => c.n === "Alarm-Test")'), `Token-Hexerei: zwei Token, Karte im Friedhof (${toks})`); }
+  // 6: Token mit X und Leben
+  reset(); { lands(4); ev('BOT.bf.forEach(c => { c.type = "Basic Land — Plains"; })'); card('X-Ruf', 'Sorcery', 'Create X 1/1 white Spirit creature tokens. You gain 2 life.', '{X}{W}');
+    ev('withBot("bot", () => botCastHeur(window.__h, ""))'); await wait(50);
+    check(ev('BOT.bf.filter(c => c.tok).length') === 3 && ev('BOT.life') === 22, `X-Ruf: drei Token (X = 3) und 2 Leben (${ev('BOT.bf.filter(c => c.tok).length')}, ${ev('BOT.life')})`);
+    card('Gemischt', 'Sorcery', 'Create a 1/1 white Spirit creature token. Draw a card.', '{W}');
+    check(!ev('tokenSpellOf(window.__h)'), 'Gemischter Text (Token und Ziehen) wird nicht als Token-Zauber behandelt'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

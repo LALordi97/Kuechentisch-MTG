@@ -2701,8 +2701,22 @@ function botPlaneswalkers(){
   });
 }
 /* eingebaute Regeln: einen Zauber mit bekanntem Effekt ausführen */
+/* KI verbessern (10.12.2026): Token-Zauber der KI (Raise the Alarm, Lingering Souls …): ganzer Text nur «Create N P/T … creature token(s) (with …)» und «You gain N life» */
+const TOKSPELL_RE = /^create (a|an|one|two|three|four|five|six|\d+) (\d+\/\d+ [a-z ]+?) creature tokens?(?: with ([a-z, ]+?))?$/i;
+function tokenSpellOf(c){
+  if(!c || isPermanentType(c) || isLand(c)) return null;
+  const lines = noReminder(xo(c)).split("\n").map(l => l.trim()).filter(l => l && !/^(Flashback|Kicker|Buyback|Retrace|Overload|Cycling|Jump-start|Escape|Rebound|Convoke|Delve|Improvise|Affinity|Storm|Replicate|Splice)\b/i.test(l));
+  const sents = lines.join(" ").split(/\.\s*/).map(x => x.trim()).filter(Boolean); if(!sents.length) return null;
+  const r = {toks:[], life:0};
+  for(const t of sents){ let k;
+    if((k = t.match(TOKSPELL_RE))) r.toks.push({n:nWord(k[1]) || +k[1] || 1, desc:k[2], extra:k[3] || ""});
+    else if((k = t.match(/^you gain (\d+|one|two|three|four|five|six) life$/i))) r.life += nWord(k[1]) || +k[1] || 0;
+    else return null; }
+  return r.toks.length ? r : null;
+}
 function heurResolve(c, opts = {}){
   const perm = isPermanentType(c);
+  { const r = !perm && tokenSpellOf(c); if(r){ r.toks.forEach(t => botTokens(t.desc, t.n, false, t.extra)); if(r.life){ BOT.life += r.life; botLog(`${c.n}: erhält ${r.life} Leben`); } botChanged(); return; } } // KI verbessern (10.12.2026)
   { const w = !perm && wipeOf(c); if(w){ botWipeResolve(c, w); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && rampOf(c); if(r){ botRampResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && aeRemOf(c); if(r){ botAeResolve(c, r); return; } } // KI verbessern (04.12.2026)
@@ -3326,7 +3340,7 @@ function heurMain2(){
   let guard = 0;
   while(guard++ < 25){
     const avail = manaUnits().length;
-    const options = [...BOT.cz, ...BOT.hand].filter(c => !isLand(c) && (isPermanentType(c) || (!isInstant(c) && (drawCount(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0))) )); // faceOnly: KI verbessern (02.12.2026)
+    const options = [...BOT.cz, ...BOT.hand].filter(c => !isLand(c) && (isPermanentType(c) || (!isInstant(c) && (drawCount(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0) || tokenSpellOf(c))) )); // tokenSpellOf: KI verbessern (10.12.2026); faceOnly: KI verbessern (02.12.2026)
     const cands = options.map(c => ({c, plan: castPlan(c, BOT.cz.includes(c) ? 2 * BOT.cmdCasts : 0)})).filter(x => x.plan && !x.plan.free);
     if(!cands.length) break;
     const noBoard = !BOT.bf.some(isCreature);
@@ -3338,6 +3352,9 @@ function heurMain2(){
   // Restmana für Kartenziehen am Zugende (Spontanzauber)
   BOT.hand.filter(c => isInstant(c) && drawCount(c) && !removalOf(c) && !counterMatch(c, {type:"Creature"})).forEach(c => {
     if(manaUnits().length - (c.cmc || 0) >= reserve) botCastHeur(c, "am Zugende");
+  });
+  BOT.hand.filter(c => isInstant(c) && tokenSpellOf(c)).forEach(c => { // KI verbessern (10.12.2026): Token-Spontanzauber mit Restmana
+    if(manaUnits().length - (c.cmc || 0) >= reserve && BOT.hand.includes(c) && castPlan(c)) botCastHeur(c, "Restmana");
   });
   BOT.hand.filter(c => isInstant(c) && faceOnly(c) && faceDmg(c) > 0 && !counterMatch(c, {type:"Creature"})).forEach(c => { // KI verbessern (02.12.2026): Rest-Mana in Brand/Lebensverlust
     if(manaUnits().length - (c.cmc || 0) >= reserve && BOT.hand.includes(c)) botCastHeur(c, "Restmana");
