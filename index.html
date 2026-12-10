@@ -476,7 +476,7 @@ let order = [];
 let modalState = null;
 
 function newCard(t){ return {n:t.n, img:t.img||null, back:t.back||null, type:t.type||"", tok:!!t.tok, u:uid(), tap:false, flip:false, fd:false, c:0,
-  cmc:t.cmc||0, pw:t.pw ?? null, tg:t.tg ?? null, kw:t.kw||[], o:t.o||"", mc:t.mc||"", pm:t.pm||[], tk:t.tk||[], cmdr:!!t.cmdr, loy:t.loy ?? null, ...(t.o2 != null && t.n2 ? {n2:t.n2, t2:t.t2 || "", o2:t.o2, mc2:t.mc2 || ""} : {})}; }
+  cmc:t.cmc||0, pw:t.pw ?? null, tg:t.tg ?? null, kw:t.kw||[], o:t.o||"", mc:t.mc||"", pm:t.pm||[], tk:t.tk||[], cmdr:!!t.cmdr, loy:t.loy ?? null, ...(t.o2 != null && t.n2 ? {n2:t.n2, t2:t.t2 || "", o2:t.o2, mc2:t.mc2 || "", pw2:t.pw2 ?? null, tg2:t.tg2 ?? null} : {})}; }
 const isLand = c => /\bLand\b/.test(c.type||"") && !/\bCreature\b/.test(c.type||"");
 
 function save(){ LS.set("kt-state", S); LS.set("kt-me", me); }
@@ -598,6 +598,7 @@ function moveCard(u, to, where){
   if(from === "bf" && to !== "bf" && c.cipher) delete c.cipher;
   if(from === "bf" && to !== "bf" && c._orig){ Object.assign(c, c._orig); delete c._orig; delete c._ab; delete c._abO; }
   if(to === "gy" && gyToExile(c)){ to = "ex"; if(dauthiOpp()) c.void = true; { const vg = !c.ow && valgaOpp(); if(vg) c.valga = vg.u; } act(`${c.n} kommt ins Exil statt in den Friedhof`); }
+  if(from === "bf" && to !== "bf" && c._front){ faceSwap(c, false); delete c.exileOnLeave; } // ausserhalb des Spiels wieder die Vorderseite (Nacht 10.12.2026)
   moveCardRaw(u, to, where);
   if(from === "hand" && to === "gy" && CASTING_U !== u && typeof abilEvent === "function") abilEvent({kind:"youDiscard", c});
   markOnMove(c, from, to, wasFd);
@@ -1275,14 +1276,33 @@ function tpl(sc){
     mc: sc.mana_cost || f0.mana_cost || "", pm: Array.isArray(sc.produced_mana) ? sc.produced_mana : [],
     lights: Array.isArray(sc.attraction_lights) ? sc.attraction_lights.slice(0, 6) : (Array.isArray(f0.attraction_lights) ? f0.attraction_lights.slice(0, 6) : undefined),
     tk: (sc.all_parts || []).filter(x => x.component === "token" && x.id).reduce((a, x) => a.some(y => y.n === x.name) ? a : [...a, {id: x.id, n: x.name}], []),
-    ...(f && f[1] && PREPARED_RE.test(String(f0.oracle_text || "")) ? {n2: f[1].name || "", t2: f[1].type_line || "", o2: String(f[1].oracle_text || "").slice(0, 1500), mc2: f[1].mana_cost || ""} : {})}; // prepared: Zauber der zweiten Hälfte (Nacht 10.12.2026)
+    ...(f && f[1] && FACE2_RE.test(String(f0.oracle_text || "")) ? {n2: f[1].name || "", t2: f[1].type_line || "", o2: String(f[1].oracle_text || "").slice(0, 1500), mc2: f[1].mana_cost || "", pw2: f[1].power != null ? num(f[1].power) : null, tg2: f[1].toughness != null ? num(f[1].toughness) : null} : {})}; // zweite Seite: prepared, Disturb, «return it … transformed» (Nacht 10.12.2026)
 }
 /* Prepared (Nacht 10.12.2026): «This creature enters prepared» / «… becomes prepared»; solange vorbereitet, darf man eine Kopie des Zaubers der zweiten Hälfte wirken */
 const PREPARED_RE = /(?:enters|becomes) prepared\b/i;
+const FACE2_RE = /(?:enters|becomes) prepared\b|^Disturb\b|return (?:it|him|her) to the battlefield transformed/im; // Karten, deren zweite Seite die App kennen muss
+/* Seite wechseln mit Text (Nacht 10.12.2026): nur für Karten mit bekannter zweiter Seite (n2/o2); sonst bleibt es beim Umdrehen des Bildes */
+function faceSwap(c, toBack){
+  if(toBack && !c._front && c.n2){ c._front = {n:c.n, type:c.type, o:c.o, mc:c.mc, pw:c.pw, tg:c.tg}; Object.assign(c, {n:c.n2, type:c.t2 || c.type, o:c.o2 || "", mc:"", pw:c.pw2 ?? null, tg:c.tg2 ?? null}); c.flip = true; return true; }
+  if(!toBack && c._front){ Object.assign(c, c._front); delete c._front; c.flip = false; return true; }
+  return false;
+}
+async function disturbCast(c, cost){ // Disturb (Nacht 10.12.2026): aus dem Friedhof verwandelt wirken; verlässt es das Spiel, kommt es ins Exil statt in den Friedhof
+  if(!c.n2){ const f2 = await faceTwo(c); if(!f2){ toast("Die Rückseite ist nicht bekannt (keine Verbindung zu Scryfall)."); return; } }
+  const f = findCard(c.u); if(!f || f.z !== "gy") return;
+  const front = c.n;
+  S.gy.splice(f.i, 1); S.hand.push(c); faceSwap(c, true); c.payMc = cost; c.exileOnLeave = true; commit();
+  c._fromZone = "gy";
+  try{ await play(c.u); } finally { delete c._fromZone; }
+  const g = findCard(c.u);
+  if(g && g.z === "hand"){ S.hand.splice(g.i, 1); faceSwap(c, false); delete c.payMc; delete c.exileOnLeave; S.gy.push(c); commit(); return; }
+  delete c.payMc; act(`wirkt ${front} mit Disturb als ${c.n}`); commit();
+}
 const PREPARED_ENTER_RE = /^(?:This creature|[A-Z][^.\n]*?) enters prepared\.?$/;
 async function faceTwo(c){
   if(c.o2 != null && c.n2) return {n:c.n2, type:c.t2 || "", o:c.o2, mc:c.mc2 || ""};
-  try{ const r = await fetch(API + "/cards/named?exact=" + encodeURIComponent(c.n)); if(r.ok){ const j = await r.json(); const f2 = (j.card_faces || [])[1]; if(f2){ c.n2 = f2.name || ""; c.t2 = f2.type_line || ""; c.o2 = f2.oracle_text || ""; c.mc2 = f2.mana_cost || ""; return {n:c.n2, type:c.t2, o:c.o2, mc:c.mc2}; } } }catch(e){}
+  const num = v => /^-?\d+$/.test(String(v).trim()) ? parseInt(v, 10) : null;
+  try{ const r = await fetch(API + "/cards/named?exact=" + encodeURIComponent(c.n)); if(r.ok){ const j = await r.json(); const f2 = (j.card_faces || [])[1]; if(f2){ c.n2 = f2.name || ""; c.t2 = f2.type_line || ""; c.o2 = f2.oracle_text || ""; c.mc2 = f2.mana_cost || ""; c.pw2 = f2.power != null ? num(f2.power) : null; c.tg2 = f2.toughness != null ? num(f2.toughness) : null; return {n:c.n2, type:c.t2, o:c.o2, mc:c.mc2}; } } }catch(e){}
   return null;
 }
 async function nashiPlay(c){ // Nashi, Moon Sage's Scion (Nacht 10.12.2026)
@@ -6791,6 +6811,9 @@ function matchStep2(p, src, full, SELF){
   if(/^(?:copy those cards|you may cast any number of spells with total mana value \d+ or less from among the copies without paying their mana costs)$/i.test(p) && /exile up to one target nonland card of each card type from your graveyard/i.test(full || "")) return [{t:"skip"}];
   if(/^exile cards from the top of your library until you exile a nonland card$/i.test(p) && /That nonland card gains "Exile a card from your hand: Create a copy of this card\. You may cast the copy/i.test(full || "")) return [{t:"qExile"}]; // Q, Stacking the Deck (Nacht 09.12.2026)
   if(/^That nonland card gains "Exile a card from your hand: Create a copy of this card\. You may cast the copy\./i.test(p)) return [{t:"skip"}];
+  if((m = p.match(/^(create .+? tokens? with [a-z, ]+?) and (put an? \w+ counter on .+)$/i))){ const a1 = matchStep2(m[1], src, full, SELF), a2 = matchStep2(m[2], src, full, SELF); if(a1 && a2 && !a1.some(x => x.t === "manual") && !a2.some(x => x.t === "manual")) return [...a1, ...a2]; } // Edgar Markov's Coffin: Token «with lifelink» und Marke (Nacht 10.12.2026)
+  if((m = p.match(new RegExp(`^(?:then )?if there are (\\w+) or more (\\w+) counters on (?:it|${SELF}), remove those counters and transform (?:it|${SELF})$`, "i")))) return [{t:"ctrTransform", n:nWord(m[1]) || +m[1] || 3, kind:m[2].toLowerCase()}]; // Edgar Markov's Coffin (Nacht 10.12.2026)
+  if(/^return (?:it|him|her) to the battlefield transformed under (?:its|his|her) owner's control$/i.test(p)) return [{t:"returnTransformed"}]; // Edgar, Charmed Groom (Nacht 10.12.2026)
   if(new RegExp(`^(?:${SELF}|this creature) becomes prepared$`, "i").test(p)) return [{t:"becomePrepared"}]; // prepared (Nacht 10.12.2026)
   if(/^choose a counter on target permanent$/i.test(p) && /Put an additional counter of that kind on that permanent/i.test(full || "")) return [{t:"ctrKindPlus"}]; // Ichormoon Gauntlet (Nacht 09.12.2026)
   if(/^put an additional counter of that kind on that permanent$/i.test(p) && /choose a counter on target permanent/i.test(full || "")) return [{t:"skip"}];
@@ -8036,7 +8059,7 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(new RegExp(`^return ${TGT_RE} (.+?) to (?:its|their) owner'?s?'? hands?$`, "i")))) return [W({t:"targetAct", act:"bounce", opt:!!m[1], who:"target " + m[2]})];
   if((m = p.match(/^return (up to (?:one|two|three) )?(?:target )?(.+?) from your graveyard to (your hand|the battlefield)( tapped)?$/i))) return [W({t:"gyReturn", totalMv:(m[2].match(/total mana value (\d+) or less/i) || [])[1] ? +m[2].match(/total mana value (\d+) or less/i)[1] : null, who:m[2].replace(/\bcards?\b/g, "").replace(/with total mana value \d+ or less/i, "").trim(), dest:/hand/i.test(m[3]) ? "hand" : "bf", tapped:!!m[4], n:m[1] ? nWord(m[1].split(" ")[2]) : 1})];
   // Marken
-  if((m = p.match(new RegExp(`^put (a|an|one|two|three|four|five|x|\\d+|that many) (?!\\+1/\\+1)(\\S+) counters? on (?:${SELF}|this \\w+)$`, "i")))) return [W({t:"selfCounter", n:m[1] === "that many" ? "that much" : m[1]})];
+  if((m = p.match(new RegExp(`^put (a|an|one|two|three|four|five|x|\\d+|that many) (?!\\+1/\\+1)(\\S+) counters? on (?:${SELF}|this \\w+)$`, "i")))) return [W({t:"selfCounter", n:m[1] === "that many" ? "that much" : m[1], kind:m[2].toLowerCase()})];
   if((m = p.match(new RegExp(`^put (a|an|one|two|three|four|five|x|\\d+|that many) \\+1/\\+1 counters? on (${SELF}|this creature|him|her|it|each creature you control|${TGT_RE} .+)$`, "i")))){
     if(m[1] === "that many") m[1] = "that much";
     const w = m[2];
@@ -10210,7 +10233,7 @@ async function runSteps(steps, src, ctx = {}){
         p.forEach(c => { moveCard(c.u, st.dest); if(st.tapped) c.tap = true; if(st.ctr && st.dest === "bf" && S.bf.includes(c)){ if(st.ctr < 0) putMinusCounters(c, -st.ctr); else { c.c = (c.c || 0) + plusCtrN(c, st.ctr); abilEvent({kind:"countersOn", c}); } } act(`holt ${c.n} aus dem Friedhof ${st.dest === "hand" ? "auf die Hand" : "ins Spiel"}${st.ctr ? ` (mit einer ${st.ctr > 0 ? "+1/+1" : "-1/-1"}-Marke)` : ""}`); });
         break;
       }
-      case "selfCounter": { const n = await needX(); if(S.bf.includes(src)){ src.c = (src.c || 0) + plusCtrN(src, n); act(`${src.n}: +${n} Marke (jetzt ${src.c})`); if(n > 0) abilEvent({kind:"countersOn", c:src}); } break; }
+      case "selfCounter": { const n = await needX(); if(S.bf.includes(src) && st.kind && !src.cn && !(src.c || 0) && !isCreature(src)) src.cn = st.kind; /* Marken-Art merken, nur bei Nicht-Kreaturen ohne Marken (Nacht 10.12.2026) */ if(S.bf.includes(src)){ src.c = (src.c || 0) + plusCtrN(src, n); act(`${src.n}: +${n} Marke (jetzt ${src.c})`); if(n > 0) abilEvent({kind:"countersOn", c:src}); } break; }
       case "itCounter": { const n = await needX(); const c = (st.tok && Array.isArray(ctx.lastTok) && ctx.lastTok[ctx.lastTok.length - 1]) || ctx.last || (ctx.target && ctx.target.mine && ctx.target.card) || (src.scheme && ctx.ev && ctx.ev.c) || null; if(c && S.bf.includes(c)){ c.c = (c.c || 0) + plusCtrN(c, n); act(`${c.n}: +${n} Marke`); if(n > 0) abilEvent({kind:"countersOn", c}); } break; }
       case "allCounter": { const n = await needX(); S.bf.filter(c => isCreature(c) && !(st.other && c === src)).forEach(c => { c.c = (c.c || 0) + plusCtrN(c, n); if(n > 0) abilEvent({kind:"countersOn", c}); }); act(`${src.n}: +${n} Marke auf jede deiner ${st.other ? "anderen " : ""}Kreaturen`); break; }
       case "targetCounter": {
@@ -11408,7 +11431,7 @@ async function runSteps(steps, src, ctx = {}){
         if(list.length) act(`${src.n}: ${list.map(c => c.n).join(", ")} ${st.p}/${st.tg}${kws.length ? " und " + kws.join(", ") : ""} bis Ende des Zuges`);
         break;
       }
-      case "transform": if(S.bf.includes(src)){ src.flip = !src.flip; act(`verwandelt ${src.n}`); } break;
+      case "transform": if(S.bf.includes(src)){ const was = src.n; if(!faceSwap(src, !src._front)) src.flip = !src.flip; act(`verwandelt ${was}${src.n !== was ? " in " + src.n : ""}`); } break;
       case "exileSelf": { const f = findCard(src.u); if(f && f.z === "gy"){ moveCard(src.u, "ex"); act(`${src.n} kommt ins Exil`); } else src._exileAfter = true; break; }
       case "shuffleSelf": { const f = findCard(src.u); if(f && f.z !== "library"){ S[f.z].splice(f.i, 1); S.library = shuffle([...S.library, src]); act(`mischt ${src.n} in die Bibliothek`); } break; }
       case "gyExile": {
@@ -12537,6 +12560,15 @@ async function runSteps(steps, src, ctx = {}){
         const p = await pickCards(`${src.n}: Kreatur wählen oder Kreaturenkarte aus der Hand zeigen`, opts, 1, {}); const c = (p && p[0]) || opts[0]; const n = Math.max(0, S.bf.includes(c) ? power(c) : (Number(c.pw) || 0)); act(`${src.n}: ${S.bf.includes(c) ? "wählt" : "zeigt"} ${c.n} (Stärke ${n})`);
         const t = await pickTarget(`${src.n}: ${n} Schaden an …`, "target creature", false); if(!t) break; ctx.target = t; damageTarget(t, n, src); commit(); break; }
       case "ringTempt": { await ringTemptMe(src); break; }
+      case "ctrTransform": { // Edgar Markov's Coffin: ab N Marken entfernen und verwandeln (Nacht 10.12.2026)
+        if(!S.bf.includes(src)) break; const have = (!src.cn || src.cn === st.kind) ? (src.c || 0) : 0;
+        if(have < st.n){ act(`${src.n}: ${have} ${st.kind}-Marke(n) – noch nicht ${st.n}`); break; }
+        src.c = 0; const was = src.n; if(!faceSwap(src, !src._front)) src.flip = !src.flip; act(`${was}: ${have} ${st.kind}-Marken entfernt, verwandelt${src.n !== was ? " in " + src.n : ""}`); commit(); break; }
+      case "returnTransformed": { // Edgar, Charmed Groom: kommt verwandelt zurück (Nacht 10.12.2026)
+        const g = findCard(src.u); if(!g || (g.z !== "gy" && g.z !== "ex")){ act(`${src.n}: ist nicht mehr im Friedhof`); break; }
+        if(!src.n2) await faceTwo(src);
+        if(!src.n2){ act(`${src.n}: Rückseite unbekannt – bitte von Hand verwandelt ins Spiel bringen`); break; }
+        const was = src.n; faceSwap(src, true); moveCard(src.u, "bf"); act(`${was} kommt verwandelt als ${src.n} zurück ins Spiel`); commit(); break; }
       case "becomePrepared": { // prepared (Nacht 10.12.2026)
         if(S.bf.includes(src)){ if(src.prepared) act(`${src.n} ist schon vorbereitet`); else { src.prepared = true; act(`${src.n} wird vorbereitet`); } }
         else act(`${src.n} ist nicht im Spiel – wird nicht vorbereitet`);
@@ -15295,6 +15327,7 @@ function abilMenuItems(c, zone){
   })});
   if(zone === "gy" && c._discKey === turnKey() && /^Mayhem ((?:\{[^}]+\})+)/im.test(c.o || "")){ const mm = c.o.match(/^Mayhem ((?:\{[^}]+\})+)/im); items.push({l:`Mit Mayhem wirken (${mm[1]})`, f:() => queued(() => mayhemCast(c, mm[1]))}); } // Nacht 06.12.2026
   if(zone === "hand" && /^Reinforce (\d+)\s*[—-]\s*((?:\{[^}]+\})+)/im.test(c.o || "")){ const rm = c.o.match(/^Reinforce (\d+)\s*[—-]\s*((?:\{[^}]+\})+)/im); items.push({l:`Reinforce ${rm[1]} (${rm[2]}, abwerfen)`, f:() => queued(() => reinforceAct(c, +rm[1], rm[2]))}); }
+  if(zone === "gy" && /^Disturb ((?:\{[^}]+\})+)/im.test(c.o || "") && TURN.active === me.id){ const dm = c.o.match(/^Disturb ((?:\{[^}]+\})+)/im); items.push({l:`Mit Disturb wirken (${dm[1]})`, f:() => queued(() => disturbCast(c, dm[1]))}); } // Nacht 10.12.2026
   if(zone === "gy" && /^Scavenge ((?:\{[^}]+\})+)/im.test(c.o || "")){ const sm = c.o.match(/^Scavenge ((?:\{[^}]+\})+)/im); items.push({l:`Scavenge (${sm[1]})`, f:() => queued(() => scavengeAct(c, sm[1]))}); }
   if(zone === "hand" && /^Warp ((?:\{[^}]+\})+)/im.test(c.o || "")){ const wm = c.o.match(/^Warp ((?:\{[^}]+\})+)/im); items.push({l:`Mit Warp wirken (${wm[1]})`, f:() => queued(async () => { c.payMc = wm[1]; c.warped = true; await play(c.u); const g = findCard(c.u); if(g && g.z === "bf"){ S.delayed = [...(S.delayed || []), {when:"end", action:"exile", u:c.u, n:c.n, src:`${c.n} (Warp)`, warp:true}]; act(`${c.n} mit Warp – wird am Zugende verbannt und kann später aus dem Exil gewirkt werden`); } else { delete c.payMc; delete c.warped; } commit(); })}); }
   { const en = noReminder(c.o || "").match(/^Encore ((?:\{[^}]+\})+)/m); if(zone === "gy" && en) items.push({l:`Encore (${en[1]})`, f:() => queued(() => encoreCast(c, en[1]))}); } // Nacht 05.12.2026
@@ -15440,7 +15473,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
-  PREPARED_ENTER_RE, VALGA_GY_RE, VALGA_PLAY_RE, // Nacht 10.12.2026
+  PREPARED_ENTER_RE, VALGA_GY_RE, VALGA_PLAY_RE, /^Disturb (?:\{[^}]+\})+$/, // Nacht 10.12.2026
   TWINNING_RE, BLOATFLY_RE, PW_GRANT_RE, GREENWARDEN_RE, CLOUD_TRIG_RE, MASAMUNE_ATK_RE, MASAMUNE_DIE_RE, RAUL_RE, HOJO_RE, BROOD_RE, SNOOP_CAST_RE, SNOOP_ACT_RE, TINYBONES_RE, TINYBONES_PLAY_RE, TERGRID_RE, // Twinning Staff, Raul, Professor Hojo (Nacht 09.12.2026)
   DRESS_RE, MINDSKIN_RE, RUNESTONE_RE, GRAVESTONE_RE, /^Players can't cast spells from graveyards or libraries\.?$/i, /^Players have no maximum hand size\.?$/i,
   /^Activated abilities of artifacts you control cost \{\d+\} less to activate/i, /^Enchanted artifact's activated abilities cost \{\d+\} less to activate/i,

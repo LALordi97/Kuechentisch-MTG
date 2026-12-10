@@ -41,7 +41,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
 
   const menu = (c, zone) => ev('abilMenuItems')(c, zone).map(x => x.l);
   const menuRun = async (c, zone, re) => { const it = ev('abilMenuItems')(c, zone).find(x => re.test(x.l)); if(!it) return false; it.f(); await wait(300); return true; };
-  const FACES = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_faces.json'), 'utf8')).map(([n, type, o, mc, cmc, deck]) => [deck, {n2:n, t2:type, o2:o, mc2:mc}]));
+  const FACES = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_faces.json'), 'utf8')).map(([n, type, o, mc, cmc, deck, pw, tg]) => [deck, {n2:n, t2:type, o2:o, mc2:mc, pw2:pw == null ? null : +pw, tg2:tg == null ? null : +tg}]));
   const CF = (n, x = {}) => C(n, {...FACES[n], ...x});
   const enter = async c => { w.__c = c; ev('S.hand.push(window.__c); moveCard(window.__c.u, "bf"); commit()'); await wait(150); await drain(); };
 
@@ -134,6 +134,32 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     if(kw0){ await menuRun(kw0, 'ex', /^Spielen \(Nashi/); await wait(500); await drain(); await wait(200); await drain(); }
     check(S().life === life - 2 && S().bf.some(x => x.n === 'KI-Wolf'), `Nashi: KI-Wolf für 2 Leben gewirkt (${life - S().life}, ${S().bf.map(x => x.n)})`);
     check(mz && !menu(mz, 'ex').some(l => /Nashi/.test(l)), 'Nashi: nur eine der Karten – die andere ist nicht mehr spielbar');
+  }
+
+  // ---- Disturb: Lunarch Veteran // Luminous Phantom ----
+  ["Lunarch Veteran // Luminous Phantom"].forEach(isAuto);
+  await reset(); {
+    const lv = CF('Lunarch Veteran // Luminous Phantom', {pw:1, tg:1}); ev('S.gy.push(arguments[0])'.replace('arguments[0]', 'newCard({n:"x"})')); ev('S.gy.pop()'); w.__lv = lv; ev('S.gy.push(window.__lv); S.pool = {...emptyPoolObj(), W:1, C:1}; commit()');
+    check(menu(lv, 'gy').some(l => l === 'Mit Disturb wirken ({1}{W})'), `Lunarch Veteran: Disturb im Friedhofsmenü (${menu(lv, 'gy').filter(l => /Disturb/.test(l))})`);
+    await menuRun(lv, 'gy', /^Mit Disturb/); await wait(200); await click('Bezahlen'); await wait(400); await drain();
+    check(S().bf.includes(lv) && lv.n === 'Luminous Phantom' && /^Flying/m.test(lv.o) && lv.pw === 1 && lv.tg === 1 && lv.flip, `Disturb: als Luminous Phantom 1/1 mit Flying im Spiel (${lv.n}, ${lv.pw}/${lv.tg})`);
+    check(kw(lv, 'flying'), 'Luminous Phantom: hat Flying');
+    ev('moveCard(window.__lv.u, "gy"); commit()'); await wait(150);
+    check(S().ex.includes(lv) && !S().gy.includes(lv) && lv.n === 'Lunarch Veteran // Luminous Phantom', `Disturb: verlässt das Spiel ins Exil, wieder Vorderseite (${lv.n})`);
+  }
+  // ---- Edgar, Charmed Groom // Edgar Markov's Coffin ----
+  ["Edgar, Charmed Groom // Edgar Markov's Coffin"].forEach(isAuto);
+  await reset(); {
+    const ed = CF("Edgar, Charmed Groom // Edgar Markov's Coffin", {pw:4, tg:4}); put(ed); w.__ed = ed;
+    ev('moveCard(window.__ed.u, "gy"); commit()'); await wait(150); await drain();
+    await ss(ed, "return it to the battlefield transformed under its owner's control."); await wait(200); await drain();
+    check(S().bf.includes(ed) && ed.n === "Edgar Markov's Coffin" && /\bArtifact\b/.test(ed.type) && !ev('isCreature')(ed), `Edgar: kommt als Edgar Markov's Coffin (Artefakt) zurück (${ed.n}, ${ed.type})`);
+    const trig = ev('parseAbilities')(ed).find(a => a.kind === 'trig' && /upkeep/i.test(a.line || a.text || ''));
+    check(!!trig, 'Coffin: Versorgungsauslöser erkannt');
+    if(trig){ const pr = ev('runAbility')(ed, trig, {}); await wait(300); await drain(); await pr; }
+    check(S().bf.some(x => x.tok && /Vampire/.test(x.type || x.n)) && ed.c === 1 && ed.cn === 'bloodline', `Coffin: Vampir-Token und eine Blutlinienmarke (${ed.c} ${ed.cn}, ${S().bf.map(x => x.n)})`);
+    ed.c = 2; ed.cn = 'bloodline'; if(trig){ const pr = ev('runAbility')(ed, trig, {}); await wait(300); await drain(); await pr; }
+    check(ed.n === 'Edgar, Charmed Groom // Edgar Markov\'s Coffin' && ev('isCreature')(ed) && (ed.c || 0) === 0, `Coffin: bei 3 Marken entfernt und zurück zu Edgar (${ed.n}, ${ed.c})`);
   }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
