@@ -94,5 +94,18 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     ev('withBot("bot", () => botEotPlays())'); await wait(50);
     check(ev('S.bf.some(c => c.n === "Vampir")') && ev('S.gy.some(c => c.n === "Bär")'), 'Snuff Out: zerstört den Bären, nicht den grösseren schwarzen Vampir'); }
 
+  // 12: Blasphemous Act – kostet {1} weniger je Kreatur im Spiel; Brettwischer trotz Kostenzeile
+  reset(); { lands(4, 'Basic Land — Mountain'); real('Blasphemous Act');
+    check(!ev('withBot("bot", () => castPlan(window.__h))'), 'Blasphemous Act: ohne Kreaturen mit 4 Ländern nicht bezahlbar');
+    for(let i = 0; i < 5; i++) mine('Bär' + i, 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    check(ev('withBot("bot", () => botCostLess(window.__h))') === 5, `Blasphemous Act: 5 Kreaturen – {5} weniger (${ev('withBot("bot", () => botCostLess(window.__h))')})`);
+    const wo = ev('withBot("bot", () => wipeOf(window.__h))'); check(wo && wo.n === 13, 'Blasphemous Act: als Brettwischer mit 13 Schaden erkannt');
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.bf.filter(c => /^Bär/.test(c.n)).length') === 0 && ev('BOT.gy.some(c => c.n === "Blasphemous Act")') && ev('BOT.bf.filter(c => c.tap).length') === 4, `Blasphemous Act: für 4 Mana gewirkt, alle Bären tot (${ev('S.bf.filter(c => /^Bär/.test(c.n)).length')})`); }
+  // 13: Breath Weapon – Drachen bleiben verschont
+  reset(); { lands(3, 'Basic Land — Mountain'); real('Breath Weapon'); mine('Bär1', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Bär2', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Bär3', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Drache', 'Creature — Dragon', 'Flying', '{2}{R}', 3, 2, 2);
+    const wo = ev('withBot("bot", () => wipeOf(window.__h))'); check(wo && wo.n === 2, 'Breath Weapon: Brettwischer mit 2 Schaden');
+    check(ev('withBot("bot", () => wipeKills(wipeOf(window.__h), S.bf.find(c => c.n === "Drache")))') === false && ev('withBot("bot", () => wipeKills(wipeOf(window.__h), S.bf.find(c => c.n === "Bär1")))') === true, 'Breath Weapon: trifft Bären, nicht den Drachen'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

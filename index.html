@@ -2383,7 +2383,17 @@ function freePlan(c){
   if(/if you control a commander/i.test(c.o || "") && !BOT.bf.some(x => x.cmdr)) return null;
   return {srcs:[], life:0, free:true};
 }
+/* KI verbessern (11.12.2026): «This spell costs {N} less to cast for each …» (Blasphemous Act u. ä.) für die KI – höchstens bis auf die farbigen Kosten */
+const BOT_LESS_RE = /^This spell costs \{(\d+)\} less to cast for each (creature on the battlefield|creature you control|artifact you control|card in your graveyard)\.?$/im;
+function botCostLess(c){
+  const m = noReminder(String((c && c.o) || "")).match(BOT_LESS_RE); if(!m || typeof BOT === "undefined" || !BOT) return 0;
+  const w = m[2].toLowerCase();
+  const n = w === "creature on the battlefield" ? [...BOT.bf, ...((typeof S !== "undefined" && S && S.bf) || []).filter(x => !x.fd)].filter(isCreature).length
+    : w === "creature you control" ? BOT.bf.filter(isCreature).length : w === "artifact you control" ? BOT.bf.filter(x => /\bArtifact\b/.test(x.type || "")).length : BOT.gy.length;
+  return Math.min(n * +m[1], parseCost(costOf(c)).generic);
+}
 function castPlan(c, extra = 0){
+  extra -= botCostLess(c); // KI verbessern (11.12.2026)
   const xn = botXn(c);
   if(!xn){ const kc = botKickCost(c); if(kc){ const pk = planPayment(costOf(c) + kc, extra); c._kick = !!pk; if(pk) return pk; } } // KI verbessern (10.12.2026): Kicker, wenn bezahlbar
   if(!xn) return planPayment(costOf(c), extra) || botDelvePlan(c, extra) || botConvokePlan(c, extra) || freePlan(c);
@@ -3046,8 +3056,10 @@ function botLethalBurn(){
 /* KI verbessern (04.12.2026): Brettwischer (Wrath of God, Damnation, Pyroclasm, «All creatures get -N/-N») – bisher wirkte die KI sie nie.
    Nur, wenn sie dir deutlich mehr nimmt als sich selbst (oder sie sonst unter tödlichem Druck steht), und nur am Tisch ohne entfernte Mitspieler. */
 function wipeOf(c){
-  if(!c || isPermanentType(c) || isInstant(c)) return null;
-  const o = noReminder(xo(c)).replace(/\n/g, " ").trim(); let m;
+  if(!c || isPermanentType(c)) return null;
+  const o = noReminder(xo(c)).split("\n").filter(l => !BOT_LESS_RE.test(l.trim())).join(" ").trim(); let m; // Kostenzeile (Blasphemous Act) stört nicht (KI verbessern 11.12.2026)
+  if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each non-?([A-Z][a-z]+) creature\.?$/))){ const not = m[2]; return {kind:"damage", n:+m[1], hits:x => isCreature(x) && !typeMatch(x, not)}; } // Breath Weapon, auch als Spontanzauber (KI verbessern 11.12.2026)
+  if(isInstant(c)) return null;
   if((m = o.match(/^(Destroy|Exile) all (non-?([A-Za-z]+) )?creatures\.(?: They can't be regenerated\.)?$/i))){ const not = m[3] && !/^token$/i.test(m[3]) ? m[3][0].toUpperCase() + m[3].slice(1).toLowerCase() : null; return {kind:m[1].toLowerCase(), hits:x => isCreature(x) && !(not && typeMatch(x, not))}; }
   if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each creature\.?$/i))) return {kind:"damage", n:+m[1], hits:x => isCreature(x)};
   if((m = o.match(/^All creatures get -(\d+)\/-(\d+) until end of turn\.?$/i))) return {kind:"shrink", n:+m[2], hits:x => isCreature(x)};
@@ -16839,7 +16851,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.11-1";
+const APP_VERSION = "2026.12.11-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
