@@ -107,5 +107,18 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     const wo = ev('withBot("bot", () => wipeOf(window.__h))'); check(wo && wo.n === 2, 'Breath Weapon: Brettwischer mit 2 Schaden');
     check(ev('withBot("bot", () => wipeKills(wipeOf(window.__h), S.bf.find(c => c.n === "Drache")))') === false && ev('withBot("bot", () => wipeKills(wipeOf(window.__h), S.bf.find(c => c.n === "Bär1")))') === true, 'Breath Weapon: trifft Bären, nicht den Drachen'); }
 
+  // 14: Pyroblast / Red Elemental Blast – Zerstören nur gegen blaue bleibende Karten
+  reset(); { lands(1, 'Basic Land — Mountain'); real('Pyroblast'); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    check(!ev('withBot("bot", () => removalOf(window.__h))'), 'Pyroblast: ohne blaue Karte kein Zerstören-Modus');
+    ev('withBot("bot", () => botEotPlays())'); await wait(50);
+    check(ev('S.bf.some(c => c.n === "Bär")') && ev('BOT.hand.some(c => c.n === "Pyroblast")'), 'Pyroblast: grüner Bär bleibt, Pyroblast bleibt auf der Hand');
+    mine('Drache', 'Creature — Drake', 'Flying', '{3}{U}', 4, 3, 3);
+    const r = ev('withBot("bot", () => removalOf(window.__h))'); check(r && r.col === 'U', `Pyroblast: Zerstören-Modus nur gegen Blau (${JSON.stringify(r)})`);
+    ev('withBot("bot", () => botEotPlays())'); await wait(50);
+    check(ev('S.gy.some(c => c.n === "Drache")') && ev('S.bf.some(c => c.n === "Bär")'), 'Pyroblast: zerstört den blauen Drachen, nicht den Bären');
+    check(ev('counterMatch({o:' + JSON.stringify(OD['Pyroblast'].o) + '}, {mc:"{1}{U}", type:"Instant"})') && !ev('counterMatch({o:' + JSON.stringify(OD['Pyroblast'].o) + '}, {mc:"{1}{G}", type:"Instant"})'), 'Pyroblast: Konter weiterhin nur gegen blaue Zauber'); }
+  reset(); { lands(1, 'Basic Land — Mountain'); real('Red Elemental Blast'); mine('Drache', 'Creature — Drake', 'Flying', '{3}{U}', 4, 3, 3);
+    const r = ev('withBot("bot", () => removalOf(window.__h))'); check(r && r.col === 'U', 'Red Elemental Blast: «Destroy target blue permanent» erkannt'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
