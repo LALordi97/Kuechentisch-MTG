@@ -131,5 +131,12 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     check(ev('BOT.bf.some(c => c.n === "Insel" && !c._imp)'), 'Reckless Impulse: Insel im nächsten Zug gespielt (Markierung weg)');
     ev('withBot("bot", () => botImpEnd())'); check(!ev('BOT.hand.some(c => c.n === "Bär")') && ev('BOT.ex.some(c => c.n === "Bär")'), 'Reckless Impulse: Bär verfällt am Ende des nächsten Zuges ins Exil'); }
 
+  // 16: Konter mit Typenliste (Swan Song), Annul, Spell Snare
+  { const cm = (n, sp) => ev(`counterMatch({o:${JSON.stringify(OD[n].o)}}, ${JSON.stringify(sp)})`);
+    check(cm('Swan Song', {type:'Instant', mc:'{U}', cmc:1}) && cm('Swan Song', {type:'Sorcery', mc:'{B}', cmc:1}) && cm('Swan Song', {type:'Enchantment', mc:'{W}', cmc:1}), 'Swan Song: kontert Spontanzauber, Hexereien, Verzauberungen');
+    check(!cm('Swan Song', {type:'Creature — Bear', mc:'{1}{G}', cmc:2}) && !cm('Swan Song', {type:'Artifact', mc:'{2}', cmc:2}), 'Swan Song: keine Kreaturen, keine Artefakte');
+    check(cm('Annul', {type:'Artifact', mc:'{2}', cmc:2}) && !cm('Annul', {type:'Instant', mc:'{U}', cmc:1}), 'Annul: Artefakte ja, Spontanzauber nein');
+    check(cm('Spell Snare', {type:'Instant', mc:'{1}{U}', cmc:2}) && !cm('Spell Snare', {type:'Instant', mc:'{U}', cmc:1}), 'Spell Snare: nur Manawert 2'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
