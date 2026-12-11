@@ -2419,7 +2419,40 @@ function botKickText(c, kicked){
   if((k = km[1].match(/^instead (destroy|exile) target ([^.]+)$/i))) return base.replace(/(?:Destroy|Exile) target [^.]+\./i, `${k[1][0].toUpperCase() + k[1].slice(1)} target ${k[2]}.`);
   return null;
 }
+/* KI verbessern (11.12.2026): modale Zauber «Choose one —» – die KI bewertet jeden Modus einzeln (Removal, Artefakt-/Verzauberungs-Removal, Brettwischer, Brand, Lebensverlust, Token, Kartenziehen, Leben) und sieht nur den besten;
+   beim Wirken wird der Modus festgehalten (c._mode), damit die Auflösung genau diesen Modus ausführt (vorher galten alle Modi zugleich bzw. nur der erste Treffer) */
+const BOT_MODAL_RE = /^Choose one —$/m;
+function botModes(c){
+  const o = noReminder(String((c && c.o) || "")); if(!BOT_MODAL_RE.test(o)) return null;
+  const l = o.split("\n").map(x => x.trim()), i = l.findIndex(x => /^Choose one —$/.test(x));
+  const modes = l.slice(i + 1).filter(x => /^•\s*/.test(x)).map(x => x.replace(/^•\s*/, "").replace(/^[A-Z][A-Za-z' ]{1,30} — (?=[A-Z])/, ""));
+  return modes.length >= 2 ? modes : null;
+}
+function botModeVal(c, t){
+  if(typeof S === "undefined" || !S || !Array.isArray(S.bf) || typeof BOT === "undefined" || !BOT) return 0;
+  if(/\b(?:sacrifice|discard|if you do|you may)\b/i.test(t)) return 0; // Zusatzkosten/Wahl im Modus: nicht für die KI
+  const f = {...c, o:t}; let v = 0, k;
+  const w = !isInstant(c) && wipeOf(f);
+  if(w){ const val = l => l.filter(x => wipeKills(w, x)).reduce((s, x) => s + threatScore(x) + 1, 0); const n = myCreatures().filter(x => wipeKills(w, x)).length; v = Math.max(v, (val(myCreatures()) - val(BOT.bf.filter(isCreature))) * (n >= 2 ? 1 : 0.4)); }
+  const rem = removalOf(f);
+  if(rem){ if(rem.kind === "edict"){ const l = myCreatures(); if(l.length) v = Math.max(v, Math.min(...l.map(threatScore))); }
+    else { const sc = remScore(rem), tg = bestTarget(remPool(rem).filter(x => myTargetable(x, c)), remFits(rem, false), sc); if(tg) v = Math.max(v, sc(tg)); else if(rem.face && meTargetable()) v = Math.max(v, rem.amount >= S.life ? 100 : rem.amount * 0.5); } }
+  const ae = aeRemOf(f);
+  if(ae){ const tg = bestTarget(S.bf.filter(x => !x.fd && myTargetable(x, c) && ae.fits(x) && !(ae.kind === "destroy" && kwHas(x, "indestructible"))), null, aeScore); if(tg) v = Math.max(v, aeScore(tg)); }
+  const dmg = !rem ? burnFace(f) + lossFace(f) : 0; if(dmg) v = Math.max(v, dmg >= S.life ? 100 : dmg * 0.6);
+  const tok = tokenSpellOf(f); if(tok) v = Math.max(v, tok.toks.reduce((s, x) => { const pt = String(x.desc).match(/(\d+)\/(\d+)/); return s + x.n * (pt ? (+pt[1] + +pt[2]) / 2 : 1); }, 0) + tok.life * 0.25);
+  const d = drawCount(f); if(d && !/opponent draws|target player draws/i.test(t)) v = Math.max(v, 1.6 * d);
+  if((k = t.match(/^you gain (\d+) life\.?$/i))) v = Math.max(v, +k[1] * (BOT.life <= 8 ? 0.6 : 0.25));
+  return v;
+}
+function botModeText(c){
+  const modes = botModes(c); if(!modes) return null;
+  if(c._mode != null && !(BOT.hand && BOT.hand.includes(c))) return c._mode;
+  let best = modes[0], bv = -1; modes.forEach(t => { const v = botModeVal(c, t); if(v > bv){ bv = v; best = t; } });
+  return best;
+}
 function xo(c){
+  if(c && typeof BOT !== "undefined" && BOT && BOT_MODAL_RE.test(c.o || "")){ const t = botModeText(c); if(t != null) return t; } // KI verbessern (11.12.2026): modale Zauber
   if(c && /If this spell was kicked/.test(c.o || "") && /^Kicker /m.test(c.o || "") && typeof BOT !== "undefined" && BOT){ // Kicker: Text je nach Bezahlbarkeit
     const inHand = BOT.hand && BOT.hand.includes(c); const kc = botKickCost(c);
     const kicked = kc && (inHand ? !!planPayment(costOf(c) + kc) : !!c._kick); const t = botKickText(c, !!kicked); if(t != null) return t;
@@ -2464,6 +2497,7 @@ function counterMatch(counter, spell){
 function removalOf(c){
   const o = xo(c).replace(/\n/g, " ").replace(/\bup to one (?:other )?target\b/gi, "target").replace(/\banother target\b/gi, "target"); // «up to one other target» (Solitude) wie «target» (KI verbessern 10.12.2026)
   let m;
+  if((m = o.match(/([Dd]estroy|[Ee]xile) target non-?(black|white|blue|red|green|artifact|[A-Z][a-z]+) creature\b/))) return {kind: m[1].toLowerCase(), not: m[2]}; // KI verbessern (11.12.2026): «target nonblack creature» (Snuff Out, Doom Blade)
   if((m = o.match(/(destroy|exile) target (creature or planeswalker|creature|nonland permanent|permanent|artifact or creature|attacking creature)( with mana value (\d+) or less)?/i))) return {kind: m[1].toLowerCase(), any: /permanent/i.test(m[2]), attacking: /attacking/i.test(m[2]), pw: /planeswalker/i.test(m[2]), mvMax: m[4] != null ? +m[4] : undefined};
   if((m = o.match(/deals (\d+) damage to (target creature|any target|target creature or planeswalker)/i))) return {kind:"damage", amount:+m[1], face: /any/i.test(m[2]), pw: /any|planeswalker/i.test(m[2])};
   if((m = o.match(/target creature gets -(\d+)\/-(\d+)/i))) return {kind:"damage", amount:+m[2], shrink:true};
@@ -2615,6 +2649,7 @@ function remFits(rem, inCombat = false){
   return x => {
     if(rem.attacking && !inCombat) return false;
     if(rem.mvMax != null && (x.cmc || 0) > rem.mvMax) return false; // «with mana value N or less» (KI verbessern 10.12.2026)
+    if(rem.not){ const col = {black:"B", white:"W", blue:"U", red:"R", green:"G"}[rem.not.toLowerCase()]; if(col ? colorsOfMc(x.mc).includes(col) : /^artifact$/i.test(rem.not) ? /\bArtifact\b/.test(x.type || "") : typeMatch(x, rem.not)) return false; } // «non-X creature» (KI verbessern 11.12.2026)
     if(isPwOnly(x)){ if(rem.kind === "damage") return !rem.shrink && (x.c || 0) <= archDmg(rem.amount, false); if(rem.kind === "destroy") return !kwHas(x, "indestructible"); return true; }
     if(rem.kind === "damage") return isCreature(x) && (rem.shrink ? tough(x) <= rem.amount : (!kwHas(x, "indestructible") && !(S.bf.includes(x) && myCreaturesShielded(x)) && tough(x) <= archDmg(rem.amount, false)));
     if(rem.kind === "destroy") return !kwHas(x, "indestructible");
@@ -2645,6 +2680,7 @@ function discardFromMe(card){
 function castFromHand(c, plan, extra){
   payPlan(plan);
   if(!isLand(c)){ noteOppNc(BOT_ID, c); abilEvent({kind:"oppCast", c, opp:true, pid:BOT_ID}); noteSpellSeen(c.u); }
+  if(!isPermanentType(c) && botModes(c)){ delete c._mode; c._mode = botModeText(c); botLog(`${c.n}: Modus «${c._mode}»`); } // KI verbessern (11.12.2026): modale Zauber
   const fromCz = BOT.cz.includes(c);
   if(fromCz){ BOT.cz.splice(BOT.cz.indexOf(c), 1); BOT.cmdCasts++; c.cmdr = true; }
   else BOT.hand.splice(BOT.hand.indexOf(c), 1);
@@ -2789,6 +2825,7 @@ function heurResolve(c, opts = {}){
   { const r = !perm && aeRemOf(c); if(r){ botAeResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && reanOf(c); if(r){ botReanResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && tutorOf(c); if(r){ botTutorResolve(c, r); return; } } // KI verbessern (04.12.2026)
+  { const r = !perm && digOf(c); if(r){ botDigResolve(c, r); return; } } // KI verbessern (11.12.2026): Selektionszauber
   const rem = perm ? etbRemoval(c) : removalOf(c);
   if(!perm && isDiscard(c)) discardFromMe(c);
   if(opts.face && !perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); } // KI verbessern (02.12.2026): tödlicher Brand geht ins Gesicht
@@ -2994,7 +3031,7 @@ function trickReserve(){
 const trickOk = (c, res) => !res || manaUnits().length - (c.cmc || 0) >= res;
 /* KI verbessern (02.12.2026): tödlicher Brand ins Gesicht – bisher zielte «any target» trotzdem zuerst auf meine Kreaturen,
    und die Rechnung zählte auch Zauber, für die das Mana zusammen nicht reicht; jetzt auch nach dem Kampf */
-const lossFace = c => { const m = noReminder(String(c.o || "")).match(/(?:^|\. )(?:Each opponent|Target opponent|Target player) loses (\d+) life\b/i); return m ? +m[1] : 0; };
+const lossFace = c => { const m = noReminder(xo(c)).match(/(?:^|\. )(?:Each opponent|Target opponent|Target player) loses (\d+) life\b/i); return m ? +m[1] : 0; };
 const faceOnly = c => !isPermanentType(c) && !removalOf(c) && !drawCount(c) && (burnFace(c) > 0 || lossFace(c) > 0); // Lava Spike, Lightning-Helix-lose Lebensverlust
 const faceDmg = c => (burnFace(c) ? oppDmgPrevent(archDmg(burnFace(c), false)) : 0) + lossFace(c);
 function botLethalBurn(){
@@ -3010,7 +3047,7 @@ function botLethalBurn(){
    Nur, wenn sie dir deutlich mehr nimmt als sich selbst (oder sie sonst unter tödlichem Druck steht), und nur am Tisch ohne entfernte Mitspieler. */
 function wipeOf(c){
   if(!c || isPermanentType(c) || isInstant(c)) return null;
-  const o = noReminder(String(c.o || "")).replace(/\n/g, " ").trim(); let m;
+  const o = noReminder(xo(c)).replace(/\n/g, " ").trim(); let m;
   if((m = o.match(/^(Destroy|Exile) all (non-?([A-Za-z]+) )?creatures\.(?: They can't be regenerated\.)?$/i))){ const not = m[3] && !/^token$/i.test(m[3]) ? m[3][0].toUpperCase() + m[3].slice(1).toLowerCase() : null; return {kind:m[1].toLowerCase(), hits:x => isCreature(x) && !(not && typeMatch(x, not))}; }
   if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each creature\.?$/i))) return {kind:"damage", n:+m[1], hits:x => isCreature(x)};
   if((m = o.match(/^All creatures get -(\d+)\/-(\d+) until end of turn\.?$/i))) return {kind:"shrink", n:+m[2], hits:x => isCreature(x)};
@@ -3233,7 +3270,7 @@ const FLASHBACK_MANA_RE = /^Flashback ((?:\{[^}]+\})+)\s*$/m, EMBALM_RE = /^(Emb
 function botFlashback(reserve = 0){
   if(TURN.active !== BOT_ID) return false; let done = false;
   for(let guard = 0; guard < 4; guard++){
-    const opts = BOT.gy.filter(c => !isPermanentType(c) && FLASHBACK_MANA_RE.test(noReminder(c.o || "")) && (drawCount(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0)))
+    const opts = BOT.gy.filter(c => !isPermanentType(c) && FLASHBACK_MANA_RE.test(noReminder(c.o || "")) && (drawCount(c) || digOf(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0)))
       .map(c => { const cost = noReminder(c.o).match(FLASHBACK_MANA_RE)[1]; return {c, cost, plan:planPayment(cost, 0)}; }).filter(x => x.plan && manaUnits().length - costUnits(x.cost) >= reserve);
     if(!opts.length) break;
     opts.sort((a, b) => (removalOf(b.c) ? 1 : 0) - (removalOf(a.c) ? 1 : 0) || costUnits(b.cost) - costUnits(a.cost)); const x = opts[0];
@@ -3319,7 +3356,7 @@ function botRampResolve(c, r){
 const AE_REM_RE = /^(Destroy|Exile) target (artifact or enchantment|artifact|enchantment)( you don't control)?\.(?: (?:Its controller gains (\d+) life|[A-Z][^.]*? deals (\d+) damage to that artifact's controller)\.)?$/;
 function aeRemOf(c){
   if(!c || isPermanentType(c)) return null;
-  const lines = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^Overload\b/i.test(l) && !/^If an opponent controls an? [A-Z][a-z]+ and you control an? [A-Z][a-z]+, you may cast this spell without paying its mana cost\.?$/.test(l));
+  const lines = noReminder(xo(c)).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^Overload\b/i.test(l) && !/^If an opponent controls an? [A-Z][a-z]+ and you control an? [A-Z][a-z]+, you may cast this spell without paying its mana cost\.?$/.test(l));
   if(lines.length !== 1) return null;
   const m = lines[0].match(AE_REM_RE); if(!m) return null;
   const ty = m[2].toLowerCase();
@@ -3399,6 +3436,42 @@ function tutorOf(c){
   const f = m[1] === "card" ? (() => true) : cardFilter(m[1]);
   return {top, loss:top && m[2] ? +m[2] : 0, want:x => !isLand(x) && f(x)};
 }
+/* KI verbessern (11.12.2026): Selektionszauber «Look at/Reveal the top N cards of your library. Put one/two of them into your hand …» (Stock Up, Sleight of Hand, Dig Through Time, Flow State,
+   Ancient Stirrings, Lead the Stampede, Malevolent Rumble) – die KI nimmt die besten Karten (Länder, wenn sie welche braucht), der Rest geht unter die Bibliothek bzw. in den Friedhof */
+const DIG_N = {two:2, three:3, four:4, five:5, six:6, seven:7};
+function digOf(c){
+  if(!c || isPermanentType(c) || isLand(c)) return null;
+  const t = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^(Delve|Flashback|Kicker|Convoke)\b/i.test(l)).join(" ");
+  const m = t.match(/^(?:Look at|Reveal) the top (two|three|four|five|six|seven) cards of your library\. (.+)$/i); if(!m) return null;
+  const n = DIG_N[m[1].toLowerCase()]; let k, fits = () => true, rest, tail, r;
+  if((r = m[2].match(/^Put (one|two) of them into your hand and the (?:rest|other) (on the bottom of your library(?: in any order)?|into your graveyard)\.\s*(.*)$/i))){ k = r[1].toLowerCase() === "two" ? 2 : 1; rest = r[2]; tail = r[3]; }
+  else if((r = m[2].match(/^You may (?:reveal|put) (a|an|any number of) (colorless|creature|permanent|land) cards? from among them (?:and put (?:it|them|the revealed cards) )?into your hand\. (?:Then )?[Pp]ut the rest (on the bottom of your library(?: in any order)?|into your graveyard)\.\s*(.*)$/i))){
+    k = /any number/i.test(r[1]) ? n : 1; const ty = r[2].toLowerCase();
+    fits = ty === "colorless" ? (x => !colorsOfMc(x.mc).length) : ty === "creature" ? isCreature : ty === "land" ? isLand : isPermanentType; rest = r[3]; tail = r[4]; }
+  else return null;
+  const out = {n, k, fits, gy:/graveyard/i.test(rest), tok:null, flow:false};
+  tail = String(tail || "").trim();
+  if(/^If there is an instant card and a sorcery card in your graveyard, instead put two of them into your hand and the rest on the bottom of your library in any order\.$/i.test(tail)) out.flow = true;
+  else if((r = tail.match(/^Create an? (\d+\/\d+ [a-z ]+?) creature token(?: with "[^"]*")?\.?$/i))) out.tok = r[1];
+  else if(tail && !/^Proliferate\.$/i.test(tail)) return null;
+  return out;
+}
+function digScore(x){
+  const lands = BOT.bf.filter(isLand).length + BOT.hand.filter(isLand).length;
+  if(isLand(x)) return lands < 4 ? 6 : lands < 6 ? 2 : 0.2;
+  const threat = Math.max(0, ...myCreatures().map(threatScore));
+  return 1 + threatScore(x) + ((removalOf(x) || wipeOf(x)) && threat >= 4 ? threat / 2 : 0) - 4 * Math.max(0, (x.cmc || 0) - lands - 1);
+}
+function botDigResolve(c, r){
+  const seen = BOT.library.splice(0, r.n); let k = r.k;
+  if(r.flow && BOT.gy.some(x => /\bInstant\b/.test(x.type || "")) && BOT.gy.some(x => /\bSorcery\b/.test(x.type || ""))) k = 2;
+  const take = seen.filter(r.fits).sort((a, b) => digScore(b) - digScore(a)).slice(0, k);
+  take.forEach(x => { seen.splice(seen.indexOf(x), 1); BOT.hand.push(x); });
+  if(r.gy) BOT.gy.push(...seen); else BOT.library.push(...seen);
+  botLog(`${c.n}: nimmt ${take.length} von ${r.n} Karten auf die Hand${seen.length ? `, ${seen.length} ${r.gy ? "in den Friedhof" : "unter die Bibliothek"}` : ""}`);
+  if(r.tok) botTokens(r.tok, 1, false, "");
+  botChanged(); commit();
+}
 function tutorPick(r){
   const lands = BOT.bf.filter(isLand).length + BOT.hand.filter(isLand).length;
   const threat = Math.max(0, ...myCreatures().map(threatScore));
@@ -3436,7 +3509,7 @@ function heurMain2(){
   let guard = 0;
   while(guard++ < 25){
     const avail = manaUnits().length;
-    const options = [...BOT.cz, ...BOT.hand].filter(c => !isLand(c) && (isPermanentType(c) || (!isInstant(c) && (drawCount(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0) || tokenSpellOf(c))) )); // tokenSpellOf: KI verbessern (10.12.2026); faceOnly: KI verbessern (02.12.2026)
+    const options = [...BOT.cz, ...BOT.hand].filter(c => !isLand(c) && (isPermanentType(c) || (!isInstant(c) && (drawCount(c) || digOf(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0) || tokenSpellOf(c))) )); // tokenSpellOf: KI verbessern (10.12.2026); faceOnly: KI verbessern (02.12.2026)
     const cands = options.map(c => ({c, plan: castPlan(c, BOT.cz.includes(c) ? 2 * BOT.cmdCasts : 0)})).filter(x => x.plan && !x.plan.free);
     if(!cands.length) break;
     const noBoard = !BOT.bf.some(isCreature);
@@ -3446,7 +3519,7 @@ function heurMain2(){
     botCastHeur(pick.c);
   }
   // Restmana für Kartenziehen am Zugende (Spontanzauber)
-  BOT.hand.filter(c => isInstant(c) && drawCount(c) && !removalOf(c) && !counterMatch(c, {type:"Creature"})).forEach(c => {
+  BOT.hand.filter(c => isInstant(c) && (drawCount(c) || digOf(c)) && !removalOf(c) && !counterMatch(c, {type:"Creature"})).forEach(c => { // digOf: KI verbessern (11.12.2026)
     if(manaUnits().length - (c.cmc || 0) >= reserve) botCastHeur(c, "am Zugende");
   });
   BOT.hand.filter(c => isInstant(c) && tokenSpellOf(c)).forEach(c => { // KI verbessern (10.12.2026): Token-Spontanzauber mit Restmana
@@ -16766,7 +16839,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.10-2";
+const APP_VERSION = "2026.12.11-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

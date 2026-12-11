@@ -88,7 +88,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   m2(); check(!ev('S.bf.some(c => c.n === "Schwert")') && ev('S.life') === l1 - 3, `Smash to Smithereens: Schwert zerstört, 3 Schaden (${l1 - ev('S.life')})`);
   // A5: Erkennung
   const ae = n => !!ev(`aeRemOf(newCard({n:"x", type:"Instant", o:${JSON.stringify(O[n])}}))`);
-  check(ae('Ancient Grudge') && ae('Vandalblast') && ae('Mogg Salvage') && !ae('Abrade') && !ae('Return to Dust') && !ae('Putrefy') && !ae('Tear Asunder'), 'aeRemOf: Ancient Grudge, Vandalblast, Mogg Salvage ja; Abrade, Return to Dust, Putrefy, Tear Asunder nein');
+  check(ae('Ancient Grudge') && ae('Vandalblast') && ae('Mogg Salvage') && ae('Tear Asunder') && !ae('Return to Dust') && !ae('Putrefy'), 'aeRemOf: Ancient Grudge, Vandalblast, Mogg Salvage, Tear Asunder (ungekickt) ja; Return to Dust, Putrefy nein'); // seit 11.12.2026: aeRemOf liest xo() – Abrade modal (siehe ki20261211_test.js), Tear Asunder ohne Kicker nur «Exile target artifact or enchantment»
   // A6: unzerstörbares Artefakt wird nicht zerstört
   reset(); lands(3); myP('Panzer', 'Artifact', '{T}: Add {C}{C}.', {kw:['Indestructible']}); hand('Ancient Grudge', 'Instant', O['Ancient Grudge'], '{1}{U}', 2);
   m2(); check(ev('S.bf.some(c => c.n === "Panzer")') && ev('BOT.hand.some(c => c.n === "Ancient Grudge")'), 'Ancient Grudge: unzerstörbares Artefakt ist kein Ziel, Zauber bleibt auf der Hand');
