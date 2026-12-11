@@ -2693,6 +2693,7 @@ function castFromHand(c, plan, extra){
   payPlan(plan);
   if(!isLand(c)){ noteOppNc(BOT_ID, c); abilEvent({kind:"oppCast", c, opp:true, pid:BOT_ID}); noteSpellSeen(c.u); }
   if(!isPermanentType(c) && botModes(c)){ delete c._mode; c._mode = botModeText(c); botLog(`${c.n}: Modus «${c._mode}»`); } // KI verbessern (11.12.2026): modale Zauber
+  delete c._imp; // KI verbessern (11.12.2026)
   const fromCz = BOT.cz.includes(c);
   if(fromCz){ BOT.cz.splice(BOT.cz.indexOf(c), 1); BOT.cmdCasts++; c.cmdr = true; }
   else BOT.hand.splice(BOT.hand.indexOf(c), 1);
@@ -2838,6 +2839,7 @@ function heurResolve(c, opts = {}){
   { const r = !perm && reanOf(c); if(r){ botReanResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && tutorOf(c); if(r){ botTutorResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && digOf(c); if(r){ botDigResolve(c, r); return; } } // KI verbessern (11.12.2026): Selektionszauber
+  { const r = !perm && impulseOf(c); if(r){ botImpulseResolve(c, r); return; } } // KI verbessern (11.12.2026): Impulse-Ziehen
   const rem = perm ? etbRemoval(c) : removalOf(c);
   if(!perm && isDiscard(c)) discardFromMe(c);
   if(opts.face && !perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); } // KI verbessern (02.12.2026): tödlicher Brand geht ins Gesicht
@@ -2992,7 +2994,7 @@ function botPlayLand(){
   const curve = BOT.hand.some(c => !isLand(c) && (c.cmc || 0) === BOT.bf.filter(isLand).length + 1);
   const score = l => srcColors(l).filter(x => need.has(x) && !have.has(x)).length * 3 + srcColors(l).length + manaOf(l) + (botLandTapped(l).tapped ? (curve ? -3 : 0.5) : 0);
   const l = lands.sort((a, b) => score(b) - score(a))[0];
-  BOT.hand.splice(BOT.hand.indexOf(l), 1); const et = botLandTapped(l); if(et.tapped) l.tap = true; if(et.life){ BOT.life -= et.life; } BOT.bf.push(l); BOT.landPlayed = true; botLog(`spielt Land ${l.n}${et.tapped ? " (getappt)" : ""}${et.life ? ` und zahlt ${et.life} Leben` : ""}`);
+  BOT.hand.splice(BOT.hand.indexOf(l), 1); delete l._imp; const et = botLandTapped(l); if(et.tapped) l.tap = true; if(et.life){ BOT.life -= et.life; } BOT.bf.push(l); BOT.landPlayed = true; botLog(`spielt Land ${l.n}${et.tapped ? " (getappt)" : ""}${et.life ? ` und zahlt ${et.life} Leben` : ""}`);
   botCrackFetch(l);
   if(!BOT.rites2 && ritesOn()){ BOT.rites2 = true; BOT.landPlayed = false; botPlayLand(); BOT.landPlayed = true; } // Rites of Flourishing (Nacht 29.11.2026)
 }
@@ -3284,7 +3286,7 @@ const FLASHBACK_MANA_RE = /^Flashback ((?:\{[^}]+\})+)\s*$/m, EMBALM_RE = /^(Emb
 function botFlashback(reserve = 0){
   if(TURN.active !== BOT_ID) return false; let done = false;
   for(let guard = 0; guard < 4; guard++){
-    const opts = BOT.gy.filter(c => !isPermanentType(c) && FLASHBACK_MANA_RE.test(noReminder(c.o || "")) && (drawCount(c) || digOf(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0)))
+    const opts = BOT.gy.filter(c => !isPermanentType(c) && FLASHBACK_MANA_RE.test(noReminder(c.o || "")) && (drawCount(c) || digOf(c) || impulseOf(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0)))
       .map(c => { const cost = noReminder(c.o).match(FLASHBACK_MANA_RE)[1]; return {c, cost, plan:planPayment(cost, 0)}; }).filter(x => x.plan && manaUnits().length - costUnits(x.cost) >= reserve);
     if(!opts.length) break;
     opts.sort((a, b) => (removalOf(b.c) ? 1 : 0) - (removalOf(a.c) ? 1 : 0) || costUnits(b.cost) - costUnits(a.cost)); const x = opts[0];
@@ -3486,6 +3488,25 @@ function botDigResolve(c, r){
   if(r.tok) botTokens(r.tok, 1, false, "");
   botChanged(); commit();
 }
+/* KI verbessern (11.12.2026): Impulse-Ziehen «Exile the top N cards of your library. Until the end of your next turn, you may play those cards.» (Reckless Impulse, Wrenn's Resolve; «You may play those cards this turn»: Rob the Archives)
+   – die Karten kommen markiert (c._imp = Zahl der KI-Zugenden, die sie überstehen) auf die KI-Hand, zählen nicht fürs Handlimit und gehen danach ins Exil */
+function impulseOf(c){
+  if(!c || isPermanentType(c) || isLand(c)) return null;
+  const t = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^(Casualty|Flashback)\b/i.test(l)).join(" ");
+  const m = t.match(/^Exile the top (two|three) cards of your library\. (Until the end of your next turn, you may play those cards|You may play (?:those cards|them) this turn)\.$/i);
+  return m ? {n:DIG_N[m[1].toLowerCase()], next:/next turn/i.test(m[2])} : null;
+}
+function botImpulseResolve(c, r){
+  const mine = TURN.active === BOT_ID, keep = (r.next ? 1 : 0) + (mine ? 1 : 0);
+  const got = BOT.library.splice(0, r.n);
+  if(!keep){ BOT.ex.push(...got); botLog(`${c.n}: verbannt ${got.length} Karten (verfallen)`); botChanged(); return; }
+  got.forEach(x => { x._imp = keep; BOT.hand.push(x); });
+  botLog(`${c.n}: verbannt ${got.length} Karten und darf sie ${r.next ? "bis zum Ende ihres nächsten Zuges" : "in diesem Zug"} spielen`);
+  botChanged(); commit();
+}
+function botImpEnd(){
+  BOT.hand.filter(x => x._imp).forEach(x => { x._imp--; if(x._imp <= 0){ delete x._imp; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.ex.push(x); botLog(`${x.n} (Impulse) verfällt ins Exil`); } });
+}
 function tutorPick(r){
   const lands = BOT.bf.filter(isLand).length + BOT.hand.filter(isLand).length;
   const threat = Math.max(0, ...myCreatures().map(threatScore));
@@ -3523,7 +3544,7 @@ function heurMain2(){
   let guard = 0;
   while(guard++ < 25){
     const avail = manaUnits().length;
-    const options = [...BOT.cz, ...BOT.hand].filter(c => !isLand(c) && (isPermanentType(c) || (!isInstant(c) && (drawCount(c) || digOf(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0) || tokenSpellOf(c))) )); // tokenSpellOf: KI verbessern (10.12.2026); faceOnly: KI verbessern (02.12.2026)
+    const options = [...BOT.cz, ...BOT.hand].filter(c => !isLand(c) && (isPermanentType(c) || (!isInstant(c) && (drawCount(c) || digOf(c) || impulseOf(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0) || tokenSpellOf(c))) )); // tokenSpellOf: KI verbessern (10.12.2026); faceOnly: KI verbessern (02.12.2026)
     const cands = options.map(c => ({c, plan: castPlan(c, BOT.cz.includes(c) ? 2 * BOT.cmdCasts : 0)})).filter(x => x.plan && !x.plan.free);
     if(!cands.length) break;
     const noBoard = !BOT.bf.some(isCreature);
@@ -3989,14 +4010,15 @@ async function botTurn(){
       }
     }
     if(plan) (plan.postcombat || []).forEach(runAction); else heurMain2();
-    while(BOT.hand.length > 7){
+    while(BOT.hand.filter(x => !x._imp).length > 7){ // _imp: Impulse-Karten liegen eigentlich im Exil (KI verbessern 11.12.2026)
       const lands = BOT.bf.filter(isLand).length;
-      const pool = lands >= 5 ? BOT.hand.filter(isLand) : [];
-      const d = (pool.length ? pool : [...BOT.hand].sort((a, b) => b.cmc - a.cmc))[0];
+      const pool = lands >= 5 ? BOT.hand.filter(x => isLand(x) && !x._imp) : [];
+      const d = (pool.length ? pool : BOT.hand.filter(x => !x._imp).sort((a, b) => b.cmc - a.cmc))[0];
       BOT.hand.splice(BOT.hand.indexOf(d), 1); BOT.gy.push(d); botLog(`wirft ${d.n} ab`);
     }
     botClearEot(); // KI verbessern (30.11.2026): Massen-Pump bis Zugende wieder weg
     botDashEnd(); // KI verbessern (06.12.2026): Dash/Blitz
+    botImpEnd(); // KI verbessern (11.12.2026): Impulse-Karten verfallen
     botLog("beendet den Zug.");
   } finally {
     botBusy = false; commit(); botChanged();
@@ -16853,7 +16875,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.11-3";
+const APP_VERSION = "2026.12.11-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

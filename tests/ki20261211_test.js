@@ -120,5 +120,16 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   reset(); { lands(1, 'Basic Land — Mountain'); real('Red Elemental Blast'); mine('Drache', 'Creature — Drake', 'Flying', '{3}{U}', 4, 3, 3);
     const r = ev('withBot("bot", () => removalOf(window.__h))'); check(r && r.col === 'U', 'Red Elemental Blast: «Destroy target blue permanent» erkannt'); }
 
+  // 15: Reckless Impulse – zwei Karten bis zum Ende des nächsten KI-Zuges spielbar, danach Exil
+  reset(); { lands(2, 'Basic Land — Mountain'); real('Reckless Impulse'); lib([['Bär', 'Creature — Bear', 2, 2, 2, '{1}{G}'], ['Insel', 'Basic Land — Island']]);
+    const r = ev('impulseOf(window.__h)'); check(r && r.n === 2 && r.next, 'Reckless Impulse: erkannt (2 Karten, bis zum nächsten Zug)');
+    check(ev('impulseOf(newCard(' + JSON.stringify({...OD["Rob the Archives"], img:null}) + '))') && !ev('impulseOf(newCard(' + JSON.stringify({...OD["Glimpse the Impossible"], img:null}) + '))'), 'Rob the Archives erkannt (Casualty-Zeile), Glimpse the Impossible nicht (Zusatztext)');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.gy.some(c => c.n === "Reckless Impulse")') && ev('BOT.hand.filter(c => c._imp === 2).length') === 2, `Reckless Impulse: gewirkt, Bär und Insel markiert auf der Hand (${ev('BOT.hand.map(c => c.n + ":" + c._imp).join()')})`);
+    ev('withBot("bot", () => botImpEnd())'); check(ev('BOT.hand.filter(c => c._imp === 1).length') === 2, 'Reckless Impulse: überstehen das erste Zugende');
+    ev('BOT.landPlayed = false; BOT.bf.forEach(c => c.tap = false)'); ev('withBot("bot", () => botPlayLand())');
+    check(ev('BOT.bf.some(c => c.n === "Insel" && !c._imp)'), 'Reckless Impulse: Insel im nächsten Zug gespielt (Markierung weg)');
+    ev('withBot("bot", () => botImpEnd())'); check(!ev('BOT.hand.some(c => c.n === "Bär")') && ev('BOT.ex.some(c => c.n === "Bär")'), 'Reckless Impulse: Bär verfällt am Ende des nächsten Zuges ins Exil'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
