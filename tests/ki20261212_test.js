@@ -159,6 +159,96 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     ev('withBot("bot", () => botCastHeur(window.__h, "Test"))'); await wait(30);
     check(ev('BOT.gy.some(c => c.n === "Teuer")') && ev('BOT.hand.length') === 2, `Big Score: «Teuer» abgeworfen, 2 gezogen (${ev('BOT.hand.map(c => c.n).join(",")')})`); }
 
+  // --- Paket 4: Schutz-Spontanzauber der KI gegen meine Brettwischer ---
+  const open_ = () => !$('#modal').hidden;
+  const clickB = async t => { const b = [...d.querySelectorAll('#modalBox button')].find(b => b.textContent.trim().startsWith(t)); if(b){ b.click(); await wait(40); } return !!b; };
+  const drain = async () => { for(let i = 0; i < 6 && open_(); i++){ if(!(await clickB('Abbrechen')) && !(await clickB('Kein')) && !(await clickB('Nein')) && !(await clickB('Erledigt'))) break; await wait(40); } };
+  const myCast = async n => { w.__mc = ev('newCard')({...OD[n], img:null}); ev('S.hand.push(window.__mc); S.pool = {W:9, U:9, B:9, R:9, G:9, C:9}; TURN = {active:me.id, n:31, starter:me.id, phase:2}; commit()'); ev('castSpell')(w.__mc.u); await wait(250); await drain(); };
+  // 19: Heroic Intervention rettet die KI-Kreaturen vor meinem Wrath of God; meine sterben
+  reset(); { ev('LOOK.autoPay = true'); lands(2, 'Basic Land — Forest'); real('Heroic Intervention');
+    kiCr('KI-Riese', 'Creature — Giant', '{3}{G}', 4, 4, 4); kiCr('KI-Elf', 'Creature — Elf', '{1}{G}', 2, 2, 2); mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    await myCast('Wrath of God');
+    check(ev('BOT.gy.some(c => c.n === "Heroic Intervention")'), `Heroic Intervention: als Antwort gewirkt (${ev('BOT.gy.map(c => c.n).join(",")')})`);
+    check(ev('BOT.bf.filter(c => /^KI-/.test(c.n)).length') === 2, `Heroic Intervention: beide KI-Kreaturen überleben (${ev('BOT.bf.map(c => c.n).join(",")')})`);
+    check(ev('S.gy.some(c => c.n === "Bär A")'), 'Heroic Intervention: mein Bär stirbt');
+    check(ev('kwHas(BOT.bf.find(c => c.n === "KI-Riese"), "indestructible")'), 'Heroic Intervention: Unzerstörbar bis Zugende');
+    ev("setTurn({active:BOT_ID, n:32, starter:me.id, phase:0})"); await wait(60);
+    check(!ev('kwHas(BOT.bf.find(c => c.n === "KI-Riese"), "indestructible")') && !ev('(BOT.prot || []).length'), 'Heroic Intervention: im nächsten Zug weg'); }
+  // 20: gegen eine einzelne kleine Kreatur kein Schutz
+  reset(); { lands(2, 'Basic Land — Forest'); real('Heroic Intervention'); kiCr('KI-Elf', 'Creature — Elf', '{G}', 1, 1, 1);
+    await myCast('Wrath of God');
+    check(ev('BOT.hand.some(c => c.n === "Heroic Intervention")'), 'Heroic Intervention: nicht für einen 1/1-Elf'); }
+  // 21: Flawless Maneuver; protOf erkennt Akroma's Will, nicht Boros Charm (modal)
+  reset(); { check(!!ev('protOf(' + JSON.stringify({...OD["Akroma's Will"], type:"Instant"}) + ')') && !ev('protOf(' + JSON.stringify(OD['Boros Charm']) + ')'), 'protOf: Akroma\'s Will ja, Boros Charm (modal) nein');
+    lands(3, 'Basic Land — Plains'); real('Flawless Maneuver'); kiCr('KI-Engel', 'Creature — Angel', '{3}{W}{W}', 5, 5, 5);
+    await myCast('Wrath of God');
+    check(ev('BOT.bf.some(c => c.n === "KI-Engel")') && ev('BOT.gy.some(c => c.n === "Flawless Maneuver")'), 'Flawless Maneuver: KI-Engel überlebt'); }
+
+  // --- Paket 5: Tutoren mit Zusatzkosten, Gamble, Strategic Betrayal, Wheels ---
+  const libB = (...ns) => ev(`BOT.library = ${JSON.stringify(ns)}.map(n => newCard({n, type: /Land/.test(n) ? "Basic Land — Swamp" : "Sorcery", o:"", mc:"{1}", cmc: /Bombe/.test(n) ? 5 : 1, img:null}))`);
+  // 22: Diabolic Intent – opfert einen Token und sucht eine Karte
+  reset(); { lands(2, 'Basic Land — Swamp'); real('Diabolic Intent'); kiCr('Diener', 'Creature — Servo', '', 0, 1, 1); w.__b.tok = true; libB('Klein A', 'Bombe', 'Klein B');
+    check(!!ev('withBot("bot", () => tutorOf(window.__h))'), 'Diabolic Intent: als Tutor erkannt');
+    ev('withBot("bot", () => botCastHeur(window.__h, "Test"))'); await wait(30);
+    check(!ev('BOT.bf.some(c => c.n === "Diener")') && ev('BOT.hand.length') === 1, `Diabolic Intent: Token geopfert, eine Karte gesucht (${ev('BOT.hand.map(c => c.n).join(",")')})`); }
+  // 23: Gamble – sucht und wirft zufällig ab (Hand bleibt gleich gross)
+  reset(); { lands(1, 'Basic Land — Mountain'); real('Gamble'); handC('Andere', 'Instant', '{R}', 1); libB('Klein A', 'Bombe');
+    ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Gamble"), "Test"))'); await wait(30);
+    check(ev('BOT.hand.length') === 1 && ev('BOT.gy.length') === 2, `Gamble: eine Karte gesucht, eine zufällig abgeworfen (Hand ${ev('BOT.hand.map(c => c.n).join(",")')}, Friedhof ${ev('BOT.gy.map(c => c.n).join(",")')})`); }
+  // 24: Strategic Betrayal – ich verbanne eine Kreatur und meinen Friedhof
+  reset(); { lands(2, 'Basic Land — Swamp'); real('Strategic Betrayal'); mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    w.__g = ev('newCard')({n:'Alt', type:'Instant', o:'', img:null}); ev('S.gy.push(window.__g); commit()');
+    ev('withBot("bot", () => botCastHeur(window.__h, "Test"))'); await wait(30);
+    check(ev('S.ex.some(c => c.n === "Bär A")') && ev('S.ex.some(c => c.n === "Alt")') && !ev('S.gy.length'), `Strategic Betrayal: Bär und Friedhof verbannt (${ev('S.ex.map(c => c.n).join(",")')})`); }
+  // 25: Windfall mit leerer KI-Hand: alle werfen ab und ziehen 5 (meine Hand hatte 5)
+  reset(); { lands(3, 'Basic Land — Island'); real('Windfall'); libB('A', 'B', 'C', 'D', 'E', 'F');
+    ev('for(let i = 0; i < 5; i++) S.hand.push(newCard({n:"Meine" + i, type:"Instant", o:"", img:null})); S.library = []; for(let i = 0; i < 8; i++) S.library.push(newCard({n:"Neu" + i, type:"Instant", o:"", img:null})); commit()');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.gy.some(c => c.n === "Windfall")'), 'Windfall: gewirkt (KI-Hand leer)');
+    check(ev('BOT.hand.length') === 5 && ev('S.hand.length') === 5 && ev('S.hand.every(c => /^Neu/.test(c.n))'), `Windfall: beide ziehen 5 (KI ${ev('BOT.hand.length')}, ich ${ev('S.hand.map(c => c.n).join(",")')})`); }
+  // ... aber nicht mit voller KI-Hand
+  reset(); { lands(3, 'Basic Land — Island'); real('Windfall'); handC('X1', 'Sorcery', '{9}', 9); handC('X2', 'Sorcery', '{9}', 9); handC('X3', 'Sorcery', '{9}', 9);
+    ev('for(let i = 0; i < 5; i++) S.hand.push(newCard({n:"Meine" + i, type:"Instant", o:"", img:null})); commit()');
+    ev('withBot("bot", () => botWheel())'); await wait(30);
+    check(ev('BOT.hand.some(c => c.n === "Windfall")'), 'Windfall: nicht mit drei Karten auf der KI-Hand'); }
+  // 26: Timetwister – Hand und Friedhof zurück, je 7
+  reset(); { lands(3, 'Basic Land — Island'); real('Timetwister'); libB('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H');
+    ev('S.hand = []; S.library = []; for(let i = 0; i < 8; i++) S.library.push(newCard({n:"Neu" + i, type:"Instant", o:"", img:null})); commit()');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.length') === 7 && ev('S.hand.length') === 7 && ev('BOT.gy.length') === 1, `Timetwister: beide 7 Karten (KI ${ev('BOT.hand.length')}, ich ${ev('S.hand.length')}, KI-Friedhof ${ev('BOT.gy.map(c => c.n).join(",")')})`); }
+
+  // --- Paket 6: Removal-Varianten ---
+  // 27: Deathmark – nur grün/weiss; Celestial Purge – schwarz/rot, auch Nichtkreaturen
+  reset(); { lands(1, 'Basic Land — Swamp'); real('Deathmark'); mine('Roter Ogre', 'Creature — Ogre', '', '{2}{R}', 3, 3, 3); mine('Grüner Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.some(c => c.n === "Grüner Bär")') && ev('S.bf.some(c => c.n === "Roter Ogre")'), `Deathmark: trifft den grünen Bären, nicht den roten Ogre (${ev('S.gy.map(c => c.n).join(",")')})`); }
+  reset(); { real('Celestial Purge'); mine('Blauer', 'Creature — Merfolk', '', '{1}{U}', 2, 2, 2); const r = mine('Rotes Ding', 'Enchantment', '', '{1}{R}', 2);
+    check(ev('withBot("bot", () => { const rem = removalOf(window.__h); return rem.any && remFits(rem)(S.bf[1]) && !remFits(rem)(S.bf[0]); })'), 'Celestial Purge: rote Verzauberung ja, blaue Kreatur nein'); }
+  // 28: Infectious Bite – KI-4/4 beisst meinen 3/3, nicht meinen 5/5
+  reset(); { real('Infectious Bite'); check(!ev('withBot("bot", () => removalOf(window.__h))'), 'Infectious Bite: ohne eigene Kreatur kein Removal');
+    kiCr('KI-Wolf', 'Creature — Wolf', '{2}{G}{G}', 4, 4, 4);
+    const rem = ev('withBot("bot", () => removalOf(window.__h))'); check(rem && rem.kind === 'damage' && rem.amount === 4, `Infectious Bite: 4 Schaden mit dem KI-Wolf (${JSON.stringify(rem)})`);
+    lands(2, 'Basic Land — Forest'); mine('Riese', 'Creature — Giant', '', '{4}{G}', 5, 5, 5); mine('Troll', 'Creature — Troll', '', '{2}{G}', 3, 3, 3);
+    ev('withBot("bot", () => botEotPlays())'); await wait(50);
+    check(ev('S.gy.some(c => c.n === "Troll")') && ev('S.bf.some(c => c.n === "Riese")'), `Infectious Bite: Troll stirbt, Riese nicht (${ev('S.gy.map(c => c.n).join(",")')})`); }
+  // 29: Innocent Blood – KI opfert ihren Token, ich meinen Bären; mit nur einem Drachen nicht
+  reset(); { lands(1, 'Basic Land — Swamp'); real('Innocent Blood'); mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); kiCr('Drache', 'Creature — Dragon', '{4}{R}{R}', 6, 6, 6);
+    check(!ev('withBot("bot", () => removalOf(window.__h))'), 'Innocent Blood: nicht, wenn die KI dabei mehr verliert');
+    kiCr('Diener', 'Creature — Servo', '', 0, 1, 1); w.__b.tok = true;
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.some(c => c.n === "Bär A")') && !ev('BOT.bf.some(c => c.n === "Diener")') && ev('BOT.bf.some(c => c.n === "Drache")'), `Innocent Blood: Bär und Diener weg, Drache bleibt (${ev('BOT.bf.map(c => c.n).join(",")')})`); }
+
+  // 30: Deadly Dispute gibt einen Treasure, Infectious Bite eine Giftmarke, Exsanguinate Leben
+  reset(); { lands(2, 'Basic Land — Swamp'); real('Deadly Dispute'); kiCr('Diener', 'Creature — Servo', '', 0, 1, 1); w.__b.tok = true; libB('A', 'B', 'C');
+    ev('withBot("bot", () => botCastHeur(window.__h, "Test"))'); await wait(30);
+    check(ev('BOT.bf.some(c => c.n === "Treasure")') && ev('BOT.hand.length') === 2, `Deadly Dispute: Treasure und 2 Karten (${ev('BOT.bf.map(c => c.n).join(",")')})`); }
+  reset(); { lands(2, 'Basic Land — Forest'); real('Infectious Bite'); kiCr('KI-Wolf', 'Creature — Wolf', '{2}{G}{G}', 4, 4, 4); mine('Troll', 'Creature — Troll', '', '{2}{G}', 3, 3, 3); ev('S.poison = 0');
+    ev('withBot("bot", () => botCastHeur(window.__h, "Test"))'); await wait(30);
+    check(ev('S.poison') === 1 && ev('S.gy.some(c => c.n === "Troll")'), `Infectious Bite: Troll tot und eine Giftmarke (${ev('S.poison')})`); }
+  reset(); { lands(5, 'Basic Land — Swamp'); real('Exsanguinate');
+    ev('withBot("bot", () => botCastHeur(window.__h, "Test"))'); await wait(30);
+    check(ev('S.life') === 17 && ev('BOT.life') === 23, `Exsanguinate: X = 3, ich 17, KI 23 (${ev('S.life')}/${ev('BOT.life')})`); }
+
   // Karte ohne Text stört ritualOf nicht (Fehler aus draft_test)
   reset(); { w.__x = ev('newCard')({n:'Leer', type:'Instant', o:'', img:null}); check(ev('withBot("bot", () => ritualOf(window.__x))') === null, 'ritualOf: Spontanzauber ohne Text → kein Ritual, kein Absturz'); }
 

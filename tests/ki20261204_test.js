@@ -138,7 +138,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   m2(); check(ev('BOT.library[0].n') === 'Bär', `Vampiric Tutor mit einem Land: Bär oben (${ev('BOT.library[0].n')})`);
   // T5: Erkennung
   const tu = n => !!ev(`tutorOf(newCard({n:"x", type:"Sorcery", o:${JSON.stringify(O[n])}}))`);
-  check(tu('Demonic Tutor') && tu('Vampiric Tutor') && tu('Imperial Seal') && tu('Worldly Tutor') && tu('Solve the Equation') && !tu('Diabolic Intent') && !tu('Gamble') && !tu('Entomb') && !tu('Mystical Teachings'), 'tutorOf: einfache Tutoren ja; Diabolic Intent, Gamble, Entomb, Mystical Teachings nein');
+  check(tu('Demonic Tutor') && tu('Vampiric Tutor') && tu('Imperial Seal') && tu('Worldly Tutor') && tu('Solve the Equation') && tu('Diabolic Intent') && tu('Gamble') && !tu('Entomb') && !tu('Mystical Teachings'), 'tutorOf: einfache Tutoren, Diabolic Intent (Zusatzkosten über castPlan) und Gamble (12.12.2026) ja; Entomb, Mystical Teachings nein');
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
