@@ -81,6 +81,87 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     check(ev('S.gy.filter(c => /Bär|Stein/.test(c.n)).length') === 3, `Wrath of the Skies: Bären und Stein zerstört (${ev('S.gy.map(c => c.n).join(",")')})`);
     check(ev('S.bf.some(c => c.n === "Riese")') && ev('BOT.bf.some(c => c.n === "KI-Ritter")'), 'Wrath of the Skies: Riese (Manawert 5) und KI-Ritter bleiben'); }
 
+  // --- Paket 2: weitere Brettwischer mit Wahl ---
+  const kiCr = (n, type, mc, cmc, pw, tg) => { w.__b = ev('newCard')({n, type, o:'', mc, cmc, pw, tg, img:null}); ev('BOT.bf.push(window.__b); botChanged()'); return w.__b; };
+  // 9: Vicious Rivalry – X = 2 Leben: meine Bären und mein Stein weg, KI-4er bleibt
+  reset(); { lands(2, 'Basic Land — Swamp'); lands(2, 'Basic Land — Forest'); real('Vicious Rivalry');
+    mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Bär B', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Stein', 'Artifact', '{T}: Add {C}{C}.', '{2}', 2);
+    kiCr('KI-Troll', 'Creature — Troll', '{2}{B}{G}', 4, 4, 4);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.filter(c => /Bär|Stein/.test(c.n)).length') === 3 && ev('BOT.bf.some(c => c.n === "KI-Troll")'), `Vicious Rivalry: Bären und Stein zerstört, KI-Troll bleibt (${ev('S.gy.map(c => c.n).join(",")')})`);
+    check(ev('BOT.life') === 18, `Vicious Rivalry: X = 2, 2 Leben bezahlt (${ev('BOT.life')})`); }
+  // 10: Day of Black Sun – X = 3 statt des grössten X (6): KI-5er bleibt; trifft auch Unzerstörbare
+  reset(); { lands(8, 'Basic Land — Swamp'); real('Day of Black Sun');
+    mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Gott', 'Legendary Creature — God', 'Indestructible', '{2}{G}', 3, 4, 4); mine('Bär B', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    kiCr('KI-Dämon', 'Creature — Demon', '{3}{B}{B}', 5, 5, 5);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.length') === 3 && ev('BOT.bf.some(c => c.n === "KI-Dämon")'), `Day of Black Sun: meine drei weg (auch der Unzerstörbare), KI-Dämon bleibt (${ev('S.gy.map(c => c.n).join(",")')})`);
+    check(ev('BOT.bf.filter(c => /^Land/.test(c.n) && c.tap).length') === 5, `Day of Black Sun: X = 3 bezahlt (5 Länder getappt: ${ev('BOT.bf.filter(c => /^Land/.test(c.n) && c.tap).length')})`); }
+  // 11: Ruinous Ultimatum – nur meine Seite
+  reset(); { lands(2, 'Basic Land — Mountain'); lands(3, 'Basic Land — Plains'); lands(2, 'Basic Land — Swamp'); real('Ruinous Ultimatum');
+    mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Kranz', 'Enchantment', '', '{2}{G}', 3); mine('Wald', 'Basic Land — Forest', '', '', 0);
+    kiCr('KI-Ritter', 'Creature — Knight', '{2}{W}', 3, 3, 3);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.length') === 2 && ev('S.bf.some(c => c.n === "Wald")') && ev('BOT.bf.some(c => c.n === "KI-Ritter")'), `Ruinous Ultimatum: Bär und Kranz zerstört, Land und KI-Ritter bleiben (${ev('S.gy.map(c => c.n).join(",")')})`); }
+  // 12: Farewell – Kreaturen und Verzauberungen verbannen, nicht die eigenen Artefakte
+  reset(); { lands(6, 'Basic Land — Plains'); real('Farewell');
+    mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Bär B', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Kranz', 'Enchantment', '', '{2}{G}', 3);
+    w.__b = ev('newCard')({n:'KI-Stein', type:'Artifact', o:'{T}: Add {C}.', mc:'{1}', cmc:1, img:null}); ev('BOT.bf.push(window.__b)');
+    check(ev('withBot("bot", () => JSON.stringify(wipeOf(window.__h).sel))') === '[1,2]', `Farewell: Modi Kreaturen + Verzauberungen (${ev('withBot("bot", () => JSON.stringify(wipeOf(window.__h).sel))')})`);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.ex.length') === 3 && ev('BOT.bf.some(c => c.n === "KI-Stein")'), `Farewell: drei verbannt, KI-Stein bleibt (${ev('S.ex.map(c => c.n).join(",")')})`); }
+  // 13: Austere Command – genau zwei Modi: kleine Kreaturen + Artefakte (KI hat einen 5er)
+  reset(); { lands(6, 'Basic Land — Plains'); real('Austere Command');
+    mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Bär B', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Stein', 'Artifact', '{T}: Add {C}{C}.', '{2}', 2);
+    kiCr('KI-Engel', 'Creature — Angel', '{3}{W}{W}', 5, 5, 5);
+    check(ev('withBot("bot", () => JSON.stringify(wipeOf(window.__h).sel))') === '[0,2]', `Austere Command: Artefakte + Manawert ≤ 3 (${ev('withBot("bot", () => JSON.stringify(wipeOf(window.__h).sel))')})`);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.length') === 3 && ev('BOT.bf.some(c => c.n === "KI-Engel")'), `Austere Command: Bären und Stein zerstört, KI-Engel bleibt (${ev('S.gy.map(c => c.n).join(",")')})`); }
+  // 14: Kindred Dominance – Typ der eigenen Kreaturen; Olivia's Wrath
+  reset(); { lands(7, 'Basic Land — Swamp'); real('Kindred Dominance');
+    mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Bär B', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); kiCr('KI-Zombie', 'Creature — Zombie', '{2}{B}', 3, 3, 3);
+    check(ev('withBot("bot", () => wipeOf(window.__h).sel)') === 'Zombie', `Kindred Dominance: wählt Zombie (${ev('withBot("bot", () => wipeOf(window.__h).sel)')})`);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.length') === 2 && ev('BOT.bf.some(c => c.n === "KI-Zombie")'), 'Kindred Dominance: Bären tot, KI-Zombie lebt'); }
+  reset(); { real('Olivia\'s Wrath'); check(!ev('withBot("bot", () => wipeOf(window.__h))'), 'Olivia\'s Wrath: ohne Vampire kein Brettwischer');
+    kiCr('KI-Vampir', 'Creature — Vampire', '{1}{B}', 2, 2, 2); kiCr('KI-Vampir 2', 'Creature — Vampire', '{1}{B}', 2, 2, 2);
+    check(ev('withBot("bot", () => wipeOf(window.__h).n)') === 2, 'Olivia\'s Wrath: -2/-2 mit zwei Vampiren'); }
+
+  // --- Paket 3: Ziehen mit Haken, Zusatzkosten ---
+  const handC = (n, type, mc, cmc) => { w.__x = ev('newCard')({n, type, o:'', mc, cmc, img:null}); ev('BOT.hand.push(window.__x)'); return w.__x; };
+  // 15: Brainstorm – zieht 3, legt 2 zurück (überzählige Länder zuerst)
+  reset(); { lands(5, 'Basic Land — Island'); real('Brainstorm'); handC('Insel A', 'Basic Land — Island', '', 0); handC('Insel B', 'Basic Land — Island', '', 0); handC('Zauber', 'Sorcery', '{3}{U}', 4);
+    ev('BOT.library = ["Oben 1", "Oben 2", "Oben 3", "Rest"].map(n => newCard({n, type:"Instant", o:"", mc:"{1}", cmc:1, img:null}))');
+    ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Brainstorm"), "Test"))'); await wait(30);
+    check(ev('BOT.hand.length') === 4, `Brainstorm: 3 + 3 − 2 = 4 Karten auf der Hand (${ev('BOT.hand.map(c => c.n).join(",")')})`);
+    check(ev('BOT.library.slice(0, 2).every(c => /^Insel/.test(c.n))') && ev('BOT.library.length') === 3, `Brainstorm: beide Inseln oben auf der Bibliothek (${ev('BOT.library.map(c => c.n).join(",")')})`); }
+  // 16: Faithless Looting – zieht 2, wirft 2 ab; Night's Whisper kostet 2 Leben
+  reset(); { lands(1, 'Basic Land — Mountain'); real('Faithless Looting'); handC('Teuer', 'Sorcery', '{6}{R}', 7); handC('Billig', 'Instant', '{R}', 1);
+    ev('BOT.library = ["A", "B", "C"].map(n => newCard({n, type:"Instant", o:"", mc:"{1}", cmc:1, img:null}))');
+    ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Faithless Looting"), "Test"))'); await wait(30);
+    check(ev('BOT.hand.length') === 2 && ev('BOT.gy.some(c => c.n === "Teuer")'), `Faithless Looting: 2 Karten auf der Hand, «Teuer» abgeworfen (${ev('BOT.hand.map(c => c.n).join(",")')} / ${ev('BOT.gy.map(c => c.n).join(",")')})`); }
+  reset(); { lands(2, 'Basic Land — Swamp'); real('Night\'s Whisper'); ev('BOT.library = ["A", "B", "C"].map(n => newCard({n, type:"Instant", o:"", mc:"{1}", cmc:1, img:null}))');
+    ev('withBot("bot", () => botCastHeur(BOT.hand[0], "Test"))'); await wait(30);
+    check(ev('BOT.life') === 18 && ev('BOT.hand.length') === 2, `Night's Whisper: 2 Karten, 2 Leben (${ev('BOT.life')}, Hand ${ev('BOT.hand.length')})`); }
+  // 17: Village Rites – ohne Futter nicht wirkbar, mit Token: opfert ihn; einen grossen Drachen opfert sie nicht
+  reset(); { lands(1, 'Basic Land — Swamp'); real('Village Rites');
+    check(!ev('withBot("bot", () => castPlan(window.__h))'), 'Village Rites: ohne Kreatur nicht wirkbar');
+    kiCr('Drache', 'Creature — Dragon', '{4}{R}{R}', 6, 6, 6); w.__b.o = 'Flying';
+    check(!ev('withBot("bot", () => castPlan(window.__h))'), 'Village Rites: opfert keinen Drachen');
+    kiCr('Diener', 'Creature — Servo', '', 0, 1, 1); w.__b.tok = true;
+    ev('BOT.library = ["A", "B", "C"].map(n => newCard({n, type:"Instant", o:"", mc:"{1}", cmc:1, img:null}))');
+    ev('withBot("bot", () => botCastHeur(window.__h, "Test"))'); await wait(30);
+    check(!ev('BOT.bf.some(c => c.n === "Diener")') && ev('BOT.bf.some(c => c.n === "Drache")') && ev('BOT.hand.length') === 2, `Village Rites: Token geopfert, 2 Karten (${ev('BOT.hand.length')})`); }
+  // 18: Big Score – wirft eine Karte als Zusatzkosten ab
+  reset(); { lands(4, 'Basic Land — Mountain'); real('Big Score');
+    check(!ev('withBot("bot", () => castPlan(window.__h))'), 'Big Score: ohne andere Handkarte nicht wirkbar');
+    handC('Teuer', 'Sorcery', '{6}{R}', 7); ev('BOT.library = ["A", "B", "C"].map(n => newCard({n, type:"Instant", o:"", mc:"{1}", cmc:1, img:null}))');
+    ev('withBot("bot", () => botCastHeur(window.__h, "Test"))'); await wait(30);
+    check(ev('BOT.gy.some(c => c.n === "Teuer")') && ev('BOT.hand.length') === 2, `Big Score: «Teuer» abgeworfen, 2 gezogen (${ev('BOT.hand.map(c => c.n).join(",")')})`); }
+
+  // Karte ohne Text stört ritualOf nicht (Fehler aus draft_test)
+  reset(); { w.__x = ev('newCard')({n:'Leer', type:'Instant', o:'', img:null}); check(ev('withBot("bot", () => ritualOf(window.__x))') === null, 'ritualOf: Spontanzauber ohne Text → kein Ritual, kein Absturz'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();

@@ -2346,7 +2346,7 @@ function ritualOf(r){
   const lines = noReminder(String(r.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^Splice onto /i.test(l));
   let m;
   if(lines.length === 1 && (m = lines[0].match(/^Exile this card from your hand: Add (\{[WUBRGC]\})\.$/))) return {add:[m[1][1]], cost:"", exile:true};
-  if(!/\b(Instant|Sorcery)\b/.test(r.type || "") || isPermanentType(r)) return null;
+  if(!lines.length || !/\b(Instant|Sorcery)\b/.test(r.type || "") || isPermanentType(r)) return null; // Karten ohne Text (draft_test)
   if(!(m = lines[0].match(/^Add ((?:\{[WUBRGC]\})+)(, then add \{([WUBRGC])\} for each card named ([^.]+?) in each graveyard)?\.$/))) return null;
   let add = m[1].match(/[WUBRGC]/g);
   if(m[2]){ const k = [BOT.gy, ...(typeof S !== "undefined" && S && Array.isArray(S.gy) ? [S.gy] : [])].reduce((a, g) => a + g.filter(x => x.n === m[4]).length, 0); for(let i = 0; i < k; i++) add.push(m[3]); }
@@ -2421,11 +2421,35 @@ function botCostLess(c){
     : w === "creature you control" ? BOT.bf.filter(isCreature).length : w === "artifact you control" ? BOT.bf.filter(x => /\bArtifact\b/.test(x.type || "")).length : BOT.gy.length;
   return Math.min(n * +m[1], parseCost(costOf(c)).generic);
 }
+/* KI verbessern (12.12.2026): Zusatzkosten «As an additional cost to cast this spell, sacrifice a creature / an artifact or creature / discard a card» –
+   bisher bekam die KI Village Rites, Deadly Dispute, Big Score u. ä. umsonst. Jetzt: ohne passendes Futter nicht wirkbar; geopfert wird nur Billiges (Token, schwache Kreaturen). */
+const BOT_ADDL_RE = /^As an additional cost to cast this spell, (sacrifice|discard) (?:a|an) ([a-z ]+?)\.$/im;
+function botWorstCard(excl){
+  const hand = BOT.hand.filter(x => !x._imp && x !== excl); if(!hand.length) return null;
+  const lands = BOT.bf.filter(isLand).length, hl = hand.filter(isLand);
+  if(hl.length && (lands >= 5 || hl.length >= 2)) return hl[0];
+  return hand.filter(x => !isLand(x)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0] || hand[0];
+}
+function botAddlCost(c){
+  const m = noReminder(String((c && c.o) || "")).match(BOT_ADDL_RE); if(!m || typeof BOT === "undefined" || !BOT) return null;
+  if(m[1].toLowerCase() === "discard"){ if(!/^card$/i.test(m[2])) return false; const d = botWorstCard(c); return d ? {discard:d} : false; }
+  const types = m[2].split(/\s+or\s+/).map(t => t.trim().toLowerCase());
+  if(!types.every(t => ["creature", "artifact", "enchantment"].includes(t))) return false; // Länder u. a.: die KI opfert nicht
+  const fod = BOT.bf.filter(x => x !== c && types.some(t => new RegExp("\\b" + t + "\\b", "i").test(x.type || "")) && (x.tok || threatScore(x) <= 3) && !(isCreature(x) && x.eq == null && BOT.bf.some(y => y.eq === x.u)))
+    .sort((a, b) => (a.tok ? -1 : 0) - (b.tok ? -1 : 0) || threatScore(a) - threatScore(b));
+  return fod.length ? {sac:fod[0]} : false;
+}
 function castPlan(c, extra = 0){
+  const ac = botAddlCost(c); if(ac === false) return null;
+  const p = castPlan0(c, extra); if(p && ac) p.addl = ac;
+  return p;
+}
+function castPlan0(c, extra = 0){
   extra -= botCostLess(c); // KI verbessern (11.12.2026)
   const xn = botXn(c);
   if(!xn){ const kc = botKickCost(c); if(kc){ const pk = planPayment(costOf(c) + kc, extra); c._kick = !!pk; if(pk) return pk; } } // KI verbessern (10.12.2026): Kicker, wenn bezahlbar
   if(!xn) return planPayment(costOf(c), extra) || botDelvePlan(c, extra) || botConvokePlan(c, extra) || freePlan(c) || botRitualPlan(c, extra); // Rituale (KI verbessern 12.12.2026)
+  if(c._xWant != null){ const p = planPayment(costOf(c), extra + c._xWant * xn); if(p){ c.lastX = c._xWant; return p; } } // gewähltes X (Day of Black Sun, KI verbessern 12.12.2026)
   const k = botXMax(c, extra); if(!k) return freePlan(c); // KI verbessern (10.12.2026): X-Zauber nie mit X = 0, sondern mit dem grössten bezahlbaren X
   c.lastX = k; return planPayment(costOf(c), extra + k * xn);
 }
@@ -2505,6 +2529,9 @@ function payPlan(p){
   if(p.ritual){ const {r, plan, exile} = p.ritual; delete p.ritual; // Rituale (KI verbessern 12.12.2026): zuerst das Ritual
     if(exile){ BOT.hand.splice(BOT.hand.indexOf(r), 1); BOT.ex.push(r); botLog(`verbannt ${r.n} aus der Hand für Mana`); }
     else { castFromHand(r, plan); BOT.gy.push(r); botLog(`wirkt ${r.n} für Mana`); } }
+  if(p.addl){ const a = p.addl; delete p.addl; // Zusatzkosten (KI verbessern 12.12.2026)
+    if(a.sac && BOT.bf.includes(a.sac)){ botToZone(a.sac, "gy"); botLog(`opfert ${a.sac.n} als Zusatzkosten`); }
+    if(a.discard && BOT.hand.includes(a.discard)){ BOT.hand.splice(BOT.hand.indexOf(a.discard), 1); BOT.gy.push(a.discard); botLog(`wirft ${a.discard.n} als Zusatzkosten ab`); } }
   p.srcs.forEach(c => {
     c.tap = true;
     const abil = ((c.o || "").match(/\{T\}[^:\n]*:/) || [""])[0];
@@ -2879,8 +2906,17 @@ function heurResolve(c, opts = {}){
   else if(rem){ if(!applyRemovalToMe(c, rem) && rem.face && meTargetable()){ const v = oppDmgToMe(rem.amount, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); } }
   else if(!perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); }
   if(!perm && lossFace(c) && !S.lifeLock){ const n = lossFace(c); S.life -= n; botLog(`${c.n}: du verlierst ${n} Leben (Leben ${S.life})`); const g = noReminder(c.o || "").match(/loses? \d+ life and you gain (\d+) life/i); if(g){ BOT.life += +g[1]; botLog(`${c.n}: erhält ${g[1]} Leben`); } } // KI verbessern (02.12.2026)
-  const d = perm ? 0 : drawCount(c); if(d && !/opponent draws|target player draws/i.test(c.o || "")) botDraw(d);
+  const d = perm ? 0 : drawCount(c); if(d && !/opponent draws|target player draws/i.test(c.o || "")){ botDraw(d); botDrawExtras(c); }
   if(perm && BOT.bf.includes(c)) botEtb(c); // KI verbessern (01.12.2026)
+}
+/* KI verbessern (12.12.2026): Ziehen mit Haken – Brainstorm legt zurück, Faithless Looting/Frantic Search werfen ab (Frantic Search enttappt Länder), Night's Whisper kostet Leben */
+function botDrawExtras(c){
+  const t = noReminder(xo(c)), num = w => nWord(w) || +w || 1; let m;
+  if((m = t.match(/\bthen put (a|one|two|three|\d+) cards? from your hand on top of your library\b/i))) for(let i = num(m[1]); i > 0; i--){ const x = botWorstCard(); if(!x) break; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.library.unshift(x); botLog(`${c.n}: legt eine Karte oben auf die Bibliothek`); }
+  if((m = t.match(/\bthen discard (a|one|two|three|\d+) cards?\.(?! at random)/i))) for(let i = num(m[1]); i > 0; i--){ const x = botWorstCard(); if(!x) break; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botLog(`${c.n}: wirft ${x.n} ab`); }
+  if((m = t.match(/^(?:You )?draw (?:a|one|two|three|\d+) cards? and (?:you )?lose (\d+) life\.?$/im))){ BOT.life -= +m[1]; botLog(`${c.n}: verliert ${m[1]} Leben`); }
+  if((m = t.match(/\bUntap up to (one|two|three|\d+) lands\./i))){ BOT.bf.filter(x => isLand(x) && x.tap).slice(0, num(m[1])).forEach(x => { x.tap = false; }); }
+  botChanged();
 }
 /* KI verbessern (01.12.2026): einfache Eintritts-Auslöser der KI-Kreaturen (ziehen, Token, Leben, Schaden/Verlust für jeden Gegner) */
 function botEtb(c){
@@ -3096,6 +3132,7 @@ function wipeOf(c){
   const o = noReminder(xo(c)).split("\n").filter(l => !BOT_LESS_RE.test(l.trim())).join(" ").trim(); let m; // Kostenzeile (Blasphemous Act) stört nicht (KI verbessern 11.12.2026)
   if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each non-?([A-Z][a-z]+) creature\.?$/))){ const not = m[2]; return {kind:"damage", n:+m[1], hits:x => isCreature(x) && !typeMatch(x, not)}; } // Breath Weapon, auch als Spontanzauber (KI verbessern 11.12.2026)
   if(isInstant(c)) return null;
+  { const sp = botWipeSpecial(c); if(sp !== undefined) return sp; } // Vicious Rivalry, Day of Black Sun, Ruinous Ultimatum, Farewell, Austere Command, Culling Ritual, Kindred Dominance, Olivia's Wrath (KI verbessern 12.12.2026)
   if((m = o.match(BOT_SKIES_RE))){ const e = c._dlX != null ? c._dlX : botSkiesE(+m[1]); return e != null ? botSkiesW(e) : null; } // Wrath of the Skies (KI verbessern 12.12.2026)
   if(BOT_DELUGE_RE.test(o)){ const x = c._dlX != null ? c._dlX : botDelugeX(c); return x > 0 ? {kind:"shrink", n:x, life:x, hits:x => isCreature(x)} : null; } // Toxic Deluge (KI verbessern 12.12.2026)
   if((m = o.match(/^(Destroy|Exile) all (non-?([A-Za-z]+) )?creatures\.(?: They can't be regenerated\.)?$/i))){ const not = m[3] && !/^token$/i.test(m[3]) ? m[3][0].toUpperCase() + m[3].slice(1).toLowerCase() : null; return {kind:m[1].toLowerCase(), hits:x => isCreature(x) && !(not && typeMatch(x, not))}; }
@@ -3118,7 +3155,7 @@ function botDelugeX(c){
 const BOT_SKIES_RE = /^You get (\d+) \{E\}, then you may pay any amount of \{E\}\. Destroy each artifact, creature, and enchantment with mana value less than or equal to the amount of \{E\} paid this way\.?$/;
 const botSkiesW = e => ({kind:"destroy", n:e, perms:true, hits:x => /\b(Artifact|Creature|Enchantment)\b/.test(x.type || "") && (x.cmc || 0) <= e});
 const wipeMine = w => w.perms ? S.bf.filter(x => !x.fd && !isLand(x)) : myCreatures();
-const wipeOwnAll = w => BOT.bf.filter(x => w.perms ? !isLand(x) : isCreature(x));
+const wipeOwnAll = w => w.oneSided ? [] : BOT.bf.filter(x => w.perms ? !isLand(x) : isCreature(x));
 function botSkiesE(xmax){
   if(typeof S === "undefined" || !S || !Array.isArray(S.bf) || typeof BOT === "undefined" || !BOT || !Array.isArray(BOT.bf)) return null;
   const val = l => l.reduce((a, x) => a + threatScore(x) + 1, 0);
@@ -3126,10 +3163,49 @@ function botSkiesE(xmax){
   for(let e = 0; e <= xmax; e++){ const w = botSkiesW(e); const v = val(wipeMine(w).filter(x => wipeKills(w, x))) - val(wipeOwnAll(w).filter(x => wipeKills(w, x))); if(v > bv){ bv = v; best = e; } }
   return best;
 }
+/* KI verbessern (12.12.2026): weitere Brettwischer mit Wahl – die KI wählt X, die Modi bzw. den Kreaturentyp mit dem besten Abtausch (Wert meiner minus ihrer Verluste);
+   gewählt wird in der Hand, beim Wirken festgehalten (c._dlX für X, c._wipeSel für Modi/Typ). undefined = keine solche Karte. */
+const wipeNet = w => { const val = l => l.reduce((a, x) => a + threatScore(x) + 1, 0); return val(wipeMine(w).filter(x => wipeKills(w, x))) - val(wipeOwnAll(w).filter(x => wipeKills(w, x))) - (w.life || 0) * 0.5; };
+const BOT_WIPE_TYPES = {artifacts:"Artifact", enchantments:"Enchantment", creatures:"Creature"};
+function botWipeSpecial(c){
+  const o = noReminder(String((c && c.o) || "")).trim(); let m;
+  const ready = typeof S !== "undefined" && S && Array.isArray(S.bf) && typeof BOT !== "undefined" && BOT && Array.isArray(BOT.bf);
+  const tp = (x, t) => new RegExp("\\b" + t + "\\b").test(x.type || "");
+  const pick = (cands, mk) => { if(!ready) return null; let best = null, bv = -Infinity; for(const k of cands){ const w = mk(k); const v = wipeNet(w); if(v > bv){ bv = v; best = w; } } return best; };
+  if(/^As an additional cost to cast this spell, pay X life\.\s*Destroy all artifacts and creatures with mana value X or less\.$/.test(o)){ // Vicious Rivalry
+    const mk = x => ({kind:"destroy", n:x, life:x, perms:true, hits:y => (tp(y, "Artifact") || tp(y, "Creature")) && (y.cmc || 0) <= x});
+    if(c._dlX != null) return mk(c._dlX); if(!ready) return null; const w = pick([...Array(Math.max(0, BOT.life - 2)).keys()].slice(1), mk); return w && w.n > 0 ? w : null; }
+  if(/^Each creature with mana value X or less loses all abilities until end of turn\. Destroy those creatures\.$/.test(o)){ // Day of Black Sun
+    const mk = x => ({kind:"destroy", n:x, noAb:true, xWant:x, hits:y => isCreature(y) && (y.cmc || 0) <= x});
+    if(c._dlX != null) return mk(c._dlX); if(!ready) return null; const max = BOT.hand.includes(c) ? botXMax(c) : (c.lastX || 0); return pick([...Array(max + 1).keys()], mk); }
+  if(/^Destroy all nonland permanents your opponents control\.$/.test(o)) return {kind:"destroy", perms:true, oneSided:true, hits:y => !isLand(y)}; // Ruinous Ultimatum
+  if(/^Destroy each nonland permanent with mana value (\d+) or less\. Add \{[WUBRG]\} or \{[WUBRG]\} for each permanent destroyed this way\.$/.test(o)){ const n = +o.match(/mana value (\d+)/)[1]; return {kind:"destroy", perms:true, hits:y => !isLand(y) && (y.cmc || 0) <= n}; } // Culling Ritual (ohne das Mana)
+  if((m = o.match(/^Choose (one or more|two) —\n((?:• (?:Destroy|Exile) all [^\n]+\n?)+)$/))){ // Farewell, Austere Command
+    const modes = m[2].trim().split("\n").map(l => l.replace(/^•\s*/, "").replace(/\.$/, "")); const preds = [];
+    for(const t of modes){ let k;
+      if((k = t.match(/^(Destroy|Exile) all (artifacts|enchantments|creatures)$/))) preds.push({kind:k[1].toLowerCase(), t, f:y => tp(y, BOT_WIPE_TYPES[k[2]])});
+      else if((k = t.match(/^(Destroy|Exile) all creatures with mana value (\d+) or (less|greater)$/))){ const n = +k[2], le = k[3] === "less"; preds.push({kind:k[1].toLowerCase(), t, f:y => isCreature(y) && (le ? (y.cmc || 0) <= n : (y.cmc || 0) >= n)}); }
+      else if(/^Exile all graveyards$/.test(t)) {}
+      else return null; }
+    if(!preds.length) return null; const kind = preds[0].kind;
+    const mk = sel => ({kind, perms:true, sel, hits:y => !isLand(y) && sel.some(i => preds[i].f(y))});
+    if(Array.isArray(c._wipeSel)) return mk(c._wipeSel); if(!ready) return null;
+    const subsets = []; const n = preds.length;
+    for(let b = 1; b < (1 << n); b++){ const sel = [...Array(n).keys()].filter(i => b & (1 << i)); if(m[1] === "two" ? sel.length === 2 : true) subsets.push(sel); }
+    return pick(subsets, mk); }
+  if(/^Choose a creature type\. Destroy all creatures that aren't of the chosen type\.$/.test(o)){ // Kindred Dominance
+    const mk = t => ({kind:"destroy", sel:t, hits:y => isCreature(y) && !(t && typeMatch(y, t))});
+    if(c._wipeSel !== undefined && !Array.isArray(c._wipeSel)) return mk(c._wipeSel); if(!ready) return null;
+    const types = [...new Set(BOT.bf.filter(isCreature).flatMap(y => String(y.type || "").split("—")[1] ? String(y.type).split("—")[1].trim().split(/\s+/) : []))];
+    return pick([null, ...types], mk); }
+  if(/^Each non-Vampire creature gets -X\/-X until end of turn, where X is the number of Vampires you control\.$/.test(o)){ // Olivia's Wrath
+    if(!ready) return null; const n = BOT.bf.filter(y => typeMatch(y, "Vampire")).length; return n > 0 ? {kind:"shrink", n, hits:y => isCreature(y) && !typeMatch(y, "Vampire")} : null; }
+  return undefined;
+}
 function wipeKills(w, x){
   if(!w.hits(x)) return false;
   if(w.kind === "exile") return true;
-  if(w.kind === "destroy") return !kwHas(x, "indestructible");
+  if(w.kind === "destroy") return w.noAb || !kwHas(x, "indestructible");
   if(w.kind === "shrink") return tough(x) <= w.n;
   return tough(x) <= w.n && !kwHas(x, "indestructible");
 }
@@ -3148,8 +3224,10 @@ function botWrath(){
     if(!best || gain > best.gain) best = {c, w, gain};
   }
   if(!best) return false;
-  if(best.w.life || best.w.perms) best.c._dlX = best.w.n; // Toxic Deluge: X festhalten (KI verbessern 12.12.2026)
-  if(!botCastHeur(best.c, "Brettwischer")){ delete best.c._dlX; return false; }
+  if(best.w.n != null && (best.w.life || best.w.perms || best.w.xWant != null)) best.c._dlX = best.w.n; // Toxic Deluge u. a.: X festhalten (KI verbessern 12.12.2026)
+  if(best.w.sel !== undefined) best.c._wipeSel = best.w.sel; if(best.w.xWant != null) best.c._xWant = best.w.xWant;
+  if(!botCastHeur(best.c, "Brettwischer")){ delete best.c._dlX; delete best.c._wipeSel; delete best.c._xWant; return false; }
+  delete best.c._xWant;
   return true;
 }
 function botWipeResolve(c, w){
@@ -3159,6 +3237,7 @@ function botWipeResolve(c, w){
   mine.forEach(x => moveCard(x.u, z)); own.forEach(x => botToZone(x, z));
   if(typeof BOTS !== "undefined") botIds().filter(i => i !== BOT_ID && BOTS[i].active !== false).forEach(i => withBot(i, () => { wipeOwnAll(w).filter(x => wipeKills(w, x)).forEach(x => botToZone(x, z)); botChanged(); }));
   botLog(`${c.n}: ${mine.length ? mine.map(x => x.n).join(", ") : "keine deiner Kreaturen"} ${z === "ex" ? "verbannt" : "stirbt"}${own.length ? `; eigene: ${own.map(x => x.n).join(", ")}` : ""}`);
+  delete c._dlX; delete c._wipeSel; // Wahl gilt nur für dieses Wirken (KI verbessern 12.12.2026)
   botChanged(); commit();
 }
 function heurPrecombat(){
@@ -16935,7 +17014,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.12-1";
+const APP_VERSION = "2026.12.12-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
