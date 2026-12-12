@@ -308,6 +308,26 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     ev('withBot("bot", () => heurMain2())'); await wait(50);
     check(ev('BOT.bf.filter(c => /^Toter Riese/.test(c.n) && c.tap).length') === 2 && !ev('BOT.bf.some(c => c.n === "Diener")'), `Victimize: zwei Riesen getappt im Spiel, Diener geopfert (${ev('BOT.bf.map(c => c.n + (c.tap ? "*" : "")).join(",")')})`); }
 
+  // --- Paket 9: Prismatic Strands, Jeska's Will ---
+  // 39: Prismatic Strands gegen tödlichen grünen Angriff: Farbe Grün, kein Schaden; der rote Angreifer trifft
+  reset(); { ev('S.fogs = []; BOT.life = 6'); lands(3, 'Basic Land — Plains'); real('Prismatic Strands');
+    const g = mine('Grüner Riese', 'Creature — Giant', '', '{4}{G}', 5, 7, 7), r = mine('Roter Goblin', 'Creature — Goblin', '', '{R}', 1, 1, 1); w.__g = g; w.__r = r;
+    await ev('withBot("bot", () => botDefend([window.__g, window.__r], false))'); ev('resolveCombat([window.__g, window.__r], new Map(), false)'); await wait(30);
+    check(ev('BOT.gy.some(c => c.n === "Prismatic Strands")') && ev('S.fogs.some(f => f.col === "G")'), `Prismatic Strands: gewirkt, Farbe Grün (${ev('JSON.stringify(S.fogs)')})`);
+    check(ev('BOT.life') === 5, `Prismatic Strands: nur der rote Goblin trifft (Leben ${ev('BOT.life')})`); }
+  // 40: Jeska's Will als Ritual: 6 Karten in meiner Hand → 6 rote Mana (3 Länder zahlen das Ritual) für einen 6er
+  reset(); { lands(3, 'Basic Land — Mountain'); real('Jeska\'s Will'); cre('Drache', '{4}{R}{R}', 6, 6, 6);
+    ev('for(let i = 0; i < 6; i++) S.hand.push(newCard({n:"Meine" + i, type:"Instant", o:"", img:null})); commit()');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.some(c => c.n === "Drache")') && ev('BOT.gy.some(c => c.n === "Jeska\'s Will")'), `Jeska's Will: Drache mit dem Ritual gewirkt (${ev('BOT.bf.map(c => c.n).join(",")')})`); }
+
+  // 41: Consult the Star Charts (X = Länder) und Expressive Iteration als Selektionszauber
+  reset(); { lands(4, 'Basic Land — Island'); real('Consult the Star Charts'); const r = ev('withBot("bot", () => { const d = digOf(window.__h); return d && d.n + "/" + d.k; })');
+    check(r === '4/1', `Consult the Star Charts: 4 ansehen, 1 nehmen (${r})`);
+    real('Expressive Iteration'); const e = ev('withBot("bot", () => { const d = digOf(window.__h); return d && d.n + "/" + d.k; })'); check(e === '3/1', `Expressive Iteration: 3 ansehen, 1 nehmen (${e})`);
+    libB('A', 'Bombe', 'C', 'D', 'E'); ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Consult the Star Charts"), "Test"))'); await wait(30);
+    check(ev('BOT.hand.filter(c => /^(A|Bombe|C|D)$/.test(c.n)).length') === 1 && ev('BOT.library[0].n') === 'E', `Consult the Star Charts: eine Karte genommen, Rest unten (${ev('BOT.hand.map(c => c.n).join(",")')} / oben ${ev('BOT.library[0].n')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();

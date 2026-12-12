@@ -2347,6 +2347,7 @@ function ritualOf(r){
   let m;
   if(lines.length === 1 && (m = lines[0].match(/^Exile this card from your hand: Add (\{[WUBRGC]\})\.$/))) return {add:[m[1][1]], cost:"", exile:true};
   if(!lines.length || !/\b(Instant|Sorcery)\b/.test(r.type || "") || isPermanentType(r)) return null; // Karten ohne Text (draft_test)
+  if(lines.some(l => /^• Add \{R\} for each card in target opponent's hand\.$/.test(l)) && /^Choose one\b/.test(lines[0])){ const k = typeof S !== "undefined" && S && Array.isArray(S.hand) ? S.hand.length : 0; return k ? {add:Array(k).fill("R"), cost:costOf(r), exile:false, jeska:true} : null; } // Jeska's Will (KI verbessern 12.12.2026)
   if(!(m = lines[0].match(/^Add ((?:\{[WUBRGC]\})+)(, then add \{([WUBRGC])\} for each card named ([^.]+?) in each graveyard)?\.$/))) return null;
   let add = m[1].match(/[WUBRGC]/g);
   if(m[2]){ const k = [BOT.gy, ...(typeof S !== "undefined" && S && Array.isArray(S.gy) ? [S.gy] : [])].reduce((a, g) => a + g.filter(x => x.n === m[4]).length, 0); for(let i = 0; i < k; i++) add.push(m[3]); }
@@ -3642,6 +3643,10 @@ const DIG_N = {two:2, three:3, four:4, five:5, six:6, seven:7};
 function digOf(c){
   if(!c || isPermanentType(c) || isLand(c)) return null;
   const t = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^(Delve|Flashback|Kicker|Convoke)\b/i.test(l)).join(" ");
+  if(/^Look at the top X cards of your library, where X is the number of lands you control\. Put one of those cards into your hand\. (?:If this spell was kicked, put two of those cards into your hand instead\. )?Put the rest on the bottom of your library in a random order\.$/i.test(t)) // Consult the Star Charts (ohne Kicker; KI verbessern 12.12.2026)
+    return {n:Math.max(1, typeof BOT !== "undefined" && BOT && Array.isArray(BOT.bf) ? BOT.bf.filter(isLand).length : 1), k:1, fits:() => true, gy:false, tok:null, flow:false};
+  if(/^Look at the top three cards of your library\. Put one of them into your hand, put one of them on the bottom of your library, and exile one of them\. You may play the exiled card this turn\.$/i.test(t)) // Expressive Iteration: die exilierte Karte spielt die KI nicht (KI verbessern 12.12.2026)
+    return {n:3, k:1, fits:() => true, gy:false, tok:null, flow:false};
   const m = t.match(/^(?:Look at|Reveal) the top (two|three|four|five|six|seven) cards of your library\. (.+)$/i); if(!m) return null;
   const n = DIG_N[m[1].toLowerCase()]; let k, fits = () => true, rest, tail, r;
   if((r = m[2].match(/^Put (one|two) of them into your hand and the (?:rest|other) (on the bottom of your library(?: in any order)?|into your graveyard)\.\s*(.*)$/i))){ k = r[1].toLowerCase() === "two" ? 2 : 1; rest = r[2]; tail = r[3]; }
@@ -3912,11 +3917,21 @@ function botBlockTax(blocks, attackers){
 }
 /* KI verbessern (05.12.2026): Nebel (Fog, Moment's Peace, Holy Day …) gegen einen tödlichen oder sehr teuren Angriff am eigenen Tisch */
 function fogOf(c){ if(!c || !isInstant(c)) return false; try{ return parseSteps(noReminder(c.o || ""), c).some(st => st.t === "fogAll" && !st.notTy && !st.col); }catch(e){ return false; } }
+/* KI verbessern (12.12.2026): Prismatic Strands als Farb-Nebel – die KI wählt die Farbe, die am meisten ungeblockten Schaden verhindert */
+const strandsOf = c => !!c && isInstant(c) && /^Prevent all damage that sources of the colou?r of your choice would deal this turn\.$/im.test(noReminder(c.o || ""));
 function botFog(attackers, blocks){
   if(fogAllCombat() || !(attackers || []).length) return false;
-  const f = BOT.hand.find(c => fogOf(c) && !botCastLocked(c) && castPlan(c)); if(!f) return false;
-  let dmg = 0;
-  attackers.forEach(a => { const b = blocks.get(a.u); const ap = Math.max(0, power(a)) * (kwHas(a, "double strike") ? 2 : 1); if(!b) dmg += ap; else if(kwHas(a, "trample")) dmg += Math.max(0, ap - tough(b)); });
+  const f = BOT.hand.find(c => fogOf(c) && !botCastLocked(c) && castPlan(c));
+  const dmgOf = ok => { let dmg = 0; attackers.filter(ok).forEach(a => { const b = blocks.get(a.u); const ap = Math.max(0, power(a)) * (kwHas(a, "double strike") ? 2 : 1); if(!b) dmg += ap; else if(kwHas(a, "trample")) dmg += Math.max(0, ap - tough(b)); }); return dmg; };
+  if(!f){
+    const st = BOT.hand.find(c => strandsOf(c) && !botCastLocked(c) && castPlan(c)); if(!st) return false;
+    const all = dmgOf(() => true); let col = "", prev = 0;
+    for(const k of ["W", "U", "B", "R", "G"]){ const v = dmgOf(a => colorsOfMc(a.mc).includes(k)); if(v > prev){ prev = v; col = k; } }
+    if(!col || !((all >= BOT.life && all - prev < BOT.life) || (prev >= 6 && prev * 2 >= BOT.life))) return false;
+    castFromHand(st, castPlan(st)); BOT.gy.push(st); S.fogs = fogsNow().concat([{key:turnKey(), notTy:"", col}]);
+    botLog(`wirkt ${st.n}: Schaden von ${({W:"weissen", U:"blauen", B:"schwarzen", R:"roten", G:"grünen"})[col]} Quellen wird diesen Zug verhindert`); botChanged(); commit(); return true;
+  }
+  const dmg = dmgOf(() => true);
   if(!(dmg >= BOT.life || (dmg >= 6 && dmg * 2 >= BOT.life))) return false;
   castFromHand(f, castPlan(f)); BOT.gy.push(f); S.fogs = fogsNow().concat([{key:turnKey(), notTy:"", col:""}]);
   botLog(`wirkt ${f.n}: aller Kampfschaden wird diesen Zug verhindert`); botChanged(); commit(); return true;
@@ -17181,7 +17196,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.12-4";
+const APP_VERSION = "2026.12.12-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
