@@ -2574,6 +2574,8 @@ function removalOf(c){
   let m;
   if((m = o.match(/\b(destroy|exile) target (?:(white|blue|black|red|green) permanent|permanent if it'?s (white|blue|black|red|green))\b/i))) return {kind: m[1].toLowerCase(), any:true, col: {white:"W", blue:"U", black:"B", red:"R", green:"G"}[(m[2] || m[3]).toLowerCase()]}; // KI verbessern (11.12.2026): Pyroblast, Hydroblast, Red/Blue Elemental Blast nur gegen die Farbe
   const COLS = {white:"W", blue:"U", black:"B", red:"R", green:"G"};
+  if(/\bThe owner of target permanent shuffles it into their library, then reveals the top card of their library\. If it's a permanent card, they put it onto the battlefield\./i.test(o)) return {kind:"tuck", any:true, chaos:true}; // Chaos Warp (KI verbessern 12.12.2026)
+  if(/\bThe owner of target nonland permanent puts it into their library second from the top or on the bottom\./i.test(o)) return {kind:"tuck", any:true, second:true}; // Deem Inferior: ich wähle «an zweiter Stelle» (KI verbessern 12.12.2026)
   if((m = o.match(/\b(destroy|exile) target (white|blue|black|red|green) or (white|blue|black|red|green) (permanent|creature)\b/i))) return {kind: m[1].toLowerCase(), any: /permanent/i.test(m[4]), cols:[COLS[m[2].toLowerCase()], COLS[m[3].toLowerCase()]]}; // Deathmark, Celestial Purge (KI verbessern 12.12.2026)
   if((m = o.match(/^Target creature you control deals damage equal to its power to target creature( or planeswalker)? you don't control\b/i))){ // Bite (Infectious Bite, Ram Through, Hard-Hitting Question; KI verbessern 12.12.2026)
     const own = typeof BOT !== "undefined" && BOT && Array.isArray(BOT.bf) ? BOT.bf.filter(isCreature) : []; if(!own.length) return null;
@@ -2750,12 +2752,17 @@ function applyRemovalToMe(card, rem){
   const t = bestTarget(pool.filter(x => !rem.attacking || (S.attackKey === turnKey() && (S.attacking || []).includes(x.u))), remFits(rem, true), remScore(rem));
   if(!t) return false;
   if(!botPayWard(t, card.n, /\b(Instant|Sorcery)\b/.test(card.type || ""))) return true;
-  const zone = rem.kind === "exile" ? "ex" : rem.kind === "bounce" ? "hand" : "gy";
+  const zone = rem.kind === "exile" ? "ex" : rem.kind === "bounce" ? "hand" : rem.kind === "tuck" && !t.tok ? "library" : "gy";
   botLog(`${card.n} trifft ${t.fd ? "eine verdeckte Karte" : t.n}`);
   fxSend({kind:"arrow", style:"hit", from:{pid:BOT_ID}, to:{u:t.u}});
   if(zone === "gy" && /^(destroy|damage)$/.test(rem.kind || "") && umbraSave(t)) return true; // Umbra armor (Nacht 05.12.2026)
   const lifeBack = /(?:That creature's|Its) controller gains life equal to its power/i.test(card.o || "") && isCreature(t) ? Math.max(0, power(t)) : 0; // Swords to Plowshares, Solitude (KI verbessern 10.12.2026)
   moveCard(t.u, zone);
+  if(zone === "library"){ const i = S.library.indexOf(t); if(i >= 0) S.library.splice(i, 1); // Chaos Warp / Deem Inferior (KI verbessern 12.12.2026)
+    if(rem.chaos){ S.library.push(t); S.library = shuffle(S.library); const top = S.library[0]; botLog(`${card.n}: ${t.n} wird in deine Bibliothek gemischt; oben liegt ${top ? top.n : "nichts"}`);
+      if(top && isPermanentType(top)){ moveCard(top.u, "bf"); botLog(`${card.n}: ${top.n} kommt bei dir ins Spiel`); } }
+    else { S.library.splice(Math.min(1, S.library.length), 0, t); botLog(`${card.n}: ${t.n} kommt als zweite Karte in deine Bibliothek`); }
+    commit(); }
   if(lifeBack){ S.life += lifeBack; botLog(`${card.n}: du erhältst ${lifeBack} Leben`); }
   return true;
 }
@@ -2906,8 +2913,23 @@ function tokenSpellOf(c){
     else return null; }
   return r.toks.length ? r : null;
 }
+/* KI verbessern (12.12.2026): «Create a token that's a copy of target creature you control(, except the token has flying)(and it isn't legendary)» – Kopie der besten eigenen Kreatur */
+const COPYSPELL_RE = /^Create a token that's a copy of target creature you control(?:, except the token has (flying|haste)(?: and it isn't legendary)?| except it isn't legendary)?\.$/i;
+const copySpellOf = c => { if(!c || isPermanentType(c)) return null; const m = noReminder(String(c.o || "")).trim().match(COPYSPELL_RE); return m ? {kw:m[1] ? m[1][0].toUpperCase() + m[1].slice(1) : ""} : null; };
+function botCopySpell(reserve = 0){
+  const c = BOT.hand.find(x => copySpellOf(x) && castPlan(x) && !botCastLocked(x)); if(!c) return false;
+  const t = BOT.bf.filter(x => isCreature(x) && !x.tok).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!t || threatScore(t) < 4) return false;
+  if(manaUnits().length - (c.cmc || 0) < reserve) return false;
+  return botCastHeur(c, `Kopie von ${t.n}`);
+}
+function botCopyResolve(c, r){
+  const t = BOT.bf.filter(x => isCreature(x) && !x.tok).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!t){ botLog(`${c.n}: keine Kreatur`); return; }
+  const k = newCard({n:t.n, type:String(t.type || "").replace(/^Legendary /, ""), o:t.o, mc:t.mc, cmc:t.cmc, pw:t.pw, tg:t.tg, kw:[...(t.kw || []), ...(r.kw ? [r.kw] : [])], img:t.img || null, tok:true});
+  k.sick = true; k.tap = false; BOT.bf.push(k); botEnterState(k); botLog(`${c.n}: Token-Kopie von ${t.n}${r.kw ? ` mit ${r.kw}` : ""}`); botEtb(k); botChanged(); commit();
+}
 function heurResolve(c, opts = {}){
   const perm = isPermanentType(c);
+  { const r = !perm && copySpellOf(c); if(r){ botCopyResolve(c, r); return; } } // KI verbessern (12.12.2026)
   { const r = !perm && tokenSpellOf(c); if(r){ r.toks.forEach(t => botTokens(t.desc, t.n, false, t.extra)); if(r.life){ BOT.life += r.life; botLog(`${c.n}: erhält ${r.life} Leben`); } botChanged(); return; } } // KI verbessern (10.12.2026)
   { const w = !perm && wipeOf(c); if(w){ botWipeResolve(c, w); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && rampOf(c); if(r){ botRampResolve(c, r); return; } } // KI verbessern (04.12.2026)
@@ -3839,7 +3861,7 @@ function heurMain2(){
   });
   botTutor(reserve); // KI verbessern (04.12.2026)
   botWheel(reserve); // KI verbessern (12.12.2026)
-  botZenith(reserve); botLivingDeath(reserve); // KI verbessern (12.12.2026)
+  botZenith(reserve); botLivingDeath(reserve); botCopySpell(reserve); // KI verbessern (12.12.2026)
   botPlaneswalkers(); // Nacht 29.11.2026
   botActivate(reserve);
   botCycle(reserve); // KI verbessern (01.12.2026)
@@ -17196,7 +17218,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.12-5";
+const APP_VERSION = "2026.12.12-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

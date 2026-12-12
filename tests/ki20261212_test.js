@@ -328,6 +328,25 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     libB('A', 'Bombe', 'C', 'D', 'E'); ev('withBot("bot", () => botCastHeur(BOT.hand.find(c => c.n === "Consult the Star Charts"), "Test"))'); await wait(30);
     check(ev('BOT.hand.filter(c => /^(A|Bombe|C|D)$/.test(c.n)).length') === 1 && ev('BOT.library[0].n') === 'E', `Consult the Star Charts: eine Karte genommen, Rest unten (${ev('BOT.hand.map(c => c.n).join(",")')} / oben ${ev('BOT.library[0].n')})`); }
 
+  // --- Paket 10: Chaos Warp, Deem Inferior ---
+  // 42: Chaos Warp – mein Drache wird eingemischt; oben liegt ein Spontanzauber → nichts kommt ins Spiel
+  reset(); { lands(3, 'Basic Land — Mountain'); real('Chaos Warp'); mine('Drache', 'Creature — Dragon', 'Flying', '{4}{R}{R}', 6, 6, 6);
+    ev('S.library = [newCard({n:"Blitz", type:"Instant", o:"", img:null})]; commit()'); ev('Math.__r = Math.random; Math.random = () => 0.99');
+    ev('withBot("bot", () => botEotPlays())'); await wait(50); ev('Math.random = Math.__r');
+    check(ev('S.library.some(c => c.n === "Drache")') && !ev('S.bf.some(c => c.n === "Drache")'), `Chaos Warp: Drache in meiner Bibliothek (${ev('S.library.map(c => c.n).join(",")')})`);
+    check(ev('BOT.gy.some(c => c.n === "Chaos Warp")'), 'Chaos Warp: gewirkt'); }
+  // 43: Deem Inferior – mein Drache als zweite Karte in die Bibliothek
+  reset(); { lands(4, 'Basic Land — Island'); real('Deem Inferior'); mine('Drache', 'Creature — Dragon', 'Flying', '{4}{R}{R}', 6, 6, 6);
+    ev('S.library = ["Oben", "Unten"].map(n => newCard({n, type:"Instant", o:"", img:null})); commit()');
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50); // Hexerei: im eigenen Zug
+    check(ev('S.library.map(c => c.n).join(",")') === 'Oben,Drache,Unten', `Deem Inferior: Drache an zweiter Stelle (${ev('S.library.map(c => c.n).join(",")')})`); }
+
+  // 44: Irenicus's Vile Duplication – Token-Kopie des KI-Drachen mit Fliegen, nicht legendär
+  reset(); { lands(4, 'Basic Land — Island'); real('Irenicus\'s Vile Duplication'); kiCr('Grosser Drache', 'Legendary Creature — Dragon', '{4}{R}{R}', 6, 6, 6);
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    const k = ev('JSON.stringify(BOT.bf.filter(c => c.tok && c.n === "Grosser Drache").map(c => [c.type, kwHas(c, "flying")]))');
+    check(k === '[["Creature — Dragon",true]]', `Irenicus's Vile Duplication: nicht legendäre Kopie mit Fliegen (${k})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();
