@@ -252,6 +252,62 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   // Karte ohne Text stört ritualOf nicht (Fehler aus draft_test)
   reset(); { w.__x = ev('newCard')({n:'Leer', type:'Instant', o:'', img:null}); check(ev('withBot("bot", () => ritualOf(window.__x))') === null, 'ritualOf: Spontanzauber ohne Text → kein Ritual, kein Absturz'); }
 
+  // --- Paket 7: Harrow, Dust to Dust, Green Sun's Zenith, Living Death ---
+  // 31: Harrow – opfert ein getapptes Land, holt zwei Standardländer ungetappt
+  reset(); { lands(3, 'Basic Land — Forest'); real('Harrow'); ev('BOT.library = [1, 2, 3].map(i => newCard({n:"Wald " + i, type:"Basic Land — Forest", o:"", img:null}))');
+    ev('withBot("bot", () => botCastHeur(window.__h, "Test"))'); await wait(30);
+    check(ev('BOT.bf.filter(isLand).length') === 4 && ev('BOT.bf.filter(c => isLand(c) && !c.tap).length') === 2, `Harrow: 3 − 1 + 2 = 4 Länder, 2 ungetappt (${ev('BOT.bf.filter(isLand).length')}/${ev('BOT.bf.filter(c => isLand(c) && !c.tap).length')})`); }
+  reset(); { lands(3, 'Basic Land — Forest'); real('Harrow'); ev('BOT.library = [newCard({n:"Wald", type:"Basic Land — Forest", o:"", img:null})]');
+    check(!ev('withBot("bot", () => castPlan(window.__h))'), 'Harrow: nicht mit nur einem Standardland in der Bibliothek'); }
+  // 32: Dust to Dust – zwei meiner Artefakte
+  reset(); { lands(3, 'Basic Land — Plains'); real('Dust to Dust'); mine('Stein A', 'Artifact', '{T}: Add {C}{C}.', '{2}', 2); mine('Stein B', 'Artifact', '{T}: Add {C}{C}.', '{2}', 2); mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    ev('withBot("bot", () => botCastHeur(window.__h, "Test"))'); await wait(30);
+    check(ev('S.ex.filter(c => /Stein/.test(c.n)).length') === 2 && ev('S.bf.some(c => c.n === "Bär A")'), `Dust to Dust: beide Steine verbannt (${ev('S.ex.map(c => c.n).join(",")')})`); }
+  // 33: Green Sun's Zenith – holt die beste grüne Kreatur, X nur so gross wie nötig, kommt in die Bibliothek zurück
+  reset(); { lands(6, 'Basic Land — Forest'); real('Green Sun\'s Zenith');
+    ev('BOT.library = [newCard({n:"Grüner Riese", type:"Creature — Giant", o:"Trample", mc:"{3}{G}", cmc:4, pw:6, tg:6, img:null}), newCard({n:"Roter Drache", type:"Creature — Dragon", o:"Flying", mc:"{3}{R}", cmc:4, pw:5, tg:5, img:null}), newCard({n:"Elf", type:"Creature — Elf", o:"", mc:"{G}", cmc:1, pw:1, tg:1, img:null})]');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.some(c => c.n === "Grüner Riese")'), `Green Sun's Zenith: Grüner Riese im Spiel (${ev('BOT.bf.map(c => c.n).join(",")')})`);
+    check(ev('BOT.library.some(c => c.n === "Green Sun\'s Zenith")') && !ev('BOT.gy.some(c => c.n === "Green Sun\'s Zenith")'), 'Green Sun\'s Zenith: zurück in die Bibliothek');
+    check(ev('BOT.bf.filter(c => isLand(c) && c.tap).length') === 5, `Green Sun's Zenith: X = 4 (5 Länder getappt: ${ev('BOT.bf.filter(c => isLand(c) && c.tap).length')})`); }
+  // 34: Living Death – drei grosse KI-Kreaturen im Friedhof, meine zwei Bären im Spiel
+  reset(); { lands(5, 'Basic Land — Swamp'); real('Living Death'); mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Bär B', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    ev('for(let i = 0; i < 3; i++) BOT.gy.push(newCard({n:"Toter Riese " + i, type:"Creature — Giant", o:"", mc:"{5}{B}", cmc:6, pw:6, tg:6, img:null}))');
+    w.__g = ev('newCard')({n:'Mein Toter', type:'Creature — Elf', o:'', mc:'{G}', cmc:1, pw:1, tg:1, img:null}); ev('S.gy.push(window.__g); commit()');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.filter(c => /^Toter Riese/.test(c.n)).length') === 3, `Living Death: drei Riesen der KI zurück (${ev('BOT.bf.map(c => c.n).join(",")')})`);
+    check(ev('S.gy.filter(c => /^Bär/.test(c.n)).length') === 2 && ev('S.bf.some(c => c.n === "Mein Toter")'), `Living Death: meine Bären im Friedhof, mein Elf im Spiel (${ev('S.bf.map(c => c.n).join(",")')})`); }
+  reset(); { lands(5, 'Basic Land — Swamp'); real('Living Death'); kiCr('KI-Riese', 'Creature — Giant', '{5}{G}', 6, 6, 6);
+    ev('withBot("bot", () => botLivingDeath())'); await wait(30);
+    check(ev('BOT.hand.some(c => c.n === "Living Death")'), 'Living Death: nicht, wenn die KI dabei verliert');
+    ev('BOT.bf = BOT.bf.filter(c => c.n !== "KI-Riese")'); mine('Riese', 'Creature — Giant', '', '{5}{G}', 6, 6, 6);
+    ev('withBot("bot", () => botLivingDeath())'); await wait(30);
+    check(ev('S.gy.some(c => c.n === "Riese")'), 'Living Death: als einseitiger Brettwischer gegen meinen Riesen'); }
+
+  // --- Paket 8: Flashfreeze, Force of Vigor, Fire Magic, Victimize ---
+  // 35: Flashfreeze kontert rote und grüne Zauber, keine blauen
+  reset(); { const cm = (o) => ev(`counterMatch(${JSON.stringify(OD['Flashfreeze'])}, ${JSON.stringify(o)})`);
+    check(cm({type:'Creature', mc:'{1}{G}', cmc:2}) && cm({type:'Instant', mc:'{R}', cmc:1}) && !cm({type:'Instant', mc:'{U}', cmc:1}), 'Flashfreeze: grün und rot ja, blau nein'); }
+  // 36: Force of Vigor – im fremden Zug gratis mit grüner Karte; zerstört zwei meiner Artefakte/Verzauberungen
+  reset(); { real('Force of Vigor'); handC('Grün', 'Creature — Elf', '{G}', 1); mine('Stein', 'Artifact', '{T}: Add {C}{C}.', '{2}', 2); mine('Kranz', 'Enchantment', '', '{2}{G}', 3);
+    const rem = ev('withBot("bot", () => aeRemOf(window.__h))'); check(rem && rem.n === 2, 'Force of Vigor: als Artefakt-/Verzauberungs-Removal mit zwei Zielen erkannt');
+    check(!ev('withBot("bot", () => castPlan(window.__h))'), 'Force of Vigor: im eigenen Zug nicht gratis');
+    ev('TURN = {active:me.id, n:31, starter:me.id, phase:2}'); const p = ev('withBot("bot", () => { const p = castPlan(window.__h); return p && p.pitch && p.pitch.n; })');
+    check(p === 'Grün', `Force of Vigor: im fremden Zug gratis mit der grünen Karte (${p})`);
+    lands(4, 'Basic Land — Forest'); // für einen 2-Mana-Stein wirft die KI keine Karte ab (Schwelle 4), bezahlt aber mit Mana
+    ev('withBot("bot", () => botEotPlays())'); await wait(50);
+    check(ev('S.gy.filter(c => /Stein|Kranz/.test(c.n)).length') === 2, `Force of Vigor: Stein und Kranz zerstört (${ev('S.gy.map(c => c.n).join(",")')})`); }
+  // 37: Fire Magic – mit 3 Mana Stufe Fira (2 Schaden): meine 2/2 sterben, KI-3/3 lebt
+  reset(); { lands(3, 'Basic Land — Mountain'); real('Fire Magic'); mine('Bär A', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Bär B', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); kiCr('KI-Ogre', 'Creature — Ogre', '{2}{R}', 3, 3, 3);
+    const t = ev('withBot("bot", () => { const w = wipeOf(window.__h); return w && w.n + "/" + w.tierX; })'); check(t === '2/2', `Fire Magic: Stufe Fira (${t})`);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.gy.filter(c => /^Bär/.test(c.n)).length') === 2 && ev('BOT.bf.some(c => c.n === "KI-Ogre")') && ev('BOT.bf.filter(c => isLand(c) && c.tap).length') === 3, `Fire Magic: beide Bären tot, KI-Ogre lebt, 3 Mana bezahlt (${ev('BOT.bf.filter(c => isLand(c) && c.tap).length')})`); }
+  // 38: Victimize – opfert den Token, zwei Riesen kommen getappt zurück
+  reset(); { lands(3, 'Basic Land — Swamp'); real('Victimize'); kiCr('Diener', 'Creature — Servo', '', 0, 1, 1); w.__b.tok = true;
+    ev('for(let i = 0; i < 2; i++) BOT.gy.push(newCard({n:"Toter Riese " + i, type:"Creature — Giant", o:"Trample", mc:"{5}{B}", cmc:6, pw:6, tg:6, img:null}))');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.filter(c => /^Toter Riese/.test(c.n) && c.tap).length') === 2 && !ev('BOT.bf.some(c => c.n === "Diener")'), `Victimize: zwei Riesen getappt im Spiel, Diener geopfert (${ev('BOT.bf.map(c => c.n + (c.tap ? "*" : "")).join(",")')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();

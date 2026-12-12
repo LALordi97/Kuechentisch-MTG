@@ -69,7 +69,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   reset(); lands(3); ev('BOT.library = [newCard({n:"Bär", type:"Creature — Bear", o:""})]'); hand('Rampant Growth', 'Sorcery', O['Rampant Growth'], '{1}{U}', 2);
   m2(); check(ev('BOT.hand.some(c => c.n === "Rampant Growth")'), 'kein Standardland in der Bibliothek: keine Rampe');
   // R6: rampOf erkennt Zauber mit Zusatzkosten (Harrow) und Mehrsatz-Texte (Many Partings) nicht
-  check(!ev(`rampOf(newCard({n:"H", type:"Instant", o:${JSON.stringify(O['Harrow'])}}))`) && !ev(`rampOf(newCard({n:"M", type:"Sorcery", o:${JSON.stringify(O['Many Partings'])}}))`), 'rampOf: Harrow und Many Partings nicht');
+  check(!!ev(`rampOf(newCard({n:"H", type:"Instant", o:${JSON.stringify(O['Harrow'])}}))`) && !ev(`rampOf(newCard({n:"M", type:"Sorcery", o:${JSON.stringify(O['Many Partings'])}}))`), 'rampOf: Harrow ja (Landopfer zahlt castPlan, 12.12.2026), Many Partings nicht');
 
   // Artefakt-/Verzauberungs-Removal (Kartentext aus oracle_decks.json)
   const myP = (n, type, o, x = {}) => { w.__p = ev('newCard')({n, type, o, img:null, cmc:2, ...x}); ev('S.bf.push(window.__p); commit()'); return w.__p; };

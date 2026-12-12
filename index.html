@@ -2405,8 +2405,10 @@ function planPayment(mc, extraGeneric = 0){
 const isFreeSpell = c => /rather than pay this spell's mana cost/i.test(c.o || "");
 function freePlan(c){
   if(!isFreeSpell(c)) return null;
-  if(/exile a blue card/i.test(c.o || "")){
-    const pitch = BOT.hand.find(x => x !== c && /\{U\}/.test(x.mc || ""));
+  if(/^If it's not your turn, you may exile/im.test(c.o || "") && typeof TURN !== "undefined" && TURN.active === BOT_ID) return null; // Force of Vigor/Negation nur im fremden Zug (KI verbessern 12.12.2026)
+  const pc = (String(c.o || "").match(/exile an? (white|blue|black|red|green) card from your hand/i) || [])[1];
+  if(pc){ const sym = {white:"W", blue:"U", black:"B", red:"R", green:"G"}[pc.toLowerCase()];
+    const pitch = BOT.hand.find(x => x !== c && colorsOfMc(x.mc).includes(sym));
     return pitch ? {srcs:[], life: /pay 1 life/i.test(c.o) ? 1 : 0, free:true, pitch} : null;
   }
   if(/if you control a commander/i.test(c.o || "") && !BOT.bf.some(x => x.cmdr)) return null;
@@ -2434,6 +2436,7 @@ function botAddlCost(c){
   const m = noReminder(String((c && c.o) || "")).match(BOT_ADDL_RE); if(!m || typeof BOT === "undefined" || !BOT) return null;
   if(m[1].toLowerCase() === "discard"){ if(!/^card$/i.test(m[2])) return false; const d = botWorstCard(c); return d ? {discard:d} : false; }
   const types = m[2].split(/\s+or\s+/).map(t => t.trim().toLowerCase());
+  if(m[2].toLowerCase() === "land"){ const r = rampOf(c); return r && r.n >= 2 && !r.hand && !r.split && BOT.library.filter(r.want).length >= 2 && BOT.bf.some(isLand) ? {sacLand:true} : false; } // Harrow: lohnt nur mit zwei neuen Ländern (KI verbessern 12.12.2026)
   if(!types.every(t => ["creature", "artifact", "enchantment"].includes(t))) return false; // Länder u. a.: die KI opfert nicht
   const fod = BOT.bf.filter(x => x !== c && types.some(t => new RegExp("\\b" + t + "\\b", "i").test(x.type || "")) && (x.tok || threatScore(x) <= 3) && !(isCreature(x) && x.eq == null && BOT.bf.some(y => y.eq === x.u)))
     .sort((a, b) => (a.tok ? -1 : 0) - (b.tok ? -1 : 0) || threatScore(a) - threatScore(b));
@@ -2441,6 +2444,7 @@ function botAddlCost(c){
 }
 function castPlan(c, extra = 0){
   const ac = botAddlCost(c); if(ac === false) return null;
+  if(c && c._tierX) extra += c._tierX; // Fire Magic (KI verbessern 12.12.2026)
   const p = castPlan0(c, extra); if(p && ac) p.addl = ac;
   return p;
 }
@@ -2529,14 +2533,15 @@ function payPlan(p){
   if(p.ritual){ const {r, plan, exile} = p.ritual; delete p.ritual; // Rituale (KI verbessern 12.12.2026): zuerst das Ritual
     if(exile){ BOT.hand.splice(BOT.hand.indexOf(r), 1); BOT.ex.push(r); botLog(`verbannt ${r.n} aus der Hand für Mana`); }
     else { castFromHand(r, plan); BOT.gy.push(r); botLog(`wirkt ${r.n} für Mana`); } }
-  if(p.addl){ const a = p.addl; delete p.addl; // Zusatzkosten (KI verbessern 12.12.2026)
-    if(a.sac && BOT.bf.includes(a.sac)){ botToZone(a.sac, "gy"); botLog(`opfert ${a.sac.n} als Zusatzkosten`); }
-    if(a.discard && BOT.hand.includes(a.discard)){ BOT.hand.splice(BOT.hand.indexOf(a.discard), 1); BOT.gy.push(a.discard); botLog(`wirft ${a.discard.n} als Zusatzkosten ab`); } }
   p.srcs.forEach(c => {
     c.tap = true;
     const abil = ((c.o || "").match(/\{T\}[^:\n]*:/) || [""])[0];
     if(!isLand(c) && /sacrifice/i.test(abil)) botToZone(c, "gy");
   });
+  if(p.addl){ const a = p.addl; delete p.addl; // Zusatzkosten (KI verbessern 12.12.2026); nach dem Tappen, damit Harrow ein getapptes Land opfert
+    if(a.sacLand){ const l = BOT.bf.filter(isLand).sort((x, y) => (y.tap ? 1 : 0) - (x.tap ? 1 : 0) || (/\bBasic\b/.test(y.type || "") ? 1 : 0) - (/\bBasic\b/.test(x.type || "") ? 1 : 0))[0]; if(l){ botToZone(l, "gy"); botLog(`opfert ${l.n} als Zusatzkosten`); } }
+    if(a.sac && BOT.bf.includes(a.sac)){ botToZone(a.sac, "gy"); botLog(`opfert ${a.sac.n} als Zusatzkosten`); }
+    if(a.discard && BOT.hand.includes(a.discard)){ BOT.hand.splice(BOT.hand.indexOf(a.discard), 1); BOT.gy.push(a.discard); botLog(`wirft ${a.discard.n} als Zusatzkosten ab`); } }
   BOT.life -= p.life || 0;
   if(p.pitch){ BOT.hand.splice(BOT.hand.indexOf(p.pitch), 1); BOT.ex.push(p.pitch); botLog(`verbannt ${p.pitch.n} für die alternative Bezahlung`); }
   if(p.convoke){ p.convoke.forEach(x => { x.tap = true; }); botLog(`Convoke: tappt ${p.convoke.map(x => x.n).join(", ")}`); } // KI verbessern (10.12.2026)
@@ -2556,7 +2561,7 @@ function counterMatch(counter, spell){
   if((k = rest.match(/^ with mana value (\d+)( or less| or greater)?/i))){ const v = spell.cmc || 0, n = +k[1]; if(k[2] ? (/less/.test(k[2]) ? v > n : v < n) : v !== n) return false; }
   if((k = rest.match(/^ if it'?s (white|blue|black|red|green)/i))){ const col = {white:"W", blue:"U", black:"B", red:"R", green:"G"}[k[1].toLowerCase()]; if(!colorsOfMc(spell.mc).includes(col)) return false; }
   if(/^ that targets\b/i.test(rest)) return false;
-  if((k = q.match(/^(white|blue|black|red|green) /))){ const col = {white:"W", blue:"U", black:"B", red:"R", green:"G"}[k[1]]; if(!colorsOfMc(spell.mc).includes(col)) return false; }
+  if((k = q.match(/^(white|blue|black|red|green)(?: or (white|blue|black|red|green))? /))){ const CM = {white:"W", blue:"U", black:"B", red:"R", green:"G"}; if(![k[1], k[2]].filter(Boolean).some(x => colorsOfMc(spell.mc).includes(CM[x]))) return false; } // «red or green spell» (Flashfreeze, KI verbessern 12.12.2026)
   if(/noncreature/.test(q)) return !isCreature(spell);
   if(/creature/.test(q)) return isCreature(spell);
   if(/instant or sorcery/.test(q)) return /\b(Instant|Sorcery)\b/.test(spell.type || "");
@@ -2909,6 +2914,9 @@ function heurResolve(c, opts = {}){
   { const r = !perm && reanOf(c); if(r){ botReanResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && tutorOf(c); if(r){ botTutorResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && wheelOf(c); if(r){ botWheelResolve(c, r); return; } } // KI verbessern (12.12.2026)
+  { const r = !perm && zenithOf(c); if(r){ botZenithResolve(c, r); return; } } // KI verbessern (12.12.2026)
+  if(!perm && livingDeathOf(c)){ botLivingDeathResolve(c); return; } // KI verbessern (12.12.2026)
+  if(!perm && victimizeOf(c)){ botVictimizeResolve(c); return; } // KI verbessern (12.12.2026)
   { const r = !perm && digOf(c); if(r){ botDigResolve(c, r); return; } } // KI verbessern (11.12.2026): Selektionszauber
   { const r = !perm && impulseOf(c); if(r){ botImpulseResolve(c, r); return; } } // KI verbessern (11.12.2026): Impulse-Ziehen
   const rem = perm ? etbRemoval(c) : removalOf(c);
@@ -2984,7 +2992,8 @@ function botCastHeur(c, why, opts = {}){
   botLog(`${isPermanentType(c) ? "spielt" : "wirkt"} ${c.n}${why ? " – " + why : ""}`);
   if(cascadeN(c)) botCascade(c); // KI verbessern (05.12.2026)
   heurResolve(c, opts);
-  if(!isPermanentType(c)) BOT.gy.push(c);
+  if(c._toLib){ delete c._toLib; BOT.library.push(c); BOT.library = shuffle(BOT.library); } // Green Sun's Zenith (KI verbessern 12.12.2026)
+  else if(!isPermanentType(c)) BOT.gy.push(c);
   else if(!removalOf(c) && !etbRemoval(c) && !isCreature(c) && !isLand(c) && c.o && !/^\{T\}: Add/.test(c.o) && /Planeswalker/.test(c.type) && !botPwAbilities(c).length) botLog(`(${c.n}: Fähigkeiten bitte selbst im Blick behalten)`);
   return true;
 }
@@ -3148,6 +3157,7 @@ function wipeOf(c){
   if(!c || isPermanentType(c)) return null;
   const o = noReminder(xo(c)).split("\n").filter(l => !BOT_LESS_RE.test(l.trim())).join(" ").trim(); let m; // Kostenzeile (Blasphemous Act) stört nicht (KI verbessern 11.12.2026)
   if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each non-?([A-Z][a-z]+) creature\.?$/))){ const not = m[2]; return {kind:"damage", n:+m[1], hits:x => isCreature(x) && !typeMatch(x, not)}; } // Breath Weapon, auch als Spontanzauber (KI verbessern 11.12.2026)
+  { const t = botTierWipe(c); if(t !== undefined) return t; } // Fire Magic (KI verbessern 12.12.2026)
   if(isInstant(c)) return null;
   { const sp = botWipeSpecial(c); if(sp !== undefined) return sp; } // Vicious Rivalry, Day of Black Sun, Ruinous Ultimatum, Farewell, Austere Command, Culling Ritual, Kindred Dominance, Olivia's Wrath (KI verbessern 12.12.2026)
   if((m = o.match(BOT_SKIES_RE))){ const e = c._dlX != null ? c._dlX : botSkiesE(+m[1]); return e != null ? botSkiesW(e) : null; } // Wrath of the Skies (KI verbessern 12.12.2026)
@@ -3182,6 +3192,17 @@ function botSkiesE(xmax){
 }
 /* KI verbessern (12.12.2026): weitere Brettwischer mit Wahl – die KI wählt X, die Modi bzw. den Kreaturentyp mit dem besten Abtausch (Wert meiner minus ihrer Verluste);
    gewählt wird in der Hand, beim Wirken festgehalten (c._dlX für X, c._wipeSel für Modi/Typ). undefined = keine solche Karte. */
+/* KI verbessern (12.12.2026): Tiered-Brettwischer (Fire Magic) – die KI wählt die beste bezahlbare Stufe; Zusatzkosten über c._tierX in castPlan */
+function botTierWipe(c){
+  const o = noReminder(String((c && c.o) || "")); if(!/^Tiered\b/m.test(o)) return undefined;
+  const tiers = [...o.matchAll(/^• [A-Za-z' ]+ — \{(\d+)\} — [^.]*? deals (\d+) damage to each creature\.$/gm)].map(m => ({cost:+m[1], n:+m[2]}));
+  if(tiers.length < 2) return null;
+  const mk = t => ({kind:"damage", n:t.n, tierX:t.cost, hits:x => isCreature(x)});
+  if(c._tierX != null){ const t = tiers.find(x => x.cost === c._tierX); return t ? mk(t) : null; }
+  if(typeof S === "undefined" || !S || !Array.isArray(S.bf) || typeof BOT === "undefined" || !BOT || !Array.isArray(BOT.bf)) return null;
+  let best = null, bv = -Infinity; for(const t of tiers){ if(!planPayment(costOf(c), t.cost)) continue; const w = mk(t), v = wipeNet(w); if(v > bv){ bv = v; best = w; } }
+  return best;
+}
 const wipeNet = w => { const val = l => l.reduce((a, x) => a + threatScore(x) + 1, 0); return val(wipeMine(w).filter(x => wipeKills(w, x))) - val(wipeOwnAll(w).filter(x => wipeKills(w, x))) - (w.life || 0) * 0.5; };
 const BOT_WIPE_TYPES = {artifacts:"Artifact", enchantments:"Enchantment", creatures:"Creature"};
 function botWipeSpecial(c){
@@ -3242,8 +3263,8 @@ function botWrath(){
   }
   if(!best) return false;
   if(best.w.n != null && (best.w.life || best.w.perms || best.w.xWant != null)) best.c._dlX = best.w.n; // Toxic Deluge u. a.: X festhalten (KI verbessern 12.12.2026)
-  if(best.w.sel !== undefined) best.c._wipeSel = best.w.sel; if(best.w.xWant != null) best.c._xWant = best.w.xWant;
-  if(!botCastHeur(best.c, "Brettwischer")){ delete best.c._dlX; delete best.c._wipeSel; delete best.c._xWant; return false; }
+  if(best.w.sel !== undefined) best.c._wipeSel = best.w.sel; if(best.w.xWant != null) best.c._xWant = best.w.xWant; if(best.w.tierX != null) best.c._tierX = best.w.tierX;
+  if(!botCastHeur(best.c, "Brettwischer")){ delete best.c._dlX; delete best.c._wipeSel; delete best.c._xWant; delete best.c._tierX; return false; }
   delete best.c._xWant;
   return true;
 }
@@ -3254,7 +3275,7 @@ function botWipeResolve(c, w){
   mine.forEach(x => moveCard(x.u, z)); own.forEach(x => botToZone(x, z));
   if(typeof BOTS !== "undefined") botIds().filter(i => i !== BOT_ID && BOTS[i].active !== false).forEach(i => withBot(i, () => { wipeOwnAll(w).filter(x => wipeKills(w, x)).forEach(x => botToZone(x, z)); botChanged(); }));
   botLog(`${c.n}: ${mine.length ? mine.map(x => x.n).join(", ") : "keine deiner Kreaturen"} ${z === "ex" ? "verbannt" : "stirbt"}${own.length ? `; eigene: ${own.map(x => x.n).join(", ")}` : ""}`);
-  delete c._dlX; delete c._wipeSel; // Wahl gilt nur für dieses Wirken (KI verbessern 12.12.2026)
+  delete c._dlX; delete c._wipeSel; delete c._tierX; // Wahl gilt nur für dieses Wirken (KI verbessern 12.12.2026)
   botChanged(); commit();
 }
 function heurPrecombat(){
@@ -3320,7 +3341,7 @@ function botEotPlays(){
   if(!BOT || !BOT.active) return 0;
   let n = 0, guard = 0;
   while(guard++ < 10){
-    if(!manaUnits().length) break;
+    if(!manaUnits().length && !BOT.hand.some(c => isInstant(c) && freePlan(c))) break; // Gratis-Zauber (Force of Vigor) auch ohne Mana
     const rems = BOT.hand.filter(c => isInstant(c) && !isPermanentType(c) && removalOf(c) && !botCastLocked(c)).sort((a, b) => (a.cmc || 0) - (b.cmc || 0));
     let done = false;
     for(const c of rems){
@@ -3330,6 +3351,9 @@ function botEotPlays(){
       if(botCastHeur(c, `am Ende deines Zuges, gegen ${t.n}`)){ n++; done = true; break; }
     }
     if(done) continue;
+    { const ae = BOT.hand.filter(c => isInstant(c) && aeRemOf(c) && !botCastLocked(c)).map(c => { const r = aeRemOf(c), p = castPlan(c); if(!p) return null; // KI verbessern (12.12.2026): Artefakt-/Verzauberungs-Removal im fremden Zug
+        const t = bestTarget(S.bf.filter(x => !x.fd && myTargetable(x, c) && r.fits(x) && !(r.kind === "destroy" && kwHas(x, "indestructible"))), null, aeScore); return t && aeScore(t) >= (p.free ? 4 : 2.5) ? {c, t} : null; }).find(Boolean);
+      if(ae && botCastHeur(ae.c, `am Ende deines Zuges, gegen ${ae.t.n}`)){ n++; continue; } }
     const flash = BOT.hand.filter(c => isInstant(c) && isPermanentType(c) && !isLand(c) && castPlan(c)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
     if(flash && botCastHeur(flash, "am Ende deines Zuges (Flash)")){ n++; continue; }
     const dr = BOT.hand.filter(c => isInstant(c) && !isPermanentType(c) && drawCount(c) && !removalOf(c) && !counterMatch(c, {type:"Creature"}) && castPlan(c)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
@@ -3487,7 +3511,7 @@ function botHasteCast(res = 0){
 const RAMP_RE = /^Search your library for (a|an|up to two|two) (basic land|land|[A-Z][a-z]+(?:, [A-Z][a-z]+)*,? or [A-Z][a-z]+|[A-Z][a-z]+) cards?, (?:reveal (?:it|that card|those cards), )?(put (?:it|that card|them|those cards) onto the battlefield( tapped)?|put one onto the battlefield tapped and the other into your hand|put (?:it|that card|them) into your hand), then shuffle\.?$/;
 function rampOf(c){
   if(!c || isPermanentType(c)) return null;
-  const m = noReminder(String(c.o || "")).replace(/\s*\n\s*/g, " ").trim().replace(/^If you have no land cards in hand, you may reveal your hand rather than pay this spell's mana cost\.\s*/, "").match(RAMP_RE); if(!m) return null;
+  const m = noReminder(String(c.o || "")).split("\n").filter(l => !BOT_ADDL_RE.test(l.trim())).join("\n").replace(/\s*\n\s*/g, " ").trim().replace(/^If you have no land cards in hand, you may reveal your hand rather than pay this spell's mana cost\.\s*/, "").match(RAMP_RE); if(!m) return null;
   const n = /two/.test(m[1]) ? 2 : 1, d = m[3];
   const want = m[2] === "basic land" ? (x => isLand(x) && /\bBasic\b/.test(x.type || "")) : m[2] === "land" ? isLand : (() => { const ts = m[2].split(/,\s*(?:or\s+)?|\s+or\s+/).filter(Boolean); return x => isLand(x) && ts.some(t => new RegExp(`\\b${t}\\b`).test(x.type || "")); })();
   return {n, want, split:/put one onto the battlefield tapped and the other/.test(d), hand:/into your hand$/.test(d) && !/the other/.test(d), tapped:!!m[4] || /tapped/.test(d)};
@@ -3528,8 +3552,10 @@ function botRampResolve(c, r){
 const AE_REM_RE = /^(Destroy|Exile) target (artifact or enchantment|artifact|enchantment)( you don't control)?\.(?: (?:Its controller gains (\d+) life|[A-Z][^.]*? deals (\d+) damage to that artifact's controller)\.)?$/;
 function aeRemOf(c){
   if(!c || isPermanentType(c)) return null;
-  const lines = noReminder(xo(c)).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^Overload\b/i.test(l) && !/^If an opponent controls an? [A-Z][a-z]+ and you control an? [A-Z][a-z]+, you may cast this spell without paying its mana cost\.?$/.test(l));
+  const lines = noReminder(xo(c)).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^Overload\b/i.test(l) && !/rather than pay this spell's mana cost\.?$/i.test(l) && !/^If an opponent controls an? [A-Z][a-z]+ and you control an? [A-Z][a-z]+, you may cast this spell without paying its mana cost\.?$/.test(l));
   if(lines.length !== 1) return null;
+  if(/^Destroy up to two target artifacts and\/or enchantments\.$/.test(lines[0])) return {kind:"destroy", n:2, fits:x => !isLand(x) && /\b(Artifact|Enchantment)\b/.test(x.type || ""), gain:0, dmg:0}; // Force of Vigor (KI verbessern 12.12.2026)
+  { const k = lines[0].match(/^(Destroy|Exile) two target (artifacts|enchantments)\.$/); if(k){ const ty = k[2] === "artifacts" ? "Artifact" : "Enchantment"; return {kind:k[1].toLowerCase(), n:2, fits:x => !isLand(x) && new RegExp("\\b" + ty + "\\b").test(x.type || ""), gain:0, dmg:0}; } } // Dust to Dust (KI verbessern 12.12.2026)
   const m = lines[0].match(AE_REM_RE); if(!m) return null;
   const ty = m[2].toLowerCase();
   return {kind:m[1].toLowerCase(), fits:x => !isLand(x) && ((/artifact/.test(ty) && /\bArtifact\b/.test(x.type || "")) || (/enchantment/.test(ty) && /\bEnchantment\b/.test(x.type || ""))), gain:m[4] ? +m[4] : 0, dmg:m[5] ? +m[5] : 0};
@@ -3554,6 +3580,7 @@ function botAeRemoval(reserve = 0){
   return done;
 }
 function botAeResolve(c, rem){
+  if(rem.n > 1){ const r1 = {...rem, n:1, gain:0, dmg:0}; for(let i = 0; i < rem.n; i++) botAeResolve(c, r1); return; } // zwei Ziele (Dust to Dust)
   const t = bestTarget(S.bf.filter(x => !x.fd && myTargetable(x) && rem.fits(x) && !(rem.kind === "destroy" && kwHas(x, "indestructible"))), null, aeScore);
   if(!t){ botLog(`${c.n}: kein Ziel`); return; }
   if(!botPayWard(t, c.n, true)) return;
@@ -3703,6 +3730,67 @@ function botWheelResolve(c, r){
   botLog(`${c.n}: alle ${r.shuffle ? "mischen Hand und Friedhof in die Bibliothek" : "werfen die Hand ab"} und ziehen ${n}`);
   botChanged(); commit();
 }
+/* KI verbessern (12.12.2026): Green Sun's Zenith / Finale of Devastation – grösste lohnende Kreatur mit Manawert ≤ X direkt ins Spiel; X nur so gross wie nötig (c._xWant) */
+function zenithOf(c){
+  if(!c || isPermanentType(c)) return null; const o = noReminder(String(c.o || "")).trim();
+  if(/^Search your library for a green creature card with mana value X or less, put it onto the battlefield, then shuffle\. Shuffle [^.]+ into its owner's library\.$/.test(o)) return {green:true, toLib:true, gy:false};
+  if(/^Search your library and\/or graveyard for a creature card with mana value X or less and put it onto the battlefield\. If you search your library this way, shuffle\./.test(o)) return {green:false, toLib:false, gy:true};
+  return null;
+}
+function zenithPool(r, xmax){ return [...BOT.library, ...(r.gy ? BOT.gy : [])].filter(x => isCreature(x) && (x.cmc || 0) <= xmax && (!r.green || colorsOfMc(x.mc).includes("G"))); }
+function botZenith(reserve = 0){
+  for(const c of BOT.hand.filter(zenithOf)){
+    if(botCastLocked(c)) continue; const r = zenithOf(c), xmax = botXMax(c); if(!xmax) continue;
+    const t = zenithPool(r, xmax).sort((a, b) => threatScore(b) - threatScore(a) || (b.cmc || 0) - (a.cmc || 0))[0]; if(!t || threatScore(t) < 3) continue;
+    if(manaUnits().length - ((c.cmc || 0) + (t.cmc || 0)) < reserve && threatScore(t) < 5) continue;
+    c._xWant = Math.max(1, t.cmc || 0); c._zt = t.u;
+    const ok = botCastHeur(c, `holt ${t.n}`); delete c._xWant; if(ok) return true; delete c._zt;
+  }
+  return false;
+}
+function botZenithResolve(c, r){
+  const pool = zenithPool(r, c.lastX || 0); const t = pool.find(x => x.u === c._zt) || pool.sort((a, b) => threatScore(b) - threatScore(a))[0]; delete c._zt;
+  if(t){ const z = BOT.library.includes(t) ? BOT.library : BOT.gy; z.splice(z.indexOf(t), 1); t.sick = true; t.tap = false; BOT.bf.push(t); botEnterState(t); botLog(`${c.n}: ${t.n} kommt ins Spiel`); botEtb(t); }
+  else botLog(`${c.n}: nichts gefunden`);
+  BOT.library = shuffle(BOT.library); if(r.toLib) c._toLib = true;
+  botChanged(); commit();
+}
+/* KI verbessern (12.12.2026): Living Death – nur, wenn der Tausch Friedhof gegen Spielfeld der KI klar mehr bringt als mir; nur ohne entfernte Mitspieler */
+const LIVING_DEATH_RE = /^Each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield\.$/;
+const livingDeathOf = c => !!c && !isPermanentType(c) && LIVING_DEATH_RE.test(noReminder(String(c.o || "")).trim());
+function livingDeathGain(){ const val = l => l.reduce((a, x) => a + threatScore(x) + 1, 0); return (val(BOT.gy.filter(isCreature)) - val(BOT.bf.filter(isCreature))) - (val(S.gy.filter(isCreature)) - val(myCreatures())); }
+function botLivingDeath(reserve = 0){
+  if(Object.keys(others).some(id => id !== me.id && !isBotId(id) && others[id] && !others[id].off)) return false;
+  const c = BOT.hand.find(x => livingDeathOf(x) && castPlan(x) && !botCastLocked(x)); if(!c || livingDeathGain() < 6) return false;
+  return botCastHeur(c, "Friedhof gegen Spielfeld");
+}
+function botLivingDeathResolve(c){
+  const myBack = S.gy.filter(isCreature), ownBack = BOT.gy.filter(isCreature);
+  myBack.forEach(x => moveCard(x.u, "ex")); ownBack.forEach(x => { BOT.gy.splice(BOT.gy.indexOf(x), 1); });
+  myCreatures().forEach(x => moveCard(x.u, "gy")); BOT.bf.filter(isCreature).forEach(x => botToZone(x, "gy"));
+  myBack.forEach(x => moveCard(x.u, "bf")); ownBack.forEach(x => { x.sick = true; x.tap = false; BOT.bf.push(x); botEnterState(x); });
+  botLog(`${c.n}: ${ownBack.length} Kreaturen der KI und ${myBack.length} deiner Kreaturen kommen zurück`);
+  botChanged(); commit();
+}
+/* KI verbessern (12.12.2026): Victimize – zwei lohnende Kreaturen aus dem eigenen Friedhof (zusammen Wert ≥ 8) gegen eine billige eigene (Token, Wert ≤ 3) */
+const VICTIMIZE_RE = /^Choose two target creature cards in your graveyard\. Sacrifice a creature\. If you do, return the chosen cards to the battlefield tapped\.$/;
+const victimizeOf = c => !!c && !isPermanentType(c) && VICTIMIZE_RE.test(noReminder(String(c.o || "")).trim());
+function victimPlan(){
+  const fod = BOT.bf.filter(x => isCreature(x) && (x.tok || threatScore(x) <= 3)).sort((a, b) => (a.tok ? -1 : 0) - (b.tok ? -1 : 0) || threatScore(a) - threatScore(b))[0];
+  const two = BOT.gy.filter(isCreature).sort((a, b) => threatScore(b) - threatScore(a)).slice(0, 2);
+  return fod && two.length === 2 && two.reduce((a, x) => a + threatScore(x), 0) >= 8 ? {fod, two} : null;
+}
+function botVictimize(reserve = 0){
+  const c = BOT.hand.find(x => victimizeOf(x) && castPlan(x) && !botCastLocked(x)); if(!c || !victimPlan()) return false;
+  if(manaUnits().length - (c.cmc || 0) < reserve && victimPlan().two.reduce((a, x) => a + threatScore(x), 0) < 12) return false;
+  return botCastHeur(c, "zwei Kreaturen zurück");
+}
+function botVictimizeResolve(c){
+  const p = victimPlan(); if(!p){ botLog(`${c.n}: kein Opfer oder keine zwei Ziele`); return; }
+  botToZone(p.fod, "gy"); botLog(`${c.n}: opfert ${p.fod.n}`);
+  p.two.forEach(t => { BOT.gy.splice(BOT.gy.indexOf(t), 1); t.sick = true; t.tap = true; BOT.bf.push(t); botEnterState(t); t.tap = true; botEtb(t); });
+  botLog(`${c.n}: ${p.two.map(x => x.n).join(" und ")} kommen getappt ins Spiel`); botChanged(); commit();
+}
 function botTutorResolve(c, r){
   const t = tutorPick(r); BOT.library = shuffle(BOT.library);
   if(r.loss){ BOT.life -= r.loss; }
@@ -3721,6 +3809,7 @@ function heurMain2(){
   botRamp(reserve); // KI verbessern (04.12.2026)
   botAeRemoval(reserve); // KI verbessern (04.12.2026)
   botReanimate(reserve); // KI verbessern (04.12.2026)
+  botVictimize(reserve); // KI verbessern (12.12.2026)
   let guard = 0;
   while(guard++ < 25){
     const avail = manaUnits().length;
@@ -3745,6 +3834,7 @@ function heurMain2(){
   });
   botTutor(reserve); // KI verbessern (04.12.2026)
   botWheel(reserve); // KI verbessern (12.12.2026)
+  botZenith(reserve); botLivingDeath(reserve); // KI verbessern (12.12.2026)
   botPlaneswalkers(); // Nacht 29.11.2026
   botActivate(reserve);
   botCycle(reserve); // KI verbessern (01.12.2026)
@@ -17091,7 +17181,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.12-3";
+const APP_VERSION = "2026.12.12-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
