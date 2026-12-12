@@ -2335,7 +2335,36 @@ function manaUnits(){
     const cols = srcColors(c);
     for(let i = 0; i < n; i++) units.push({c, cols});
   });
+  if(BOT_VIRT) units.push(...BOT_VIRT); // Rituale (KI verbessern 12.12.2026)
   return units;
+}
+/* KI verbessern (12.12.2026): Rituale der KI (Dark Ritual, Cabal Ritual, Rite of Flame, Seething Song, Pyretic/Desperate Ritual, Simian/Elvish Spirit Guide) –
+   nur, um damit einen anderen Zauber bezahlbar zu machen: castPlan probiert ein Ritual aus der Hand, wenn das Mana sonst nicht reicht; payPlan wirkt es zuerst */
+let BOT_VIRT = null;
+function ritualOf(r){
+  if(!r || isLand(r)) return null;
+  const lines = noReminder(String(r.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^Splice onto /i.test(l));
+  let m;
+  if(lines.length === 1 && (m = lines[0].match(/^Exile this card from your hand: Add (\{[WUBRGC]\})\.$/))) return {add:[m[1][1]], cost:"", exile:true};
+  if(!/\b(Instant|Sorcery)\b/.test(r.type || "") || isPermanentType(r)) return null;
+  if(!(m = lines[0].match(/^Add ((?:\{[WUBRGC]\})+)(, then add \{([WUBRGC])\} for each card named ([^.]+?) in each graveyard)?\.$/))) return null;
+  let add = m[1].match(/[WUBRGC]/g);
+  if(m[2]){ const k = [BOT.gy, ...(typeof S !== "undefined" && S && Array.isArray(S.gy) ? [S.gy] : [])].reduce((a, g) => a + g.filter(x => x.n === m[4]).length, 0); for(let i = 0; i < k; i++) add.push(m[3]); }
+  for(const l of lines.slice(1)){ const t = l.match(/^Threshold — Add ((?:\{[WUBRGC]\})+) instead if there are seven or more cards in your graveyard\.$/); if(!t) return null; if(BOT.gy.length >= 7) add = t[1].match(/[WUBRGC]/g); }
+  if(lines.length > 1 && !lines.slice(1).every(l => /^Threshold — /.test(l))) return null;
+  return {add, cost:costOf(r), exile:false};
+}
+function botRitualPlan(c, extra = 0){
+  if(BOT_VIRT || !c || isLand(c) || ritualOf(c) || !(BOT.hand.includes(c) || BOT.cz.includes(c))) return null;
+  for(const r of BOT.hand){
+    if(r === c) continue; const rm = ritualOf(r); if(!rm || (!rm.exile && botCastLocked(r))) continue;
+    const rp = rm.exile ? {srcs:[], life:0} : planPayment(rm.cost); if(!rp) continue;
+    const tapped = rp.srcs.filter(x => !x.tap); tapped.forEach(x => { x.tap = true; });
+    BOT_VIRT = rm.add.map(col => ({c:{n:r.n, o:"", virt:true}, cols:[col]}));
+    let p; try{ p = planPayment(costOf(c), extra); } finally { BOT_VIRT = null; tapped.forEach(x => { x.tap = false; }); }
+    if(p){ p.srcs = p.srcs.filter(x => !x.virt); p.ritual = {r, plan:rp, exile:rm.exile}; return p; }
+  }
+  return null;
 }
 const costOf = c => c.payMc != null ? c.payMc : (c.mc || (c.cmc ? "{" + c.cmc + "}" : ""));
 function parseCost(mc){
@@ -2396,7 +2425,7 @@ function castPlan(c, extra = 0){
   extra -= botCostLess(c); // KI verbessern (11.12.2026)
   const xn = botXn(c);
   if(!xn){ const kc = botKickCost(c); if(kc){ const pk = planPayment(costOf(c) + kc, extra); c._kick = !!pk; if(pk) return pk; } } // KI verbessern (10.12.2026): Kicker, wenn bezahlbar
-  if(!xn) return planPayment(costOf(c), extra) || botDelvePlan(c, extra) || botConvokePlan(c, extra) || freePlan(c);
+  if(!xn) return planPayment(costOf(c), extra) || botDelvePlan(c, extra) || botConvokePlan(c, extra) || freePlan(c) || botRitualPlan(c, extra); // Rituale (KI verbessern 12.12.2026)
   const k = botXMax(c, extra); if(!k) return freePlan(c); // KI verbessern (10.12.2026): X-Zauber nie mit X = 0, sondern mit dem grössten bezahlbaren X
   c.lastX = k; return planPayment(costOf(c), extra + k * xn);
 }
@@ -2473,6 +2502,9 @@ function xo(c){
   return o.replace(/\bX\b/g, String(k || 0));
 }
 function payPlan(p){
+  if(p.ritual){ const {r, plan, exile} = p.ritual; delete p.ritual; // Rituale (KI verbessern 12.12.2026): zuerst das Ritual
+    if(exile){ BOT.hand.splice(BOT.hand.indexOf(r), 1); BOT.ex.push(r); botLog(`verbannt ${r.n} aus der Hand für Mana`); }
+    else { castFromHand(r, plan); BOT.gy.push(r); botLog(`wirkt ${r.n} für Mana`); } }
   p.srcs.forEach(c => {
     c.tap = true;
     const abil = ((c.o || "").match(/\{T\}[^:\n]*:/) || [""])[0];
@@ -3064,10 +3096,35 @@ function wipeOf(c){
   const o = noReminder(xo(c)).split("\n").filter(l => !BOT_LESS_RE.test(l.trim())).join(" ").trim(); let m; // Kostenzeile (Blasphemous Act) stört nicht (KI verbessern 11.12.2026)
   if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each non-?([A-Z][a-z]+) creature\.?$/))){ const not = m[2]; return {kind:"damage", n:+m[1], hits:x => isCreature(x) && !typeMatch(x, not)}; } // Breath Weapon, auch als Spontanzauber (KI verbessern 11.12.2026)
   if(isInstant(c)) return null;
+  if((m = o.match(BOT_SKIES_RE))){ const e = c._dlX != null ? c._dlX : botSkiesE(+m[1]); return e != null ? botSkiesW(e) : null; } // Wrath of the Skies (KI verbessern 12.12.2026)
+  if(BOT_DELUGE_RE.test(o)){ const x = c._dlX != null ? c._dlX : botDelugeX(c); return x > 0 ? {kind:"shrink", n:x, life:x, hits:x => isCreature(x)} : null; } // Toxic Deluge (KI verbessern 12.12.2026)
   if((m = o.match(/^(Destroy|Exile) all (non-?([A-Za-z]+) )?creatures\.(?: They can't be regenerated\.)?$/i))){ const not = m[3] && !/^token$/i.test(m[3]) ? m[3][0].toUpperCase() + m[3].slice(1).toLowerCase() : null; return {kind:m[1].toLowerCase(), hits:x => isCreature(x) && !(not && typeMatch(x, not))}; }
   if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each creature\.?$/i))) return {kind:"damage", n:+m[1], hits:x => isCreature(x)};
   if((m = o.match(/^All creatures get -(\d+)\/-(\d+) until end of turn\.?$/i))) return {kind:"shrink", n:+m[2], hits:x => isCreature(x)};
   return null;
+}
+/* KI verbessern (12.12.2026): Toxic Deluge – «As an additional cost …, pay X life. All creatures get -X/-X»: die KI wählt das X mit dem besten Abtausch
+   (mein Verlust minus ihrer, je bezahltem Leben ein halber Punkt Abzug), zahlt höchstens bis 3 Leben übrig; beim Wirken in c._dlX festgehalten */
+const BOT_DELUGE_RE = /^As an additional cost to cast this spell, pay X life\.\s*All creatures get -X\/-X until end of turn\.?$/i;
+function botDelugeX(c){
+  if(typeof S === "undefined" || !S || !Array.isArray(S.bf) || typeof BOT === "undefined" || !BOT || !Array.isArray(BOT.bf)) return 0;
+  const mine = myCreatures(), own = BOT.bf.filter(isCreature), max = Math.min(BOT.life - 3, Math.max(0, ...mine.map(x => kwHas(x, "indestructible") ? 0 : tough(x))));
+  const val = l => l.reduce((a, x) => a + threatScore(x) + 1, 0);
+  let best = 0, bv = 0;
+  for(let x = 1; x <= max; x++){ const v = val(mine.filter(y => tough(y) <= x)) - val(own.filter(y => tough(y) <= x)) - x * 0.5; if(v > bv){ bv = v; best = x; } }
+  return best;
+}
+/* KI verbessern (12.12.2026): Wrath of the Skies – X Energie, die KI zahlt E ≤ X (bester Abtausch über alle Artefakte, Kreaturen und Verzauberungen, nicht nur Kreaturen) */
+const BOT_SKIES_RE = /^You get (\d+) \{E\}, then you may pay any amount of \{E\}\. Destroy each artifact, creature, and enchantment with mana value less than or equal to the amount of \{E\} paid this way\.?$/;
+const botSkiesW = e => ({kind:"destroy", n:e, perms:true, hits:x => /\b(Artifact|Creature|Enchantment)\b/.test(x.type || "") && (x.cmc || 0) <= e});
+const wipeMine = w => w.perms ? S.bf.filter(x => !x.fd && !isLand(x)) : myCreatures();
+const wipeOwnAll = w => BOT.bf.filter(x => w.perms ? !isLand(x) : isCreature(x));
+function botSkiesE(xmax){
+  if(typeof S === "undefined" || !S || !Array.isArray(S.bf) || typeof BOT === "undefined" || !BOT || !Array.isArray(BOT.bf)) return null;
+  const val = l => l.reduce((a, x) => a + threatScore(x) + 1, 0);
+  let best = null, bv = -Infinity;
+  for(let e = 0; e <= xmax; e++){ const w = botSkiesW(e); const v = val(wipeMine(w).filter(x => wipeKills(w, x))) - val(wipeOwnAll(w).filter(x => wipeKills(w, x))); if(v > bv){ bv = v; best = e; } }
+  return best;
 }
 function wipeKills(w, x){
   if(!w.hits(x)) return false;
@@ -3083,21 +3140,24 @@ function botWrath(){
   let best = null;
   for(const c of cands){
     const w = wipeOf(c);
-    const mine = myCreatures().filter(x => wipeKills(w, x)), own = BOT.bf.filter(x => isCreature(x) && wipeKills(w, x));
+    const mine = wipeMine(w).filter(x => wipeKills(w, x)), own = wipeOwnAll(w).filter(x => wipeKills(w, x));
     const myPow = myCreatures().reduce((a, x) => a + Math.max(0, power(x)), 0);
-    const gain = val(mine) - val(own);
+    const gain = val(mine) - val(own) - (w.life || 0) * 0.5;
     const pressed = myPow >= BOT.life && mine.length > 0;
     if(!(mine.length >= 2 && gain >= 6) && !(pressed && gain > 0)) continue;
     if(!best || gain > best.gain) best = {c, w, gain};
   }
   if(!best) return false;
-  return botCastHeur(best.c, "Brettwischer");
+  if(best.w.life || best.w.perms) best.c._dlX = best.w.n; // Toxic Deluge: X festhalten (KI verbessern 12.12.2026)
+  if(!botCastHeur(best.c, "Brettwischer")){ delete best.c._dlX; return false; }
+  return true;
 }
 function botWipeResolve(c, w){
+  if(w.life){ BOT.life -= w.life; botLog(`${c.n}: zahlt ${w.life} Leben (X = ${w.n})`); } // Toxic Deluge (KI verbessern 12.12.2026)
   const z = w.kind === "exile" ? "ex" : "gy";
-  const mine = myCreatures().filter(x => wipeKills(w, x)), own = BOT.bf.filter(x => isCreature(x) && wipeKills(w, x));
+  const mine = wipeMine(w).filter(x => wipeKills(w, x)), own = wipeOwnAll(w).filter(x => wipeKills(w, x));
   mine.forEach(x => moveCard(x.u, z)); own.forEach(x => botToZone(x, z));
-  if(typeof BOTS !== "undefined") botIds().filter(i => i !== BOT_ID && BOTS[i].active !== false).forEach(i => withBot(i, () => { BOT.bf.filter(x => isCreature(x) && wipeKills(w, x)).forEach(x => botToZone(x, z)); botChanged(); }));
+  if(typeof BOTS !== "undefined") botIds().filter(i => i !== BOT_ID && BOTS[i].active !== false).forEach(i => withBot(i, () => { wipeOwnAll(w).filter(x => wipeKills(w, x)).forEach(x => botToZone(x, z)); botChanged(); }));
   botLog(`${c.n}: ${mine.length ? mine.map(x => x.n).join(", ") : "keine deiner Kreaturen"} ${z === "ex" ? "verbannt" : "stirbt"}${own.length ? `; eigene: ${own.map(x => x.n).join(", ")}` : ""}`);
   botChanged(); commit();
 }
@@ -16875,7 +16935,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.11-5";
+const APP_VERSION = "2026.12.12-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
