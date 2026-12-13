@@ -2973,6 +2973,8 @@ function heurResolve(c, opts = {}){
   { const r = !perm && regrowOf(c); if(r){ botRegrowResolve(c, r); return; } } // KI verbessern (13.12.2026)
   { const r = !perm && tapSpellOf(c); if(r){ botTapResolve(c, r); return; } } // KI verbessern (13.12.2026)
   if(!perm && CRYPT_RE.test(noReminder(String(c.o || "")).trim())){ botCryptResolve(c); return; } // KI verbessern (13.12.2026)
+  if(!perm && RECLAIM_RE.test(noReminder(String(c.o || "")).trim())){ botReclaimResolve(c); return; } // KI verbessern (13.12.2026)
+  { const n = !perm && lifeSpellOf(c); if(n){ BOT.life += n; botLog(`${c.n}: erhält ${n} Leben (Leben ${BOT.life})`); botChanged(); return; } } // KI verbessern (13.12.2026)
   if(!perm && practicedOf(c)){ botPracticedResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && ENTOMB_RE.test(noReminder(String(c.o || "")).trim())){ botEntombResolve(c); return; } // KI verbessern (13.12.2026)
   { const r = !perm && tutorOf(c); if(r){ botTutorResolve(c, r); return; } } // KI verbessern (04.12.2026)
@@ -3600,10 +3602,14 @@ function botHasteCast(res = 0){
 const RAMP_RE = /^Search your library for (a|an|up to two|two) (basic land|land|[A-Z][a-z]+(?:, [A-Z][a-z]+)*,? or [A-Z][a-z]+|[A-Z][a-z]+) cards?, (?:reveal (?:it|that card|those cards), )?(put (?:it|that card|them|those cards) onto the battlefield( tapped)?|put one onto the battlefield tapped and the other into your hand|put (?:it|that card|them) into your hand), then shuffle\.?$/;
 function rampOf(c){
   if(!c || isPermanentType(c)) return null;
-  const m = noReminder(String(c.o || "")).split("\n").filter(l => !BOT_ADDL_RE.test(l.trim())).join("\n").replace(/\s*\n\s*/g, " ").trim().replace(/^If you have no land cards in hand, you may reveal your hand rather than pay this spell's mana cost\.\s*/, "").match(RAMP_RE); if(!m) return null;
+  let t0 = noReminder(String(c.o || "")).split("\n").filter(l => !BOT_ADDL_RE.test(l.trim())).join("\n").replace(/\s*\n\s*/g, " ").trim().replace(/^If you have no land cards in hand, you may reveal your hand rather than pay this spell's mana cost\.\s*/, "");
+  const sacLand = /^Sacrifice a land\.\s+/.test(t0); if(sacLand) t0 = t0.replace(/^Sacrifice a land\.\s+/, ""); // Roiling Regrowth (KI verbessern 13.12.2026)
+  const food = /\s+Create a Food token\.$/.test(t0); if(food) t0 = t0.replace(/\s+Create a Food token\.$/, ""); // Many Partings (KI verbessern 13.12.2026)
+  const m = t0.match(RAMP_RE); if(!m) return null;
   const n = /two/.test(m[1]) ? 2 : 1, d = m[3];
   const want = m[2] === "basic land" ? (x => isLand(x) && /\bBasic\b/.test(x.type || "")) : m[2] === "land" ? isLand : (() => { const ts = m[2].split(/,\s*(?:or\s+)?|\s+or\s+/).filter(Boolean); return x => isLand(x) && ts.some(t => new RegExp(`\\b${t}\\b`).test(x.type || "")); })();
-  return {n, want, split:/put one onto the battlefield tapped and the other/.test(d), hand:/into your hand$/.test(d) && !/the other/.test(d), tapped:!!m[4] || /tapped/.test(d)};
+  if(sacLand && n < 2) return null; // nur mit Nettogewinn
+  return {n, want, split:/put one onto the battlefield tapped and the other/.test(d), hand:/into your hand$/.test(d) && !/the other/.test(d), tapped:!!m[4] || /tapped/.test(d), sacLand, food};
 }
 function botRampPick(list, k){ // Farbbedarf der Hand: Standardland mit der meistgebrauchten Farbe zuerst
   const need = {}; BOT.hand.forEach(c => (String(c.mc || "").toUpperCase().match(/[WUBRG]/g) || []).forEach(x => need[x] = (need[x] || 0) + 1));
@@ -3622,12 +3628,15 @@ function botRamp(reserve = 0){
     const r = rampOf(c); if(!BOT.hand.includes(c) || botCastLocked(c)) continue;
     if(r.hand && BOT.hand.some(isLand)) continue; // nur auf die Hand: erst, wenn keine Länder mehr da sind
     if(!BOT.library.some(r.want)) continue;
+    if(r.sacLand && (BOT.library.filter(r.want).length < 2 || !lands)) continue; // Roiling Regrowth: nur mit zwei Standardländern in der Bibliothek (KI verbessern 13.12.2026)
     if(manaUnits().length - (c.cmc || 0) < reserve && lands >= 4) continue;
     if(botCastHeur(c, "sucht Länder")) done = true;
   }
   return done;
 }
 function botRampResolve(c, r){
+  if(r.sacLand){ const l = BOT.bf.filter(isLand).sort((x, y) => (y.tap ? 1 : 0) - (x.tap ? 1 : 0) || (/\bBasic\b/.test(y.type || "") ? 1 : 0) - (/\bBasic\b/.test(x.type || "") ? 1 : 0))[0]; if(l){ botToZone(l, "gy"); botLog(`${c.n}: opfert ${l.n}`); } } // Roiling Regrowth (KI verbessern 13.12.2026)
+  if(r.food) botTokens("Food", 1); // Many Partings (KI verbessern 13.12.2026)
   const got = botRampPick(BOT.library.filter(r.want), r.n);
   got.forEach(l => BOT.library.splice(BOT.library.indexOf(l), 1));
   const toBf = r.hand ? [] : r.split ? got.slice(0, 1) : got, toHand = r.hand ? got : r.split ? got.slice(1) : [];
@@ -3722,6 +3731,34 @@ function botReanResolve(c, r){
   if(r.food) botTokens("Food", 1);
   botEnterState(t); botLog(`${c.n}: ${t.n} kommt aus dem Friedhof ins Spiel${r.minus ? " (mit einer -1/-1-Marke)" : ""}${r.loss ? `, verliert ${t.cmc || 0} Leben` : ""}`);
   botEtb(t); botChanged(); commit();
+}
+/* KI verbessern (13.12.2026): Splendid Reclamation – alle Länder aus dem eigenen Friedhof getappt zurück, ab zwei Ländern dort */
+const RECLAIM_RE = /^Return all land cards from your graveyard to the battlefield( tapped)?\.$/;
+function botReclaim(reserve = 0){
+  const c = BOT.hand.find(x => !isPermanentType(x) && RECLAIM_RE.test(noReminder(String(x.o || "")).trim()) && castPlan(x) && !botCastLocked(x)); if(!c) return false;
+  const k = BOT.gy.filter(isLand).length; if(k < 2 || manaUnits().length - (c.cmc || 0) < reserve) return false;
+  return botCastHeur(c, `${k} Länder aus dem Friedhof`);
+}
+function botReclaimResolve(c){
+  const tapped = !!noReminder(String(c.o || "")).trim().match(RECLAIM_RE)[1], l = BOT.gy.filter(isLand);
+  l.forEach(x => { BOT.gy.splice(BOT.gy.indexOf(x), 1); x.tap = tapped; BOT.bf.push(x); });
+  botLog(`${c.n}: ${l.length ? l.map(x => x.n).join(", ") + " ins Spiel" + (tapped ? " (getappt)" : "") : "keine Länder im Friedhof"}`); botChanged(); commit();
+}
+/* KI verbessern (13.12.2026): Lebenszauber nur bei wenig Leben (Feed the Clan mit Ferocious, Weather the Storm ohne Storm-Kopien) */
+function lifeSpellOf(c){
+  if(!c || isPermanentType(c)) return 0;
+  const lines = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^Storm\b/i.test(l));
+  const m = lines[0] && lines[0].match(/^You gain (\d+) life\.$/); if(!m) return 0;
+  if(lines.length === 1) return +m[1];
+  const f = lines.length === 2 && lines[1].match(/^Ferocious — You gain (\d+) life instead if you control a creature with power 4 or greater\.$/);
+  if(f) return typeof BOT !== "undefined" && BOT && Array.isArray(BOT.bf) && BOT.bf.some(x => isCreature(x) && power(x) >= 4) ? +f[1] : +m[1];
+  return 0;
+}
+function botLifeSpell(reserve = 0){
+  if(BOT.life > 8) return false;
+  const c = BOT.hand.filter(x => lifeSpellOf(x) && castPlan(x) && !botCastLocked(x)).sort((a, b) => lifeSpellOf(b) - lifeSpellOf(a))[0]; if(!c) return false;
+  if(manaUnits().length - (c.cmc || 0) < reserve && BOT.life > 4) return false;
+  return botCastHeur(c, "wenig Leben");
 }
 /* KI verbessern (13.12.2026): Crypt Incursion – verbannt die Kreaturenkarten in meinem Friedhof (ab drei, oder ab einer, wenn ich Wiederbelebung habe könnte), 3 Leben je Karte */
 const CRYPT_RE = /^Exile all creature cards from target player's graveyard\. You gain (\d+) life for each card exiled this way\.$/;
@@ -4012,7 +4049,7 @@ function heurMain2(){
   botEntomb(reserve); // KI verbessern (13.12.2026)
   botReanimate(reserve); // KI verbessern (04.12.2026)
   botRegrow(reserve); // KI verbessern (13.12.2026)
-  botCrypt(reserve); // KI verbessern (13.12.2026)
+  botCrypt(reserve); botReclaim(reserve); botLifeSpell(reserve); // KI verbessern (13.12.2026)
   botVictimize(reserve); // KI verbessern (12.12.2026)
   let guard = 0;
   while(guard++ < 25){
@@ -17396,7 +17433,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.13-5";
+const APP_VERSION = "2026.12.13-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

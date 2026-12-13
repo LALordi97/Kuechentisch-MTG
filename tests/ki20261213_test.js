@@ -291,6 +291,31 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     ev('withBot("bot", () => heurPrecombat())'); await wait(50);
     check(ev('BOT.hand.some(c => c.n === "Practiced Offense")'), 'Practiced Offense: nicht mit nur einer Kreatur'); }
 
+  // 33: Roiling Regrowth (Land opfern, zwei Standardländer getappt), Many Partings (Land auf die Hand, Food)
+  reset(); { lands(3, 'Basic Land — Forest'); real('Roiling Regrowth'); ev('BOT.library = [newCard({n:"Wald A", type:"Basic Land — Forest", o:"", img:null}), newCard({n:"Insel A", type:"Basic Land — Island", o:"", img:null}), newCard({n:"Bär", type:"Creature — Bear", o:"", img:null})]');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.filter(isLand).length') === 4 && ev('BOT.gy.filter(isLand).length') === 1 && ev('BOT.bf.filter(c => /Wald A|Insel A/.test(c.n) && c.tap).length') === 2, `Roiling Regrowth: ein Land geopfert, zwei getappt ins Spiel (${ev('BOT.bf.map(c => c.n + (c.tap ? "*" : "")).join(",")')})`); }
+  reset(); { lands(3, 'Basic Land — Forest'); real('Roiling Regrowth'); ev('BOT.library = [newCard({n:"Wald A", type:"Basic Land — Forest", o:"", img:null})]');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Roiling Regrowth")'), 'Roiling Regrowth: nicht mit nur einem Standardland in der Bibliothek'); }
+  reset(); { lands(3, 'Basic Land — Forest'); real('Many Partings'); ev('BOT.library = [newCard({n:"Wald A", type:"Basic Land — Forest", o:"", img:null})]');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Wald A")') && ev('BOT.bf.some(c => /Food/.test(c.n))'), `Many Partings: Wald auf die Hand und Food (${ev('BOT.hand.map(c => c.n).join(",")')})`); }
+
+  // 34: Splendid Reclamation ab zwei Ländern im Friedhof
+  reset(); { lands(4, 'Basic Land — Forest'); real('Splendid Reclamation'); for(let i = 0; i < 3; i++) ev(`BOT.gy.push(newCard({n:"Altland${i}", type:"Land", o:"", img:null}))`);
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.filter(c => /Altland/.test(c.n) && c.tap).length') === 3, `Splendid Reclamation: drei Länder getappt zurück (${ev('BOT.bf.map(c => c.n).join(",")')})`); }
+
+  // 35: Feed the Clan nur bei wenig Leben, mit Ferocious 10
+  reset(); { lands(2, 'Basic Land — Forest'); real('Feed the Clan');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Feed the Clan")'), 'Feed the Clan: nicht bei 20 Leben'); }
+  reset(); { lands(2, 'Basic Land — Forest'); real('Feed the Clan'); ev('BOT.life = 6'); kiCre('Riese', 5, 5);
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.life') === 16, `Feed the Clan: 10 Leben mit Ferocious (${ev('BOT.life')})`); }
+  reset(); { real('Weather the Storm'); check(ev('withBot("bot", () => lifeSpellOf(BOT.hand[0]))') === 3, 'Weather the Storm: 3 Leben (ohne Storm-Kopien)'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();
