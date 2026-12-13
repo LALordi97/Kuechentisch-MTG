@@ -2584,11 +2584,14 @@ function removalOf(c){
     if(typeof S === "undefined" || !S || !Array.isArray(S.bf) || typeof BOT === "undefined" || !BOT) return null;
     const mineMin = Math.min(...myCreatures().map(threatScore)), own = BOT.bf.filter(isCreature), ownMin = own.length ? Math.min(...own.map(x => x.tok ? 0 : threatScore(x))) : -1;
     return myCreatures().length && ownMin < mineMin ? {kind:"edict", all:true} : null; }
-  if((m = o.match(/([Dd]estroy|[Ee]xile) target non-?(black|white|blue|red|green|artifact|[A-Z][a-z]+) creature\b/))) return {kind: m[1].toLowerCase(), not: m[2]}; // KI verbessern (11.12.2026): «target nonblack creature» (Snuff Out, Doom Blade)
+  if((m = o.match(/([Dd]estroy|[Ee]xile) target non-?(black|white|blue|red|green|artifact|[A-Z][a-z]+|legendary|outlaw|token) creature\b/))) return {kind: m[1].toLowerCase(), not: m[2]}; // «nonlegendary» (Cast Down), «non-outlaw» (Shoot the Sheriff; KI verbessern 13.12.2026)
+  if((m = o.match(/deals (\d+) damage to target (white|blue|black|red|green) or (white|blue|black|red|green) creature( or planeswalker)?\b/i))) return {kind:"damage", amount:+m[1], pw:!!m[4], cols:[COLS[m[2].toLowerCase()], COLS[m[3].toLowerCase()]]}; // Essence Burn (KI verbessern 13.12.2026)
+  if((m = o.match(/^[A-Z][^.]*? deals damage (?:to (any target|target creature) )?equal to the number of creatures you control(?: to (any target|target creature))?\./))){ const n = typeof BOT !== "undefined" && BOT && Array.isArray(BOT.bf) ? BOT.bf.filter(isCreature).length : 0; if(!n) return null; const tg = m[1] || m[2]; return {kind:"damage", amount:n, face:/any/i.test(tg), pw:/any/i.test(tg)}; } // Massive Raid, Ultimate Alliance (KI verbessern 13.12.2026) // KI verbessern (11.12.2026): «target nonblack creature» (Snuff Out, Doom Blade)
   if((m = o.match(/(destroy|exile) target (creature or planeswalker|creature|nonland permanent|permanent|artifact or creature|attacking creature)( with mana value (\d+) or less)?/i))) return {kind: m[1].toLowerCase(), any: /permanent/i.test(m[2]), attacking: /attacking/i.test(m[2]), pw: /planeswalker/i.test(m[2]), mvMax: m[4] != null ? +m[4] : undefined};
   if((m = o.match(/deals (\d+) damage to (target creature|any target|target creature or planeswalker)/i))) return {kind:"damage", amount:+m[1], face: /any/i.test(m[2]), pw: /any|planeswalker/i.test(m[2])};
   if((m = o.match(/target creature gets -(\d+)\/-(\d+)/i))) return {kind:"damage", amount:+m[2], shrink:true};
   if(/return target (creature|nonland permanent)[^.]* to its owner's hand/i.test(o)) return {kind:"bounce"};
+  if(/return target nontoken creature to its owner's hand/i.test(o)) return {kind:"bounce", not:"token"}; // Soothing of Sméagol (KI verbessern 13.12.2026)
   if(/target (player|opponent) sacrifices a creature|each opponent sacrifices a creature/i.test(o)) return {kind:"edict"};
   if(/^Target opponent exiles a creature they control and their graveyard\.$/i.test(o.trim())) return {kind:"edict", exile:true, gy:true}; // Strategic Betrayal (KI verbessern 12.12.2026)
   return null;
@@ -2621,7 +2624,17 @@ function botEvoke(){
 function etbRemoval(c){ return /when [^.]* enters[^.]*?(?:(destroy|exile) (up to one )?(?:other )?(?:another )?target|deals \d+ damage to (?:any target|target creature)|target creature gets -\d+\/-\d+|return target (?:creature|nonland permanent)[^.]* to its owner's hand)/i.test(c.o || "") ? removalOf(c) : null; } // KI verbessern (01.12.2026): auch Schaden, -N/-N, Zurückschicken
 const isDiscard = c => /reveals? (their|his or her) hand[^.]*\. you choose/i.test(c.o || "") || /target (player|opponent) reveals[^.]*hand/i.test(c.o || "");
 const drawCount = c => { const m = xo(c).match(/draws? (a|one|two|three|four|\d+) cards?/i); if(!m) return 0; return ({a:1, one:1, two:2, three:3, four:4})[m[1].toLowerCase()] || parseInt(m[1], 10) || 1; };
-const burnFace = c => { const m = xo(c).match(/deals (\d+) damage to (any target|each opponent|target player|target opponent|target player or planeswalker)/i); return m && (/^each opponent$/i.test(m[2]) || meTargetable()) ? +m[1] : 0; };
+const burnFace = c => { const m = xo(c).match(/deals (\d+) damage to (any target|each opponent|target player|target opponent|target player or planeswalker)/i); if(!m){ const v = botVarFace(c); return v && (v.each || meTargetable()) ? v.n : 0; } return m && (/^each opponent$/i.test(m[2]) || meTargetable()) ? +m[1] : 0; };
+/* KI verbessern (13.12.2026): Brand mit gezähltem Schaden – Goblin War Strike (Goblins der KI), Price of Progress (je Spieler 2 × nichtstandard Länder; nur, wenn ich deutlich mehr abbekomme und die KI nicht stirbt) */
+const PRICE_RE = /^[A-Z][^.]*? deals damage to each player equal to twice the number of nonbasic lands that player controls\.$/;
+const nonbasicN = bf => (bf || []).filter(x => x && !x.fd && isLand(x) && !/\bBasic\b/.test(x.type || "")).length;
+function botVarFace(c){
+  if(!c || typeof BOT === "undefined" || !BOT || !Array.isArray(BOT.bf) || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return null;
+  const o = noReminder(xo(c)).trim(); let m;
+  if((m = o.match(/^[A-Z][^.]*? deals damage to target player or planeswalker equal to the number of ([A-Z][a-z]+?)s you control\.$/))){ const t = m[1]; const n = BOT.bf.filter(x => isCreature(x) && typeMatch(x, t)).length; return n ? {n} : null; }
+  if(PRICE_RE.test(o)){ const me = 2 * nonbasicN(S.bf), own = 2 * nonbasicN(BOT.bf); return me - own >= 2 && BOT.life > own + 2 ? {n:me, each:true, own} : null; }
+  return null;
+}
 /* Fluchsicher: ich (I Am Untouchable, «You have hexproof») und meine bleibenden Karten – die KI wählt sie nicht als Ziel */
 const UNTOUCH_RE = /^You and permanents you control have hexproof\.?$/im;
 function meTargetable(){ return !(typeof S !== "undefined" && S && ([...(S.bf || []).filter(x => !x.fd), ...archActive()].some(x => UNTOUCH_RE.test(x.o || "") || /^You have hexproof\b/im.test(x.o || "")))); }
@@ -2739,7 +2752,7 @@ function remFits(rem, inCombat = false){
     if(rem.mvMax != null && (x.cmc || 0) > rem.mvMax) return false; // «with mana value N or less» (KI verbessern 10.12.2026)
     if(rem.col && !colorsOfMc(x.mc).includes(rem.col)) return false;
     if(rem.cols && !rem.cols.some(k => colorsOfMc(x.mc).includes(k))) return false; // «target green or white creature» (KI verbessern 12.12.2026) // «target blue permanent» (KI verbessern 11.12.2026)
-    if(rem.not){ const col = {black:"B", white:"W", blue:"U", red:"R", green:"G"}[rem.not.toLowerCase()]; if(col ? colorsOfMc(x.mc).includes(col) : /^artifact$/i.test(rem.not) ? /\bArtifact\b/.test(x.type || "") : typeMatch(x, rem.not)) return false; } // «non-X creature» (KI verbessern 11.12.2026)
+    if(rem.not){ const col = {black:"B", white:"W", blue:"U", red:"R", green:"G"}[rem.not.toLowerCase()]; if(col ? colorsOfMc(x.mc).includes(col) : /^artifact$/i.test(rem.not) ? /\bArtifact\b/.test(x.type || "") : /^legendary$/i.test(rem.not) ? /\bLegendary\b/.test(x.type || "") : /^token$/i.test(rem.not) ? !!x.tok : /^outlaw$/i.test(rem.not) ? ["Assassin", "Mercenary", "Pirate", "Rogue", "Warlock"].some(t => typeMatch(x, t)) : typeMatch(x, rem.not)) return false; } // legendary/token/outlaw (KI verbessern 13.12.2026) // «non-X creature» (KI verbessern 11.12.2026)
     if(isPwOnly(x)){ if(rem.kind === "damage") return !rem.shrink && (x.c || 0) <= archDmg(rem.amount, false); if(rem.kind === "destroy") return !kwHas(x, "indestructible"); return true; }
     if(rem.kind === "damage") return isCreature(x) && (rem.shrink ? tough(x) <= rem.amount : (!kwHas(x, "indestructible") && !(S.bf.includes(x) && myCreaturesShielded(x)) && tough(x) <= archDmg(rem.amount, false)));
     if(rem.kind === "destroy") return !kwHas(x, "indestructible");
@@ -2930,6 +2943,7 @@ function botCopyResolve(c, r){
 function heurResolve(c, opts = {}){
   const perm = isPermanentType(c);
   { const r = !perm && copySpellOf(c); if(r){ botCopyResolve(c, r); return; } } // KI verbessern (12.12.2026)
+  if(!perm && PRICE_RE.test(noReminder(xo(c)).trim())){ const me = 2 * nonbasicN(S.bf), own = 2 * nonbasicN(BOT.bf); if(me){ const v = oppDmgToMe(me, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); } if(own){ BOT.life -= own; botLog(`${c.n}: ${own} Schaden an sich selbst`); } botChanged(); return; } // Price of Progress (KI verbessern 13.12.2026)
   { const r = !perm && tokenSpellOf(c); if(r){ r.toks.forEach(t => botTokens(t.desc, t.n, false, t.extra)); if(r.life){ BOT.life += r.life; botLog(`${c.n}: erhält ${r.life} Leben`); } botChanged(); return; } } // KI verbessern (10.12.2026)
   { const w = !perm && wipeOf(c); if(w){ botWipeResolve(c, w); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && rampOf(c); if(r){ botRampResolve(c, r); return; } } // KI verbessern (04.12.2026)
@@ -3178,8 +3192,8 @@ function botLethalBurn(){
    Nur, wenn sie dir deutlich mehr nimmt als sich selbst (oder sie sonst unter tödlichem Druck steht), und nur am Tisch ohne entfernte Mitspieler. */
 function wipeOf(c){
   if(!c || isPermanentType(c)) return null;
-  const o = noReminder(xo(c)).split("\n").filter(l => !BOT_LESS_RE.test(l.trim())).join(" ").trim(); let m; // Kostenzeile (Blasphemous Act) stört nicht (KI verbessern 11.12.2026)
-  if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each non-?([A-Z][a-z]+) creature\.?$/))){ const not = m[2]; return {kind:"damage", n:+m[1], hits:x => isCreature(x) && !typeMatch(x, not)}; } // Breath Weapon, auch als Spontanzauber (KI verbessern 11.12.2026)
+  const o = noReminder(xo(c)).split("\n").filter(l => !BOT_LESS_RE.test(l.trim()) && !BOT_ALTCOST_RE.test(l.trim())).join(" ").trim(); let m; // Kostenzeile (Blasphemous Act) stört nicht (KI verbessern 11.12.2026); alternative Kosten (Massacre, Cave-In) ebenso (13.12.2026)
+  if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each non-?([A-Za-z]+) creature\.?$/))){ const not = m[2][0].toUpperCase() + m[2].slice(1); return {kind:"damage", n:+m[1], hits:x => isCreature(x) && !typeMatch(x, not)}; } // Breath Weapon, auch als Spontanzauber (KI verbessern 11.12.2026); «nonartifact» (Whipflare, 13.12.2026)
   { const t = botTierWipe(c); if(t !== undefined) return t; } // Fire Magic (KI verbessern 12.12.2026)
   if(isInstant(c)) return null;
   { const sp = botWipeSpecial(c); if(sp !== undefined) return sp; } // Vicious Rivalry, Day of Black Sun, Ruinous Ultimatum, Farewell, Austere Command, Culling Ritual, Kindred Dominance, Olivia's Wrath (KI verbessern 12.12.2026)
@@ -3188,7 +3202,21 @@ function wipeOf(c){
   if((m = o.match(/^(Destroy|Exile) all (non-?([A-Za-z]+) )?creatures\.(?: They can't be regenerated\.)?$/i))){ const not = m[3] && !/^token$/i.test(m[3]) ? m[3][0].toUpperCase() + m[3].slice(1).toLowerCase() : null; return {kind:m[1].toLowerCase(), hits:x => isCreature(x) && !(not && typeMatch(x, not))}; }
   if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each creature\.?$/i))) return {kind:"damage", n:+m[1], hits:x => isCreature(x)};
   if((m = o.match(/^All creatures get -(\d+)\/-(\d+) until end of turn\.?$/i))) return {kind:"shrink", n:+m[2], hits:x => isCreature(x)};
+  { const r = botWipeMore(c, o); if(r !== undefined) return r; } // KI verbessern (13.12.2026)
   return null;
+}
+/* KI verbessern (13.12.2026): weitere Brettwischer – Dusk / The Battle of Bywater («with power N or greater», Food-Token), Arms of Hadar (nur meine Kreaturen),
+   Glistening Deluge (grün/weiss -3/-3, sonst -1/-1), Swirling Sandstorm (Threshold, ohne Fliegen), Cave-In (auch jeder Spieler), Phyresis Outbreak (Giftmarke, dann -X/-X) */
+const BOT_ALTCOST_RE = /^(?:If [^.]*?, )?you may (?:cast this spell without paying its mana cost|(?:exile|pay|sacrifice|return|tap) [^.]*? rather than pay this spell's mana cost)\.$/i;
+function botWipeMore(c, o){
+  let m;
+  if((m = o.match(/^Destroy all creatures with power (\d+) or greater\.( Then create a Food token for each creature you control\.)?$/i))){ const n = +m[1]; return {kind:"destroy", hits:x => isCreature(x) && power(x) >= n, food:!!m[2]}; }
+  if((m = o.match(/^Creatures target player controls get -(\d+)\/-(\d+) until end of turn\.?$/i))) return {kind:"shrink", n:+m[2], oneSided:true, hits:x => isCreature(x)};
+  if(/^All creatures get -1\/-1 until end of turn\. Creatures that are green and\/or white get an additional -2\/-2 until end of turn\.$/i.test(o)) return {kind:"shrink", n:1, nOf:x => colorsOfMc(x.mc).some(k => k === "G" || k === "W") ? 3 : 1, hits:x => isCreature(x)};
+  if((m = o.match(/^Threshold — [^.]*? deals (\d+) damage to each creature without flying if there are seven or more cards in your graveyard\.$/i))){ if(typeof BOT === "undefined" || !BOT || (BOT.gy || []).length < 7) return null; return {kind:"damage", n:+m[1], hits:x => isCreature(x) && !kwHas(x, "flying")}; }
+  if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each creature and each player\.$/))) return {kind:"damage", n:+m[1], players:+m[1], hits:x => isCreature(x)};
+  if(/^Each opponent gets a poison counter\. Then each creature your opponents control gets -1\/-1 until end of turn for each poison counter its controller has\.$/i.test(o)){ const p = (typeof S !== "undefined" && S ? S.poison || 0 : 0) + 1; return {kind:"shrink", n:p, oneSided:true, poison:1, hits:x => isCreature(x)}; }
+  return undefined;
 }
 /* KI verbessern (12.12.2026): Toxic Deluge – «As an additional cost …, pay X life. All creatures get -X/-X»: die KI wählt das X mit dem besten Abtausch
    (mein Verlust minus ihrer, je bezahltem Leben ein halber Punkt Abzug), zahlt höchstens bis 3 Leben übrig; beim Wirken in c._dlX festgehalten */
@@ -3267,8 +3295,9 @@ function wipeKills(w, x){
   if(!w.hits(x)) return false;
   if(w.kind === "exile") return true;
   if(w.kind === "destroy") return w.noAb || !kwHas(x, "indestructible");
-  if(w.kind === "shrink") return tough(x) <= w.n;
-  return tough(x) <= w.n && !kwHas(x, "indestructible");
+  const n = w.nOf ? w.nOf(x) : w.n; // Glistening Deluge (KI verbessern 13.12.2026)
+  if(w.kind === "shrink") return tough(x) <= n;
+  return tough(x) <= n && !kwHas(x, "indestructible");
 }
 function botWrath(){
   if(Object.keys(others).some(id => id !== me.id && !isBotId(id) && others[id] && !others[id].off)) return false; // entfernte Mitspieler: nicht anfassen
@@ -3277,6 +3306,7 @@ function botWrath(){
   let best = null;
   for(const c of cands){
     const w = wipeOf(c);
+    if(w.players && BOT.life <= w.players + 2) continue; // Cave-In: nicht selbst daran sterben (KI verbessern 13.12.2026)
     const mine = wipeMine(w).filter(x => wipeKills(w, x)), own = wipeOwnAll(w).filter(x => wipeKills(w, x));
     const myPow = myCreatures().reduce((a, x) => a + Math.max(0, power(x)), 0);
     const gain = val(mine) - val(own) - (w.life || 0) * 0.5;
@@ -3293,11 +3323,14 @@ function botWrath(){
 }
 function botWipeResolve(c, w){
   if(w.life){ BOT.life -= w.life; botLog(`${c.n}: zahlt ${w.life} Leben (X = ${w.n})`); } // Toxic Deluge (KI verbessern 12.12.2026)
+  if(w.poison){ S.poison = (S.poison || 0) + w.poison; botLog(`${c.n}: du erhältst eine Giftmarke (${S.poison})`); } // Phyresis Outbreak (KI verbessern 13.12.2026)
   const z = w.kind === "exile" ? "ex" : "gy";
   const mine = wipeMine(w).filter(x => wipeKills(w, x)), own = wipeOwnAll(w).filter(x => wipeKills(w, x));
   mine.forEach(x => moveCard(x.u, z)); own.forEach(x => botToZone(x, z));
   if(typeof BOTS !== "undefined") botIds().filter(i => i !== BOT_ID && BOTS[i].active !== false).forEach(i => withBot(i, () => { wipeOwnAll(w).filter(x => wipeKills(w, x)).forEach(x => botToZone(x, z)); botChanged(); }));
   botLog(`${c.n}: ${mine.length ? mine.map(x => x.n).join(", ") : "keine deiner Kreaturen"} ${z === "ex" ? "verbannt" : "stirbt"}${own.length ? `; eigene: ${own.map(x => x.n).join(", ")}` : ""}`);
+  if(w.players){ const v = oppDmgToMe(w.players, c.n); S.life -= v; BOT.life -= w.players; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life}), ${w.players} an sich selbst`); } // Cave-In (KI verbessern 13.12.2026)
+  if(w.food){ const k = BOT.bf.filter(isCreature).length; if(k) botTokens("Food", k); } // The Battle of Bywater (KI verbessern 13.12.2026)
   delete c._dlX; delete c._wipeSel; delete c._tierX; // Wahl gilt nur für dieses Wirken (KI verbessern 12.12.2026)
   botChanged(); commit();
 }
@@ -17218,7 +17251,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.12-6";
+const APP_VERSION = "2026.12.13-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
