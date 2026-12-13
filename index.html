@@ -2589,6 +2589,7 @@ function removalOf(c){
   let m;
   if((m = o.match(/\b(destroy|exile) target (?:(white|blue|black|red|green) permanent|permanent if it'?s (white|blue|black|red|green))\b/i))) return {kind: m[1].toLowerCase(), any:true, col: {white:"W", blue:"U", black:"B", red:"R", green:"G"}[(m[2] || m[3]).toLowerCase()]}; // KI verbessern (11.12.2026): Pyroblast, Hydroblast, Red/Blue Elemental Blast nur gegen die Farbe
   const COLS = {white:"W", blue:"U", black:"B", red:"R", green:"G"};
+  if(/^Tap target creature\. Metalcraft — If you control three or more artifacts, exile that creature\.$/i.test(o.trim())) return typeof BOT !== "undefined" && BOT && Array.isArray(BOT.bf) && BOT.bf.filter(x => /\bArtifact\b/.test(x.type || "")).length >= 3 ? {kind:"exile"} : null; // Dispatch (KI verbessern 13.12.2026)
   if(/\bThe owner of target permanent shuffles it into their library, then reveals the top card of their library\. If it's a permanent card, they put it onto the battlefield\./i.test(o)) return {kind:"tuck", any:true, chaos:true}; // Chaos Warp (KI verbessern 12.12.2026)
   if(/\bThe owner of target nonland permanent puts it into their library second from the top or on the bottom\./i.test(o)) return {kind:"tuck", any:true, second:true}; // Deem Inferior: ich wähle «an zweiter Stelle» (KI verbessern 12.12.2026)
   if((m = o.match(/\b(destroy|exile) target (white|blue|black|red|green) or (white|blue|black|red|green) (permanent|creature)\b/i))) return {kind: m[1].toLowerCase(), any: /permanent/i.test(m[4]), cols:[COLS[m[2].toLowerCase()], COLS[m[3].toLowerCase()]]}; // Deathmark, Celestial Purge (KI verbessern 12.12.2026)
@@ -2968,6 +2969,7 @@ function heurResolve(c, opts = {}){
   { const r = !perm && aeRemOf(c); if(r){ botAeResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && reanOf(c); if(r){ botReanResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && regrowOf(c); if(r){ botRegrowResolve(c, r); return; } } // KI verbessern (13.12.2026)
+  { const r = !perm && tapSpellOf(c); if(r){ botTapResolve(c, r); return; } } // KI verbessern (13.12.2026)
   if(!perm && ENTOMB_RE.test(noReminder(String(c.o || "")).trim())){ botEntombResolve(c); return; } // KI verbessern (13.12.2026)
   { const r = !perm && tutorOf(c); if(r){ botTutorResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && wheelOf(c); if(r){ botWheelResolve(c, r); return; } } // KI verbessern (12.12.2026)
@@ -3227,7 +3229,7 @@ function wipeOf(c){
 }
 /* KI verbessern (13.12.2026): weitere Brettwischer – Dusk / The Battle of Bywater («with power N or greater», Food-Token), Arms of Hadar (nur meine Kreaturen),
    Glistening Deluge (grün/weiss -3/-3, sonst -1/-1), Swirling Sandstorm (Threshold, ohne Fliegen), Cave-In (auch jeder Spieler), Phyresis Outbreak (Giftmarke, dann -X/-X) */
-const BOT_ALTCOST_RE = /^(?:If [^.]*?, )?you may (?:cast this spell without paying its mana cost|(?:exile|pay|sacrifice|return|tap) [^.]*? rather than pay this spell's mana cost)\.$/i;
+const BOT_ALTCOST_RE = /^(?:If [^.]*?, )?you may (?:cast this spell without paying its mana cost|(?:exile|pay|sacrifice|return|tap) [^.]*? rather than pay this spell's mana cost)(?: if [^.]*)?\.$/i;
 function botWipeMore(c, o){
   let m;
   if((m = o.match(/^Destroy all creatures with power (\d+) or greater\.( Then create a Food token for each creature you control\.)?$/i))){ const n = +m[1]; return {kind:"destroy", hits:x => isCreature(x) && power(x) >= n, food:!!m[2]}; }
@@ -3235,6 +3237,9 @@ function botWipeMore(c, o){
   if(/^All creatures get -1\/-1 until end of turn\. Creatures that are green and\/or white get an additional -2\/-2 until end of turn\.$/i.test(o)) return {kind:"shrink", n:1, nOf:x => colorsOfMc(x.mc).some(k => k === "G" || k === "W") ? 3 : 1, hits:x => isCreature(x)};
   if((m = o.match(/^Threshold — [^.]*? deals (\d+) damage to each creature without flying if there are seven or more cards in your graveyard\.$/i))){ if(typeof BOT === "undefined" || !BOT || (BOT.gy || []).length < 7) return null; return {kind:"damage", n:+m[1], hits:x => isCreature(x) && !kwHas(x, "flying")}; }
   if((m = o.match(/^[A-Z][^.]*? deals (\d+) damage to each creature and each player\.$/))) return {kind:"damage", n:+m[1], players:+m[1], hits:x => isCreature(x)};
+  if(/^Each player sacrifices all permanents they control that are one or more colors\.$/i.test(o)) return {kind:"sac", perms:true, hits:x => !isLand(x) && colorsOfMc(x.mc).length > 0}; // All Is Dust
+  if(/^Each player sacrifices (?:thirteen|all) creatures(?: of their choice| they control)?\.$/i.test(o)) return {kind:"sac", hits:x => isCreature(x)}; // Blasphemous Edict (bis 13 Kreaturen je Seite: praktisch alle)
+  if(/^Destroy all artifacts and creatures\. End the turn\.$/i.test(o)) return {kind:"destroy", perms:true, endTurn:true, hits:x => /\b(Artifact|Creature)\b/.test(x.type || "")}; // Ultima
   if(/^Each opponent gets a poison counter\. Then each creature your opponents control gets -1\/-1 until end of turn for each poison counter its controller has\.$/i.test(o)){ const p = (typeof S !== "undefined" && S ? S.poison || 0 : 0) + 1; return {kind:"shrink", n:p, oneSided:true, poison:1, hits:x => isCreature(x)}; }
   return undefined;
 }
@@ -3313,7 +3318,7 @@ function botWipeSpecial(c){
 }
 function wipeKills(w, x){
   if(!w.hits(x)) return false;
-  if(w.kind === "exile") return true;
+  if(w.kind === "exile" || w.kind === "sac") return true; // Opfern umgeht Unzerstörbarkeit (KI verbessern 13.12.2026)
   if(w.kind === "destroy") return w.noAb || !kwHas(x, "indestructible");
   const n = w.nOf ? w.nOf(x) : w.n; // Glistening Deluge (KI verbessern 13.12.2026)
   if(w.kind === "shrink") return tough(x) <= n;
@@ -3351,6 +3356,7 @@ function botWipeResolve(c, w){
   botLog(`${c.n}: ${mine.length ? mine.map(x => x.n).join(", ") : "keine deiner Kreaturen"} ${z === "ex" ? "verbannt" : "stirbt"}${own.length ? `; eigene: ${own.map(x => x.n).join(", ")}` : ""}`);
   if(w.players){ const v = oppDmgToMe(w.players, c.n); S.life -= v; BOT.life -= w.players; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life}), ${w.players} an sich selbst`); } // Cave-In (KI verbessern 13.12.2026)
   if(w.food){ const k = BOT.bf.filter(isCreature).length; if(k) botTokens("Food", k); } // The Battle of Bywater (KI verbessern 13.12.2026)
+  if(w.endTurn && TURN.active === BOT_ID){ BOT.endTurnNow = c.n; botLog(`${c.n}: der Zug endet`); } // Ultima (KI verbessern 13.12.2026)
   delete c._dlX; delete c._wipeSel; delete c._tierX; // Wahl gilt nur für dieses Wirken (KI verbessern 12.12.2026)
   botChanged(); commit();
 }
@@ -3376,6 +3382,7 @@ function heurPrecombat(){
   if(!held) botHasteCast(res); // KI verbessern (30.11.2026)
   if(!held) botUnearth(res); // KI verbessern (06.12.2026)
   if(!held) botReanimate(res, true); // Goryo's Vengeance, Shallow Grave vor dem Kampf (KI verbessern 13.12.2026)
+  if(!held) botTapSpell(res); // Dispatch, Sleep of the Dead (KI verbessern 13.12.2026)
   botOverrun(); // KI verbessern (30.11.2026)
   if(!held) botEquip(); // Nacht 29.11.2026
   botCrew(); // KI verbessern (05.12.2026)
@@ -3706,6 +3713,33 @@ function botReanResolve(c, r){
   if(r.food) botTokens("Food", 1);
   botEnterState(t); botLog(`${c.n}: ${t.n} kommt aus dem Friedhof ins Spiel${r.minus ? " (mit einer -1/-1-Marke)" : ""}${r.loss ? `, verliert ${t.cmc || 0} Leben` : ""}`);
   botEtb(t); botChanged(); commit();
+}
+/* KI verbessern (13.12.2026): Tapp-Zauber vor dem Kampf – Dispatch ohne Metalcraft, Sleep of the Dead (bleibt in meinem nächsten Enttappsegment getappt): tappt meinen besten Blocker */
+function tapSpellOf(c){
+  if(!c || isPermanentType(c) || removalOf(c)) return null;
+  const lines = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^(Escape|Flashback)\b/i.test(l));
+  const t = lines.join(" ");
+  if(/^Tap target creature\.(?: Metalcraft — If you control three or more artifacts, exile that creature\.)?$/i.test(t)) return {sleep:false};
+  if(/^Tap target creature\. It doesn't untap during its controller's next untap step\.$/i.test(t)) return {sleep:true};
+  return null;
+}
+function botTapTarget(c){
+  const atk = BOT.bf.filter(x => isCreature(x) && !x.tap && (!x.sick || botHaste(x)) && !kwHas(x, "defender") && power(x) >= 2); if(!atk.length) return null;
+  const bl = myCreatures().filter(x => !x.tap && myTargetable(x, c) && !myWard(x) && atk.some(a => canBlock(x, a)));
+  return bl.sort((a, b) => (power(b) + tough(b)) - (power(a) + tough(a)))[0] || null;
+}
+function botTapSpell(res = 0){
+  if(TURN.active !== BOT_ID) return false;
+  const c = BOT.hand.find(x => tapSpellOf(x) && castPlan(x) && !botCastLocked(x)); if(!c) return false;
+  const t = botTapTarget(c); if(!t || manaUnits().length - (c.cmc || 0) < res) return false;
+  return botCastHeur(c, `tappt ${t.n}`);
+}
+function botTapResolve(c, r){
+  const t = botTapTarget(c) || myCreatures().filter(x => !x.tap && myTargetable(x, c)).sort((a, b) => threatScore(b) - threatScore(a))[0];
+  if(!t){ botLog(`${c.n}: kein Ziel`); return; }
+  t.tap = true; if(r.sleep) t.sleepUntap = true;
+  fxSend({kind:"arrow", style:"hit", from:{pid:BOT_ID}, to:{u:t.u}});
+  botLog(`${c.n}: tappt ${t.n}${r.sleep ? " (enttappt in deinem nächsten Zug nicht)" : ""}`); commit();
 }
 /* KI verbessern (13.12.2026): bleibende Karte aus dem Friedhof auf die Hand (Revive the Shire mit Food, Unnatural Restoration mit Proliferate) */
 const REGROW_RE = /^Return target permanent card from your graveyard to your hand\. (Create a Food token|Proliferate)\.$/;
@@ -4399,6 +4433,7 @@ async function botTurn(){
       botPlayLand(); heurPrecombat(); const pk = botPickTarget(); attackers = pk.atk; atkTarget = pk.d.id;
     }
     botChanged();
+    if(BOT.endTurnNow) attackers = []; // Ultima beendet den Zug (KI verbessern 13.12.2026)
     { const lk = attackers.length && botAttackLocked(); if(lk){ botLog(`darf nicht angreifen (${lk.src})`); attackers = []; } }
     if(attackers.length && atkTarget === me.id && attackers.some(c => c.vow && c.vowBy === me.id)){ const v = attackers.filter(c => c.vow && c.vowBy === me.id); attackers = attackers.filter(c => !v.includes(c)); botLog(`${v.map(c => c.n).join(", ")} greift nicht an (Gelöbnismarke)`); } // Promise of Loyalty (Nacht 28.11.2026)
     if(attackers.length && atkTarget === me.id) attackers = botPrisonTax(attackers); // Ghostly Prison (Nacht 24.11.2026)
@@ -4420,7 +4455,7 @@ async function botTurn(){
         if(trk && trk.a.pump){ trk.a.pump = {p:trk.a.pump.p - trk.pu.p, t:trk.a.pump.t - trk.pu.t}; if(!trk.a.pump.p && !trk.a.pump.t) delete trk.a.pump; if(trk.pu.kw.length && Array.isArray(trk.a.tkw)){ const rm = trk.pu.kw.map(k => k[0].toUpperCase() + k.slice(1)); trk.a.tkw = trk.a.tkw.filter(k => { const i = rm.indexOf(k); if(i >= 0){ rm.splice(i, 1); return false; } return true; }); } } // bis Zugende: nach dem Kampf weg
       }
     }
-    if(plan) (plan.postcombat || []).forEach(runAction); else heurMain2();
+    if(BOT.endTurnNow) delete BOT.endTurnNow; else if(plan) (plan.postcombat || []).forEach(runAction); else heurMain2(); // Ultima (KI verbessern 13.12.2026)
     while(BOT.hand.filter(x => !x._imp).length > 7){ // _imp: Impulse-Karten liegen eigentlich im Exil (KI verbessern 11.12.2026)
       const lands = BOT.bf.filter(isLand).length;
       const pool = lands >= 5 ? BOT.hand.filter(x => isLand(x) && !x._imp) : [];
@@ -5331,7 +5366,7 @@ function onMyTurnStart(){
   emptyPool("neuer Zug");
   { const choke = allBfCards().some(x => x.n === "Choke" || /^Islands don't untap during their controllers' untap steps/im.test(x.o || "")); const skipU = !!S.skipUntapNext; if(skipU){ S.skipUntapNext = false; act("überspringt den Enttappschritt (Time Bends to My Will)"); } S.bf.forEach(c => { c._noUntap = skipU || (choke && typeMatch(c, "Island")) || (c.stun > 0) || auraNoUntap(c) || !!c.frz; if(c.frz){ delete c.frz; if(c.tap) act(`${c.n} bleibt getappt (enttappt diesmal nicht)`); } }); }
   const wasTapped = S.bf.filter(c => c.tap); // Nacht 06.12.2026: «becomes untapped»
-  S.bf.forEach(c => { delete c.phased; if(c._noUntap){ if(c.stun > 0 && c.tap){ c.stun--; act(`${c.n}: Betäubungsmarke entfernt statt Enttappen (noch ${c.stun})`); } else if(c.tap) act(`${c.n} bleibt getappt (${auraNoUntap(c) ? "Aura" : "Choke"})`); delete c._noUntap; return; } if(c.exertKey != null && c.exertKey === S.turn - 1){ act(`${c.n} bleibt getappt (angestrengt)`); return; } if(c.tap && c.lwaxTgt && LWAX_NOUNTAP_RE.test(c.o || "") && S.bf.some(x => x.u === c.lwaxTgt)){ act(`${c.n} bleibt getappt (Verbindung bleibt; zum Lösen von Hand enttappen)`); return; } if(c.lwaxTgt && !c.tap) delete c.lwaxTgt; // Lwaxana Troi (Nacht 03.12.2026)
+  S.bf.forEach(c => { delete c.phased; if(c.sleepUntap){ delete c.sleepUntap; if(c.tap){ act(`${c.n} bleibt getappt (enttappt diesmal nicht)`); return; } } /* Sleep of the Dead der KI (13.12.2026) */ if(c._noUntap){ if(c.stun > 0 && c.tap){ c.stun--; act(`${c.n}: Betäubungsmarke entfernt statt Enttappen (noch ${c.stun})`); } else if(c.tap) act(`${c.n} bleibt getappt (${auraNoUntap(c) ? "Aura" : "Choke"})`); delete c._noUntap; return; } if(c.exertKey != null && c.exertKey === S.turn - 1){ act(`${c.n} bleibt getappt (angestrengt)`); return; } if(c.tap && c.lwaxTgt && LWAX_NOUNTAP_RE.test(c.o || "") && S.bf.some(x => x.u === c.lwaxTgt)){ act(`${c.n} bleibt getappt (Verbindung bleibt; zum Lösen von Hand enttappen)`); return; } if(c.lwaxTgt && !c.tap) delete c.lwaxTgt; // Lwaxana Troi (Nacht 03.12.2026)
     if(!/doesn't untap during your untap step/i.test(c.o || "")) c.tap = false; });
   wasTapped.filter(c => !c.tap && S.bf.includes(c)).forEach(c => untapEvent(c));
   S.bf.forEach(c => { if(c.netLock && !c.tap) delete c.netLock; }); // Braided Net (Nacht 08.12.2026)
@@ -17321,7 +17356,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.13-3";
+const APP_VERSION = "2026.12.13-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

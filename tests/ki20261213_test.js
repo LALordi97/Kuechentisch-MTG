@@ -204,6 +204,54 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     ev('withBot("bot", () => heurMain2())'); await wait(50);
     check(ev('BOT.hand.some(c => c.n === "Entomb")'), 'Entomb: ohne Wiederbelebung nicht'); }
 
+  // 24: All Is Dust – farbige bleibende Karten beider Seiten, farblose bleiben; Blasphemous Edict trifft auch Unzerstörbare
+  reset(); { lands(7, 'Basic Land — Swamp'); real('All Is Dust');
+    mine('Engel', 'Creature — Angel', '', '{3}{W}', 4, 4, 4); mine('Ritter', 'Creature — Knight', '', '{1}{B}', 2, 3, 3); mine('Ehre', 'Enchantment', 'Creatures you control get +1/+1.', '{2}{W}', 3);
+    w.__b = ev('newCard')({n:'Eldrazi', type:'Creature — Eldrazi', o:'', mc:'{6}', cmc:6, pw:6, tg:6, img:null}); ev('BOT.bf.push(window.__b); botChanged()');
+    ev('withBot("bot", () => botWrath())'); await wait(50);
+    check(myGy('/Engel|Ritter|Ehre/') === 3 && ev('BOT.bf.some(c => c.n === "Eldrazi")'), `All Is Dust: meine farbigen Karten weg, farbloser Eldrazi bleibt (${ev('S.gy.map(c => c.n).join(",")')})`); }
+  reset(); { lands(5, 'Basic Land — Swamp'); real('Blasphemous Edict');
+    mine('Gott', 'Legendary Enchantment Creature — God', 'Indestructible', '{3}{B}', 4, 5, 5); mine('Ritter', 'Creature — Knight', '', '{1}{B}', 2, 3, 3); mine('Engel', 'Creature — Angel', '', '{3}{W}', 4, 4, 4);
+    w.__ind = ev('newCard')({n:'Gott', type:'Legendary Enchantment Creature — God', o:'Indestructible', mc:'{3}{B}', cmc:4, pw:5, tg:5, img:null, kw:['Indestructible']}); ev('S.bf.find(c => c.n === "Gott").kw = ["Indestructible"]; commit()');
+    check(ev('withBot("bot", () => !!wipeOf(BOT.hand[0]))'), 'Blasphemous Edict: erkannt (alternative Kosten mit Bedingung stören nicht)');
+    ev('withBot("bot", () => botWrath())'); await wait(50);
+    check(myGy('/Gott|Ritter|Engel/') === 3, `Blasphemous Edict: alle drei geopfert, auch der unzerstörbare Gott (${ev('S.gy.map(c => c.n).join(",")')})`); }
+
+  // 25: Ultima – Artefakte und Kreaturen zerstört, der KI-Zug endet
+  reset(); { lands(5, 'Basic Land — Plains'); real('Ultima');
+    mine('Engel', 'Creature — Angel', '', '{3}{W}', 4, 4, 4); mine('Ritter', 'Creature — Knight', '', '{1}{B}', 2, 3, 3); mine('Stein', 'Artifact', '{T}: Add {C}.', '{2}', 2);
+    ev('withBot("bot", () => botWrath())'); await wait(50);
+    check(myGy('/Engel|Ritter|Stein/') === 3, `Ultima: Kreaturen und Artefakt zerstört (${ev('S.gy.map(c => c.n).join(",")')})`);
+    check(ev('BOT.endTurnNow') === 'Ultima', 'Ultima: Zugende vorgemerkt'); ev('delete BOT.endTurnNow'); }
+
+  // 26: Dispatch – mit Metalcraft Removal, sonst tappt es meinen besten Blocker vor dem Kampf
+  reset(); { lands(1, 'Basic Land — Plains'); real('Dispatch'); kiCre('KI-Angreifer', 4, 4);
+    mine('Wand', 'Creature — Wall', '', '{1}{W}', 2, 0, 5); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    check(ev('withBot("bot", () => removalOf(BOT.hand[0]))') === null && ev('withBot("bot", () => !!tapSpellOf(BOT.hand[0]))'), 'Dispatch: ohne Metalcraft Tapp-Zauber');
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.bf.find(c => c.n === "Wand").tap') === true && !ev('S.bf.find(c => c.n === "Bär").tap'), 'Dispatch: Wand getappt'); }
+  reset(); { lands(1, 'Basic Land — Plains'); real('Dispatch'); for(let i = 0; i < 3; i++){ w.__a = ev('newCard')({n:'Ding' + i, type:'Artifact', o:'', mc:'{1}', cmc:1, img:null}); ev('BOT.bf.push(window.__a)'); }
+    check(ev('withBot("bot", () => removalOf(BOT.hand[0]).kind)') === 'exile', 'Dispatch: mit Metalcraft Verbannen'); }
+  reset(); { lands(1, 'Basic Land — Plains'); real('Dispatch'); mine('Wand', 'Creature — Wall', '', '{1}{W}', 2, 0, 5);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Dispatch")'), 'Dispatch: ohne eigene Angreifer nicht'); }
+
+  // 27: Sleep of the Dead – bleibt in meinem nächsten Zug getappt
+  reset(); { lands(1, 'Basic Land — Island'); real('Sleep of the Dead'); kiCre('KI-Angreifer', 4, 4); mine('Troll', 'Creature — Troll', '', '{2}{G}', 3, 3, 3);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.bf.find(c => c.n === "Troll").tap') === true && ev('S.bf.find(c => c.n === "Troll").sleepUntap') === true, 'Sleep of the Dead: Troll getappt und vorgemerkt');
+    ev('TURN = {active:me.id, n:31, starter:BOT_ID, phase:0}; onMyTurnStart()'); await wait(50);
+    check(ev('S.bf.find(c => c.n === "Troll").tap') === true && !ev('S.bf.find(c => c.n === "Troll").sleepUntap'), 'Sleep of the Dead: Troll bleibt in meinem Enttappsegment getappt'); }
+
+  // 28: Ultima im ganzen KI-Zug: kein Angriff, kein zweites Hauptsegment
+  reset(); { lands(7, 'Basic Land — Plains'); real('Ultima'); ev('BOT.hand.push(newCard({n:"Bär im Zug", type:"Creature — Bear", o:"", mc:"{1}{G}", cmc:2, pw:2, tg:2, img:null}))');
+    w.__b = ev('newCard')({n:'KI-Wächter', type:'Artifact Creature — Golem', o:'', mc:'{4}', cmc:4, pw:3, tg:3, img:null}); ev('BOT.bf.push(window.__b); botChanged()');
+    mine('Engel', 'Creature — Angel', '', '{3}{W}', 4, 4, 4); mine('Drache', 'Creature — Dragon', '', '{4}{R}', 5, 5, 5); mine('Wurm', 'Creature — Wurm', '', '{3}{G}', 4, 6, 6);
+    ev('TURN = {active:BOT_ID, n:30, starter:BOT_ID, phase:0}; BOT.active = true'); const life0 = ev('S.life');
+    ev('botTurn()'); await wait(800);
+    check(myGy('/Engel|Drache|Wurm/') === 3 && ev('BOT.gy.some(c => c.n === "Ultima")'), `Ultima im Zug: gewirkt (${ev('S.gy.map(c => c.n).join(",")')})`);
+    check(ev('S.life') === life0 && !ev('BOT.bf.some(c => c.n === "Bär im Zug")') && !ev('BOT.endTurnNow'), `Ultima im Zug: danach nichts mehr (Leben ${ev('S.life')}, KI-Feld ${ev('BOT.bf.filter(c => !/^Land/.test(c.n)).map(c => c.n).join(",")')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();
