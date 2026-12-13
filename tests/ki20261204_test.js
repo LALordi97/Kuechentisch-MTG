@@ -111,7 +111,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   m2(); const pe = ev('BOT.bf').find(c => c.n === 'Drache'); check(!!pe && pe.c === -1 && ev('BOT.gy.some(c => c.n === "Legende")'), `Persist: nichtlegendärer Drache mit -1/-1-Marke (${pe && pe.c})`);
   // W5: Erkennung
   const re = n => !!ev(`reanOf(newCard({n:"x", type:"Sorcery", o:${JSON.stringify(O[n])}}))`);
-  check(re('Dread Return') && re('Persist') && re('Reanimate') && !re('Late to Dinner') && !re('Too Greedily, Too Deep'), 'reanOf: Dread Return, Persist, Reanimate ja; Late to Dinner, Too Greedily nein');
+  check(re('Dread Return') && re('Persist') && re('Reanimate') && re('Late to Dinner') && !re('Too Greedily, Too Deep'), 'reanOf: Dread Return, Persist, Reanimate, Late to Dinner (seit 13.12.2026) ja; Too Greedily nein');
 
   // Tutoren (Kartentext aus oracle_decks.json)
   const libC = (...cs) => { w.__lib = cs.map(([n, type, o, cmc, x]) => ev('newCard')({n, type, o, cmc, mc:`{${cmc}}`, img:null, ...(x || {})})); ev('BOT.library = window.__lib; botChanged()'); };

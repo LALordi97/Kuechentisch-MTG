@@ -2967,6 +2967,8 @@ function heurResolve(c, opts = {}){
   { const r = !perm && rampOf(c); if(r){ botRampResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && aeRemOf(c); if(r){ botAeResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && reanOf(c); if(r){ botReanResolve(c, r); return; } } // KI verbessern (04.12.2026)
+  { const r = !perm && regrowOf(c); if(r){ botRegrowResolve(c, r); return; } } // KI verbessern (13.12.2026)
+  if(!perm && ENTOMB_RE.test(noReminder(String(c.o || "")).trim())){ botEntombResolve(c); return; } // KI verbessern (13.12.2026)
   { const r = !perm && tutorOf(c); if(r){ botTutorResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && wheelOf(c); if(r){ botWheelResolve(c, r); return; } } // KI verbessern (12.12.2026)
   { const r = !perm && zenithOf(c); if(r){ botZenithResolve(c, r); return; } } // KI verbessern (12.12.2026)
@@ -3373,6 +3375,7 @@ function heurPrecombat(){
   if(held) botLog("hält Mana für einen Kampftrick zurück");
   if(!held) botHasteCast(res); // KI verbessern (30.11.2026)
   if(!held) botUnearth(res); // KI verbessern (06.12.2026)
+  if(!held) botReanimate(res, true); // Goryo's Vengeance, Shallow Grave vor dem Kampf (KI verbessern 13.12.2026)
   botOverrun(); // KI verbessern (30.11.2026)
   if(!held) botEquip(); // Nacht 29.11.2026
   botCrew(); // KI verbessern (05.12.2026)
@@ -3561,7 +3564,7 @@ function botEmbalm(reserve = 0){
 }
 function botDashEnd(){
   (BOT.dashBack || []).forEach(e => { const c = BOT.bf.find(y => y.u === e.u); if(!c) return;
-    if(e.kind === "Unearth"){ BOT.bf.splice(BOT.bf.indexOf(c), 1); delete c.dieEx; c.tkw = (c.tkw || []).filter(k => k !== "Haste"); BOT.ex.push(c); botLog(`${c.n} wird verbannt (Unearth)`); return; }
+    if(e.kind === "Unearth"){ BOT.bf.splice(BOT.bf.indexOf(c), 1); delete c.dieEx; c.tkw = (c.tkw || []).filter(k => k !== "Haste"); BOT.ex.push(c); botLog(`${c.n} wird verbannt (${e.why || "Unearth"})`); return; }
     if(e.kind === "Dash"){ BOT.bf.splice(BOT.bf.indexOf(c), 1); c.tkw = (c.tkw || []).filter(k => k !== "Haste"); c.tap = false; delete c.pump; BOT.hand.push(c); botLog(`${c.n} kehrt auf die Hand zurück (Dash)`); }
     else { botToZone(c, "gy"); botLog(`opfert ${c.n} (Blitz)`); botDraw(1); botLog("zieht eine Karte (Blitz)"); } });
   BOT.dashBack = [];
@@ -3670,21 +3673,25 @@ function botAeResolve(c, rem){
    Nur aus dem eigenen Friedhof, nur lohnende Kreaturen (Wert ≥ 4.5), Reanimate nur, wenn das Leben reicht. */
 function reanOf(c){
   if(!c || isPermanentType(c)) return null;
-  const lines = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^Flashback\b/i.test(l)); if(lines.length !== 1) return null;
-  let m = lines[0].match(/^Return target (nonlegendary |legendary )?creature card from your graveyard to the battlefield( with a -1\/-1 counter on it)?\.$/);
-  if(m) return {leg:m[1] ? m[1].trim() : "", minus:!!m[2], loss:false};
+  const lines = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^Flashback\b/i.test(l) && !/^Splice onto /i.test(l)); if(lines.length !== 1) return null; // Splice-Zeile (Goryo's Vengeance, KI verbessern 13.12.2026)
+  let m = lines[0].match(/^Return target (nonlegendary |legendary )?creature card from your graveyard to the battlefield( with a -1\/-1 counter on it)?\.( Create a Food token\.)?( That creature gains haste\. Exile it at the beginning of the next end step\.)?$/);
+  if(m) return {leg:m[1] ? m[1].trim() : "", minus:!!m[2], loss:false, food:!!m[3], haste:!!m[4]}; // Late to Dinner (Food), Goryo's Vengeance (Eile, Exil am Zugende) – KI verbessern 13.12.2026
+  if(/^Return the top creature card of your graveyard to the battlefield\. That creature gains haste until end of turn\. Exile it at the beginning of the next end step\.$/.test(lines[0])) return {leg:"", minus:false, loss:false, top:true, haste:true}; // Shallow Grave (KI verbessern 13.12.2026)
   if(/^Put target creature card from a graveyard onto the battlefield under your control\. You lose life equal to that card's mana value\.$/.test(lines[0])) return {leg:"", minus:false, loss:true};
   return null;
 }
+const reanOk = r => x => isCreature(x) && (!r.leg || (r.leg === "legendary") === /\bLegendary\b/.test(x.type || "")) && (!r.loss || BOT.life - (x.cmc || 0) > 6) && !(r.minus && (Number(x.tg) || 0) <= 1);
 function reanTarget(r){
-  const ok = x => isCreature(x) && (!r.leg || (r.leg === "legendary") === /\bLegendary\b/.test(x.type || "")) && (!r.loss || BOT.life - (x.cmc || 0) > 6) && !(r.minus && (Number(x.tg) || 0) <= 1);
-  return bestTarget(BOT.gy.filter(ok), null, threatScore);
+  if(r.top){ const t = [...BOT.gy].reverse().find(x => isCreature(x)); return t || null; } // Shallow Grave: oberste Kreaturenkarte (KI verbessern 13.12.2026)
+  return bestTarget(BOT.gy.filter(reanOk(r)), null, threatScore);
 }
-function botReanimate(reserve = 0){
+function botReanimate(reserve = 0, hasteOnly = false){
   let done = false;
   for(const c of BOT.hand.filter(x => reanOf(x))){
     if(!BOT.hand.includes(c) || botCastLocked(c)) continue;
-    const t = reanTarget(reanOf(c)); if(!t || threatScore(t) < 4.5) continue;
+    const r = reanOf(c); if(!!r.haste !== hasteOnly) continue; // nur für einen Zug (Goryo's Vengeance, Shallow Grave): vor dem Kampf und nur mit Angriffskraft (KI verbessern 13.12.2026)
+    if(r.haste && (TURN.active !== BOT_ID || !BOT.gy.some(isCreature))) continue;
+    const t = reanTarget(r); if(!t || threatScore(t) < 4.5 || (r.haste && power(t) < 3)) continue;
     if(manaUnits().length - (c.cmc || 0) < reserve && threatScore(t) < 7) continue;
     if(botCastHeur(c, `holt ${t.n} zurück`)) done = true;
   }
@@ -3695,8 +3702,51 @@ function botReanResolve(c, r){
   BOT.gy.splice(BOT.gy.indexOf(t), 1); t.sick = true; t.tap = false; BOT.bf.push(t);
   if(r.minus) t.c = (t.c || 0) - 1;
   if(r.loss){ BOT.life -= t.cmc || 0; }
+  if(r.haste){ t.tkw = [...(t.tkw || []), "Haste"]; BOT.dashBack = [...(BOT.dashBack || []), {u:t.u, kind:"Unearth", why:c.n}]; } // Exil am Zugende über botDashEnd (KI verbessern 13.12.2026)
+  if(r.food) botTokens("Food", 1);
   botEnterState(t); botLog(`${c.n}: ${t.n} kommt aus dem Friedhof ins Spiel${r.minus ? " (mit einer -1/-1-Marke)" : ""}${r.loss ? `, verliert ${t.cmc || 0} Leben` : ""}`);
   botEtb(t); botChanged(); commit();
+}
+/* KI verbessern (13.12.2026): bleibende Karte aus dem Friedhof auf die Hand (Revive the Shire mit Food, Unnatural Restoration mit Proliferate) */
+const REGROW_RE = /^Return target permanent card from your graveyard to your hand\. (Create a Food token|Proliferate)\.$/;
+function regrowOf(c){
+  if(!c || isPermanentType(c)) return null;
+  const lines = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(Boolean); if(lines.length !== 1) return null;
+  const m = lines[0].match(REGROW_RE); return m ? {food:/Food/.test(m[1]), prolif:/Proliferate/.test(m[1])} : null;
+}
+const regrowTarget = () => bestTarget(BOT.gy.filter(x => isPermanentType(x) && !isLand(x)), null, threatScore);
+function botRegrow(reserve = 0){
+  for(const c of BOT.hand.filter(x => regrowOf(x))){
+    if(!BOT.hand.includes(c) || botCastLocked(c)) continue;
+    const t = regrowTarget(); if(!t || threatScore(t) < 4) continue;
+    if(manaUnits().length - (c.cmc || 0) < reserve) continue;
+    botCastHeur(c, `holt ${t.n} auf die Hand`);
+  }
+}
+function botRegrowResolve(c, r){
+  const t = regrowTarget();
+  if(t){ BOT.gy.splice(BOT.gy.indexOf(t), 1); BOT.hand.push(t); botLog(`${c.n}: ${t.n} kehrt auf die Hand zurück`); } else botLog(`${c.n}: kein Ziel im Friedhof`);
+  if(r.food) botTokens("Food", 1);
+  if(r.prolif){ const up = BOT.bf.filter(x => (x.c || 0) > 0); up.forEach(x => { x.c++; }); if(S.poison) S.poison++; botLog(`${c.n}: Proliferate${up.length ? ` (${up.map(x => x.n).join(", ")})` : ""}${S.poison ? `, deine Giftmarken ${S.poison}` : ""}`); }
+  botChanged(); commit();
+}
+/* KI verbessern (13.12.2026): Entomb – nur mit einem Wiederbelebungszauber auf der Hand, der im selben Zug bezahlbar ist; legt die beste passende Kreatur in den Friedhof */
+const ENTOMB_RE = /^Search your library for a card, put that card into your graveyard, then shuffle\.$/;
+function botEntombPick(){
+  for(const rc of BOT.hand){ const r = reanOf(rc); if(!r || r.top || botCastLocked(rc)) continue;
+    const t = bestTarget(BOT.library.filter(reanOk(r)), null, threatScore); if(t && threatScore(t) >= 6) return {t, rc}; }
+  return null;
+}
+function botEntomb(reserve = 0){
+  const e = BOT.hand.find(x => !isPermanentType(x) && ENTOMB_RE.test(noReminder(String(x.o || "")).trim()) && !botCastLocked(x)); if(!e) return false;
+  const p = botEntombPick(); if(!p) return false;
+  if(manaUnits().length < (e.cmc || 0) + (p.rc.cmc || 0) + reserve) return false;
+  return botCastHeur(e, `für ${p.rc.n}`);
+}
+function botEntombResolve(c){
+  const p = botEntombPick(), t = p ? p.t : null;
+  if(t){ BOT.library.splice(BOT.library.indexOf(t), 1); BOT.gy.push(t); botLog(`${c.n}: legt ${t.n} in den Friedhof`); } else botLog(`${c.n}: nichts Passendes`);
+  BOT.library = shuffle(BOT.library); botChanged(); commit();
 }
 /* KI verbessern (04.12.2026): Tutoren (Demonic Tutor, Vampiric Tutor, Fabricate, Worldly Tutor …) mit Restmana nach der Zauberschleife.
    Gesucht wird, was bald bezahlbar ist und viel bringt; Removal zählt mehr, wenn ich eine Bedrohung habe. */
@@ -3886,7 +3936,9 @@ function heurMain2(){
   const reserve = myHand && reserveCards.length ? Math.min(...reserveCards.map(c => c.cmc || 1)) : 0;
   botRamp(reserve); // KI verbessern (04.12.2026)
   botAeRemoval(reserve); // KI verbessern (04.12.2026)
+  botEntomb(reserve); // KI verbessern (13.12.2026)
   botReanimate(reserve); // KI verbessern (04.12.2026)
+  botRegrow(reserve); // KI verbessern (13.12.2026)
   botVictimize(reserve); // KI verbessern (12.12.2026)
   let guard = 0;
   while(guard++ < 25){
@@ -17269,7 +17321,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.13-2";
+const APP_VERSION = "2026.12.13-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

@@ -159,6 +159,51 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     check(ev('withBot("bot", () => JSON.stringify(tokenSpellOf(BOT.hand[0]).toks))') === '[{"n":2,"desc":"3/3 blue and red Elemental","extra":"flying"}]', `Visionary's Dance: 2 Elementare mit Fliegen (${ev('withBot("bot", () => JSON.stringify(tokenSpellOf(BOT.hand[0])))')})`);
     check(ev('withBot("bot", () => tokenSpellOf(BOT.hand[1]).toks[0].desc)') === 'Treasure', 'Strike It Rich: Treasure'); }
 
+  // 19: Late to Dinner – Kreatur zurück plus Food
+  const gyCre = (n, pw, tg, type = 'Creature — Demon', extra = {}) => { w.__g = ev('newCard')({n, type, o:'', mc:'{4}{B}{B}', cmc:6, pw, tg, img:null, ...extra}); ev('BOT.gy.push(window.__g)'); return w.__g; };
+  reset(); { lands(4, 'Basic Land — Plains'); real('Late to Dinner'); gyCre('Dämon', 6, 6);
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.some(c => c.n === "Dämon")') && ev('BOT.bf.some(c => /Food/.test(c.n))'), `Late to Dinner: Dämon zurück und Food (${ev('BOT.bf.map(c => c.n).join(",")')})`); }
+
+  // 20: Goryo's Vengeance – vor dem Kampf, legendär, Eile, am Zugende verbannt; nicht nach dem Kampf
+  reset(); { lands(2, 'Basic Land — Swamp'); real("Goryo's Vengeance"); gyCre('Griselbrand', 7, 7, 'Legendary Creature — Demon'); gyCre('Gewöhnlich', 8, 8);
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Goryo\'s Vengeance")'), "Goryo's Vengeance: nicht nach dem Kampf");
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    const g = ev('JSON.stringify((BOT.bf.find(c => c.n === "Griselbrand") || {}).tkw || null)');
+    check(g === '["Haste"]', `Goryo's Vengeance: Griselbrand mit Eile im Spiel (${g}; ${ev('BOT.bf.map(c => c.n).join(",")')})`);
+    check(ev('BOT.gy.some(c => c.n === "Gewöhnlich")'), "Goryo's Vengeance: nur legendäre");
+    ev('withBot("bot", () => botDashEnd())');
+    check(ev('BOT.ex.some(c => c.n === "Griselbrand")') && !ev('BOT.bf.some(c => c.n === "Griselbrand")'), "Goryo's Vengeance: am Zugende verbannt"); }
+
+  // 21: Shallow Grave – oberste Kreaturenkarte, nur wenn sie stark genug ist
+  reset(); { lands(2, 'Basic Land — Swamp'); real('Shallow Grave'); gyCre('Riese', 7, 7); gyCre('Wicht', 1, 1);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Shallow Grave")'), 'Shallow Grave: nicht, wenn oben ein Wicht liegt'); }
+  reset(); { lands(2, 'Basic Land — Swamp'); real('Shallow Grave'); gyCre('Wicht', 1, 1); gyCre('Riese', 7, 7);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('BOT.bf.some(c => c.n === "Riese")'), `Shallow Grave: Riese von oben zurück (${ev('BOT.bf.map(c => c.n).join(",")')})`); }
+
+  // 22: Revive the Shire / Unnatural Restoration – beste bleibende Karte auf die Hand
+  reset(); { lands(2, 'Basic Land — Forest'); real('Revive the Shire'); gyCre('Dämon', 6, 6); ev('BOT.gy.push(newCard({n:"Wald", type:"Basic Land — Forest", o:"", img:null}))');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Dämon")') && ev('BOT.bf.some(c => /Food/.test(c.n))'), `Revive the Shire: Dämon auf die Hand, Food (${ev('BOT.hand.map(c => c.n).join(",")')})`); }
+  reset(); { lands(2, 'Basic Land — Forest'); real('Unnatural Restoration'); gyCre('Dämon', 6, 6); const k = kiCre('Hydra', 2, 2); ev('BOT.bf.find(c => c.n === "Hydra").c = 2'); ev('S.poison = 3');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.find(c => c.n === "Hydra").c') === 3 && ev('S.poison') === 4, `Unnatural Restoration: Proliferate (Hydra ${ev('BOT.bf.find(c => c.n === "Hydra").c')}, Gift ${ev('S.poison')})`); }
+  reset(); { lands(2, 'Basic Land — Forest'); real('Revive the Shire'); gyCre('Wicht', 1, 1, 'Creature — Spirit', {mc:'{B}', cmc:1});
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Revive the Shire")'), 'Revive the Shire: nicht für einen Wicht'); }
+
+  // 23: Entomb nur mit Wiederbelebung auf der Hand
+  reset(); { lands(4, 'Basic Land — Swamp'); real('Entomb'); real('Reanimate');
+    w.__x = ev('newCard')({n:'Archon', type:'Creature — Avatar', o:'Flying', mc:'{5}{W}{W}', cmc:7, pw:7, tg:7, img:null}); ev('BOT.library.unshift(window.__x)');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.gy.some(c => c.n === "Entomb")') && ev('BOT.bf.some(c => c.n === "Archon")'), `Entomb + Reanimate: Archon im Spiel (${ev('BOT.bf.map(c => c.n).join(",")')}; Leben ${ev('BOT.life')})`); }
+  reset(); { lands(4, 'Basic Land — Swamp'); real('Entomb');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Entomb")'), 'Entomb: ohne Wiederbelebung nicht'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();
