@@ -122,6 +122,43 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     for(let i = 0; i < 4; i++){ w.__b = ev('newCard')({n:'Goblin' + i, type:'Creature — Goblin', o:'', mc:'{R}', cmc:1, pw:1, tg:1, img:null}); ev('BOT.bf.push(window.__b)'); }
     check(ev('withBot("bot", () => burnFace(BOT.hand[0]))') === 4, 'Goblin War Strike: 4 Schaden bei 4 Goblins'); }
 
+  // 14: Battle Hymn – R für jede eigene Kreatur macht eine 3-Mana-Kreatur mit 2 Ländern bezahlbar
+  const kiHand = (n, mc, cmc, pw, tg, type = 'Creature — Horror') => { w.__h2 = ev('newCard')({n, type, o:'', mc, cmc, pw, tg, img:null}); ev('BOT.hand.push(window.__h2); botChanged()'); return w.__h2; };
+  reset(); { lands(2, 'Basic Land — Mountain'); real('Battle Hymn'); kiCre('A', 1, 1); kiCre('B', 1, 1); kiCre('C', 1, 1); kiHand('Drache', '{1}{R}{R}', 3, 4, 4);
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.some(c => c.n === "Drache")') && ev('BOT.gy.some(c => c.n === "Battle Hymn")'), `Battle Hymn: Drache mit dem Ritual gewirkt (${ev('BOT.bf.map(c => c.n).join(",")')})`); }
+  reset(); { lands(2, 'Basic Land — Mountain'); real('Battle Hymn'); kiHand('Drache', '{2}{R}{R}', 4, 4, 4);
+    check(ev('withBot("bot", () => ritualOf(BOT.hand[0]))') === null, 'Battle Hymn: ohne Kreaturen kein Ritual'); }
+
+  // 15: Brightstone Ritual zählt Goblins auf beiden Seiten
+  reset(); { lands(1, 'Basic Land — Mountain'); real('Brightstone Ritual'); w.__b = ev('newCard')({n:'KI-Goblin', type:'Creature — Goblin', o:'', mc:'{R}', cmc:1, pw:1, tg:1, img:null}); ev('BOT.bf.push(window.__b)');
+    mine('Mein Goblin', 'Creature — Goblin', '', '{R}', 1, 1, 1); mine('Mein Goblin 2', 'Creature — Goblin Warrior', '', '{R}', 1, 1, 1);
+    check(ev('withBot("bot", () => ritualOf(BOT.hand[0]).add.join(""))') === 'RRR', `Brightstone Ritual: RRR bei 3 Goblins (${ev('withBot("bot", () => ritualOf(BOT.hand[0]).add.join(""))')})`); }
+
+  // 16: Culling the Weak opfert ein Token für BBBB
+  reset(); { lands(1, 'Basic Land — Swamp'); real('Culling the Weak'); ev('withBot("bot", () => botTokens("1/1 black Rat", 1))'); kiHand('Schrecken', '{2}{B}{B}', 4, 4, 4);
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.some(c => c.n === "Schrecken")') && !ev('BOT.bf.some(c => /Rat/.test(c.n))') && ev('BOT.gy.some(c => c.n === "Culling the Weak")'), `Culling the Weak: Ratte geopfert, Schrecken gewirkt (${ev('BOT.bf.map(c => c.n).join(",")')})`); }
+  reset(); { lands(1, 'Basic Land — Swamp'); real('Culling the Weak'); kiHand('Schrecken', '{2}{B}{B}', 4, 4, 4);
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Schrecken")') && ev('BOT.hand.some(c => c.n === "Culling the Weak")'), 'Culling the Weak: ohne Kreatur zum Opfern nichts'); }
+
+  // 17: Elven Ambush / Elvish Promenade – ein Elf-Token pro Elf
+  reset(); { lands(4, 'Basic Land — Forest'); real('Elvish Promenade');
+    for(let i = 0; i < 3; i++){ w.__b = ev('newCard')({n:'Elf' + i, type:'Creature — Elf Druid', o:'', mc:'{G}', cmc:1, pw:1, tg:1, img:null}); ev('BOT.bf.push(window.__b)'); }
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.filter(c => c.tok && /Elf Warrior/.test(c.type || "")).length') === 3, `Elvish Promenade: 3 Elf-Warrior-Token (${ev('BOT.bf.map(c => c.n).join(",")')})`); }
+  reset(); { lands(4, 'Basic Land — Forest'); real('Elven Ambush'); w.__b = ev('newCard')({n:'Elf', type:'Creature — Elf', o:'', mc:'{G}', cmc:1, pw:1, tg:1, img:null}); ev('BOT.bf.push(window.__b)');
+    check(ev('withBot("bot", () => tokenSpellOf(BOT.hand[0]).toks[0].n)') === 1, 'Elven Ambush: ein Token bei einem Elf'); }
+
+  // 18: Rally at the Hornburg – zwei Menschen mit Eile; Visionary's Dance und Strike It Rich erkannt
+  reset(); { lands(2, 'Basic Land — Mountain'); real('Rally at the Hornburg');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.filter(c => c.tok && /Human Soldier/.test(c.type || "") && !c.sick).length') === 2, `Rally at the Hornburg: 2 Menschen mit Eile (${ev('JSON.stringify(BOT.bf.filter(c => c.tok).map(c => [c.type, c.sick]))')})`); }
+  reset(); { real("Visionary's Dance"); real('Strike It Rich');
+    check(ev('withBot("bot", () => JSON.stringify(tokenSpellOf(BOT.hand[0]).toks))') === '[{"n":2,"desc":"3/3 blue and red Elemental","extra":"flying"}]', `Visionary's Dance: 2 Elementare mit Fliegen (${ev('withBot("bot", () => JSON.stringify(tokenSpellOf(BOT.hand[0])))')})`);
+    check(ev('withBot("bot", () => tokenSpellOf(BOT.hand[1]).toks[0].desc)') === 'Treasure', 'Strike It Rich: Treasure'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();

@@ -2348,22 +2348,36 @@ function ritualOf(r){
   if(lines.length === 1 && (m = lines[0].match(/^Exile this card from your hand: Add (\{[WUBRGC]\})\.$/))) return {add:[m[1][1]], cost:"", exile:true};
   if(!lines.length || !/\b(Instant|Sorcery)\b/.test(r.type || "") || isPermanentType(r)) return null; // Karten ohne Text (draft_test)
   if(lines.some(l => /^• Add \{R\} for each card in target opponent's hand\.$/.test(l)) && /^Choose one\b/.test(lines[0])){ const k = typeof S !== "undefined" && S && Array.isArray(S.hand) ? S.hand.length : 0; return k ? {add:Array(k).fill("R"), cost:costOf(r), exile:false, jeska:true} : null; } // Jeska's Will (KI verbessern 12.12.2026)
+  { const k = ritualCount(lines); if(k !== undefined) return k ? {add:Array(k.n).fill(k.col), cost:costOf(r), exile:false} : null; } // Battle Hymn, Brightstone Ritual, Mana Geyser (KI verbessern 13.12.2026)
+  let sac = false; if(lines.length > 1 && /^As an additional cost to cast this spell, sacrifice a creature\.$/i.test(lines[0])){ lines.shift(); sac = true; } // Culling the Weak, Infernal Plunge (KI verbessern 13.12.2026)
   if(!(m = lines[0].match(/^Add ((?:\{[WUBRGC]\})+)(, then add \{([WUBRGC])\} for each card named ([^.]+?) in each graveyard)?\.$/))) return null;
   let add = m[1].match(/[WUBRGC]/g);
   if(m[2]){ const k = [BOT.gy, ...(typeof S !== "undefined" && S && Array.isArray(S.gy) ? [S.gy] : [])].reduce((a, g) => a + g.filter(x => x.n === m[4]).length, 0); for(let i = 0; i < k; i++) add.push(m[3]); }
   for(const l of lines.slice(1)){ const t = l.match(/^Threshold — Add ((?:\{[WUBRGC]\})+) instead if there are seven or more cards in your graveyard\.$/); if(!t) return null; if(BOT.gy.length >= 7) add = t[1].match(/[WUBRGC]/g); }
   if(lines.length > 1 && !lines.slice(1).every(l => /^Threshold — /.test(l))) return null;
-  return {add, cost:costOf(r), exile:false};
+  return sac ? {add, cost:costOf(r), exile:false, sac:true} : {add, cost:costOf(r), exile:false};
+}
+/* KI verbessern (13.12.2026): «Add {R} for each creature you control / Goblin on the battlefield / tapped land your opponents control» – undefined = kein solches Ritual, 0 = gerade nichts */
+function ritualCount(lines){
+  if(lines.length !== 1) return undefined;
+  const m = lines[0].match(/^Add \{([WUBRGC])\} for each (creature you control|([A-Z][a-z]+) on the battlefield|tapped land your opponents control)\.$/); if(!m) return undefined;
+  if(typeof BOT === "undefined" || !BOT || !Array.isArray(BOT.bf)) return 0;
+  const opp = typeof S !== "undefined" && S && Array.isArray(S.bf) ? S.bf.filter(x => !x.fd) : [];
+  const n = /^creature you control$/.test(m[2]) ? BOT.bf.filter(isCreature).length
+    : m[3] ? [...BOT.bf, ...opp].filter(x => isCreature(x) && typeMatch(x, m[3])).length
+    : opp.filter(x => isLand(x) && x.tap).length;
+  return n ? {n, col:m[1]} : 0;
 }
 function botRitualPlan(c, extra = 0){
   if(BOT_VIRT || !c || isLand(c) || ritualOf(c) || !(BOT.hand.includes(c) || BOT.cz.includes(c))) return null;
   for(const r of BOT.hand){
     if(r === c) continue; const rm = ritualOf(r); if(!rm || (!rm.exile && botCastLocked(r))) continue;
     const rp = rm.exile ? {srcs:[], life:0} : planPayment(rm.cost); if(!rp) continue;
+    let sac = null; if(rm.sac){ const ac = botAddlCost(r); if(!ac || !ac.sac) continue; sac = ac.sac; } // Opfer-Ritual (KI verbessern 13.12.2026)
     const tapped = rp.srcs.filter(x => !x.tap); tapped.forEach(x => { x.tap = true; });
     BOT_VIRT = rm.add.map(col => ({c:{n:r.n, o:"", virt:true}, cols:[col]}));
     let p; try{ p = planPayment(costOf(c), extra); } finally { BOT_VIRT = null; tapped.forEach(x => { x.tap = false; }); }
-    if(p){ p.srcs = p.srcs.filter(x => !x.virt); p.ritual = {r, plan:rp, exile:rm.exile}; return p; }
+    if(p){ p.srcs = p.srcs.filter(x => !x.virt); p.ritual = {r, plan:rp, exile:rm.exile, sac}; return p; }
   }
   return null;
 }
@@ -2531,7 +2545,8 @@ function xo(c){
   return o.replace(/\bX\b/g, String(k || 0));
 }
 function payPlan(p){
-  if(p.ritual){ const {r, plan, exile} = p.ritual; delete p.ritual; // Rituale (KI verbessern 12.12.2026): zuerst das Ritual
+  if(p.ritual){ const {r, plan, exile, sac} = p.ritual; delete p.ritual; // Rituale (KI verbessern 12.12.2026): zuerst das Ritual
+    if(sac && BOT.bf.includes(sac)){ botToZone(sac, "gy"); botLog(`opfert ${sac.n} für ${r.n}`); } // KI verbessern (13.12.2026)
     if(exile){ BOT.hand.splice(BOT.hand.indexOf(r), 1); BOT.ex.push(r); botLog(`verbannt ${r.n} aus der Hand für Mana`); }
     else { castFromHand(r, plan); BOT.gy.push(r); botLog(`wirkt ${r.n} für Mana`); } }
   p.srcs.forEach(c => {
@@ -2917,11 +2932,14 @@ function botPlaneswalkers(){
 const TOKSPELL_RE = /^create (a|an|one|two|three|four|five|six|\d+) (\d+\/\d+ [a-z ]+?) creature tokens?(?: with ([a-z, ]+?))?$/i;
 function tokenSpellOf(c){
   if(!c || isPermanentType(c) || isLand(c)) return null;
-  const lines = noReminder(xo(c)).split("\n").map(l => l.trim()).filter(l => l && !/^(Flashback|Kicker|Buyback|Retrace|Overload|Cycling|Jump-start|Escape|Rebound|Convoke|Delve|Improvise|Affinity|Storm|Replicate|Splice)\b/i.test(l));
+  const lines = noReminder(xo(c)).split("\n").map(l => l.trim()).filter(l => l && !/^(Flashback|Kicker|Buyback|Retrace|Overload|Cycling|Jump-start|Escape|Rebound|Convoke|Delve|Improvise|Affinity|Storm|Replicate|Splice)\b/i.test(l) && !/^(?:\{[^}]+\})+, Discard this card: /.test(l)); // «{2}, Discard this card: …» aus der Hand (Visionary's Dance, KI verbessern 13.12.2026)
   const sents = lines.join(" ").split(/\.\s*/).map(x => x.trim()).filter(Boolean); if(!sents.length) return null;
   const r = {toks:[], life:0};
   for(const t of sents){ let k;
     if((k = t.match(TOKSPELL_RE))) r.toks.push({n:nWord(k[1]) || +k[1] || 1, desc:k[2], extra:k[3] || ""});
+    else if((k = t.match(/^create a (\d+\/\d+ [a-z ]+?) creature token for each ([A-Z][a-z]+) you control$/i))){ const ty = k[2]; const n = typeof BOT !== "undefined" && BOT && Array.isArray(BOT.bf) ? BOT.bf.filter(x => isCreature(x) && typeMatch(x, ty)).length : 0; if(!n) return null; r.toks.push({n, desc:k[1], extra:""}); } // Elven Ambush, Elvish Promenade (KI verbessern 13.12.2026)
+    else if((k = t.match(/^create (a|one|two|three) (Treasure|Food|Clue) tokens?$/i))) r.toks.push({n:nWord(k[1]) || 1, desc:k[2], extra:""}); // Strike It Rich (KI verbessern 13.12.2026)
+    else if((k = t.match(/^([A-Z][a-z]+?)s you control gain haste until end of turn$/)) && r.toks.length) r.haste = k[1]; // Rally at the Hornburg (KI verbessern 13.12.2026)
     else if((k = t.match(/^you gain (\d+|one|two|three|four|five|six) life$/i))) r.life += nWord(k[1]) || +k[1] || 0;
     else return null; }
   return r.toks.length ? r : null;
@@ -2944,7 +2962,7 @@ function heurResolve(c, opts = {}){
   const perm = isPermanentType(c);
   { const r = !perm && copySpellOf(c); if(r){ botCopyResolve(c, r); return; } } // KI verbessern (12.12.2026)
   if(!perm && PRICE_RE.test(noReminder(xo(c)).trim())){ const me = 2 * nonbasicN(S.bf), own = 2 * nonbasicN(BOT.bf); if(me){ const v = oppDmgToMe(me, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); } if(own){ BOT.life -= own; botLog(`${c.n}: ${own} Schaden an sich selbst`); } botChanged(); return; } // Price of Progress (KI verbessern 13.12.2026)
-  { const r = !perm && tokenSpellOf(c); if(r){ r.toks.forEach(t => botTokens(t.desc, t.n, false, t.extra)); if(r.life){ BOT.life += r.life; botLog(`${c.n}: erhält ${r.life} Leben`); } botChanged(); return; } } // KI verbessern (10.12.2026)
+  { const r = !perm && tokenSpellOf(c); if(r){ r.toks.forEach(t => botTokens(t.desc, t.n, false, t.extra)); if(r.life){ BOT.life += r.life; botLog(`${c.n}: erhält ${r.life} Leben`); } if(r.haste) BOT.bf.filter(x => isCreature(x) && typeMatch(x, r.haste)).forEach(x => { x.sick = false; }); botChanged(); return; } } // KI verbessern (10.12.2026); Eile für den Typ (13.12.2026)
   { const w = !perm && wipeOf(c); if(w){ botWipeResolve(c, w); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && rampOf(c); if(r){ botRampResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && aeRemOf(c); if(r){ botAeResolve(c, r); return; } } // KI verbessern (04.12.2026)
@@ -3878,7 +3896,7 @@ function heurMain2(){
     if(!cands.length) break;
     const noBoard = !BOT.bf.some(isCreature);
     cands.sort((a, b) => ((b.c.cmc || 0) + (isCreature(b.c) ? 0.5 : 0)) - ((a.c.cmc || 0) + (isCreature(a.c) ? 0.5 : 0)));
-    const pick = cands.find(x => avail - (x.c.cmc || 0) >= reserve || noBoard || (x.c.cmc || 0) >= 4);
+    const pick = cands.find(x => avail - (x.c.cmc || 0) >= reserve || noBoard || (x.c.cmc || 0) >= 4 || (x.plan.ritual && !reserve)); // Ritual-Mana zählt nicht in avail (KI verbessern 13.12.2026)
     if(!pick) break;
     botCastHeur(pick.c);
   }
@@ -17251,7 +17269,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.13-1";
+const APP_VERSION = "2026.12.13-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

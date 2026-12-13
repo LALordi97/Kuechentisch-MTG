@@ -68,7 +68,7 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     real('Cabal Ritual'); check(ev('withBot("bot", () => ritualOf(window.__h).add.join(""))') === 'BBB', 'Cabal Ritual: BBB ohne Threshold');
     ev('for(let i = 0; i < 7; i++) BOT.gy.push(newCard({n:"X" + i, type:"Instant", o:"", img:null}))');
     check(ev('withBot("bot", () => ritualOf(window.__h).add.join(""))') === 'BBBBB', 'Cabal Ritual: BBBBB mit Threshold');
-    real('Culling the Weak'); check(!ev('withBot("bot", () => ritualOf(window.__h))'), 'Culling the Weak: (Opfer als Zusatzkosten) nicht als Ritual'); }
+    real('Culling the Weak'); check(ev('withBot("bot", () => { const r = ritualOf(window.__h); return !!(r && r.sac); })'), 'Culling the Weak: Ritual mit Opfer als Zusatzkosten (seit 13.12.2026)'); }
 
   // 8: Wrath of the Skies – X = 3 bezahlbar, E = 2: meine Bären und mein Manastein weg, KI-3er und mein Riese bleiben
   reset(); { lands(5, 'Basic Land — Plains'); real('Wrath of the Skies');
