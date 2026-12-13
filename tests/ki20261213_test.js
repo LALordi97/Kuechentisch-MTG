@@ -252,6 +252,45 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     check(myGy('/Engel|Drache|Wurm/') === 3 && ev('BOT.gy.some(c => c.n === "Ultima")'), `Ultima im Zug: gewirkt (${ev('S.gy.map(c => c.n).join(",")')})`);
     check(ev('S.life') === life0 && !ev('BOT.bf.some(c => c.n === "Bär im Zug")') && !ev('BOT.endTurnNow'), `Ultima im Zug: danach nichts mehr (Leben ${ev('S.life')}, KI-Feld ${ev('BOT.bf.filter(c => !/^Land/.test(c.n)).map(c => c.n).join(",")')})`); }
 
+  // 29: Return to Dust (im eigenen Zug zwei Ziele), Deglamer (in die Bibliothek gemischt), Wear // Tear
+  reset(); { lands(4, 'Basic Land — Plains'); real('Return to Dust'); mine('Stein', 'Artifact', '{T}: Add {C}.', '{2}', 2); mine('Ehre', 'Enchantment', 'Creatures you control get +1/+1.', '{2}{W}', 3); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    check(ev('withBot("bot", () => aeRemOf(BOT.hand[0]).n)') === 2, 'Return to Dust: im KI-Zug zwei Ziele');
+    ev('withBot("bot", () => heurResolve(BOT.hand[0]))'); await wait(30);
+    check(ev('S.ex.filter(c => /Stein|Ehre/.test(c.n)).length') === 2 && ev('S.bf.some(c => c.n === "Bär")'), `Return to Dust: Stein und Ehre verbannt (${ev('S.ex.map(c => c.n).join(",")')})`); }
+  reset(); { lands(2, 'Basic Land — Forest'); real('Deglamer'); mine('Ehre', 'Enchantment', 'Creatures you control get +1/+1.', '{2}{W}', 3); const nLib = ev('S.library.length');
+    ev('withBot("bot", () => heurResolve(BOT.hand[0]))'); await wait(30);
+    check(!ev('S.bf.some(c => c.n === "Ehre")') && ev('S.library.some(c => c.n === "Ehre")') && ev('S.library.length') === nLib + 1, 'Deglamer: Ehre in meine Bibliothek gemischt'); }
+  reset(); { real('Wear // Tear');
+    check(!!ev('withBot("bot", () => aeRemOf(BOT.hand[0]))'), 'Wear // Tear: Fuse-Zeile stört nicht'); }
+
+  // 30: Pyrokinesis (4 Schaden auf ein Ziel), Galvanic Discharge (3 Schaden)
+  reset(); { lands(6, 'Basic Land — Mountain'); real('Pyrokinesis'); mine('Troll', 'Creature — Troll', '', '{2}{G}', 3, 4, 4);
+    check(ev('withBot("bot", () => JSON.stringify(removalOf(BOT.hand[0])))') === '{"kind":"damage","amount":4,"face":false,"pw":false}', `Pyrokinesis: 4 Schaden an Kreaturen (${ev('withBot("bot", () => JSON.stringify(removalOf(BOT.hand[0])))')})`);
+    ev('withBot("bot", () => heurResolve(BOT.hand[0]))'); await wait(30);
+    check(myGy('/Troll/') === 1, 'Pyrokinesis: Troll tot'); }
+  reset(); { lands(1, 'Basic Land — Mountain'); real('Galvanic Discharge');
+    check(ev('withBot("bot", () => JSON.stringify(removalOf(BOT.hand[0])))') === '{"kind":"damage","amount":3,"pw":true}', `Galvanic Discharge: 3 Schaden (${ev('withBot("bot", () => JSON.stringify(removalOf(BOT.hand[0])))')})`); }
+
+  // 31: Crypt Incursion ab drei Kreaturenkarten in meinem Friedhof
+  reset(); { lands(3, 'Basic Land — Swamp'); real('Crypt Incursion');
+    for(let i = 0; i < 3; i++){ w.__y = ev('newCard')({n:'Tote' + i, type:'Creature — Zombie', o:'', mc:'{1}{B}', cmc:2, pw:2, tg:2, img:null}); ev('S.gy.push(window.__y)'); }
+    ev('S.gy.push(newCard({n:"Spruch", type:"Instant", o:"", img:null}))');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('S.ex.filter(c => /Tote/.test(c.n)).length') === 3 && ev('S.gy.some(c => c.n === "Spruch")') && ev('BOT.life') === 29, `Crypt Incursion: 3 Kreaturen verbannt, 9 Leben (KI ${ev('BOT.life')})`); }
+  reset(); { lands(3, 'Basic Land — Swamp'); real('Crypt Incursion'); w.__y = ev('newCard')({n:'Tote', type:'Creature — Zombie', o:'', mc:'{1}{B}', cmc:2, pw:2, tg:2, img:null}); ev('S.gy.push(window.__y)');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Crypt Incursion")'), 'Crypt Incursion: nicht für eine kleine Kreatur'); }
+
+  // 32: Practiced Offense – Marken auf alle, Doppelschlag für die stärkste, weg am Zugende
+  reset(); { lands(3, 'Basic Land — Plains'); real('Practiced Offense'); kiCre('A', 3, 3); kiCre('B', 2, 2);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('BOT.bf.filter(c => c.c === 1).length') === 2 && ev('JSON.stringify(BOT.bf.find(c => c.n === "A").tkw)') === '["Double strike"]', `Practiced Offense: Marken und Doppelschlag (${ev('JSON.stringify(BOT.bf.filter(c => /^[AB]$/.test(c.n)).map(c => [c.c, c.tkw]))')})`);
+    ev('withBot("bot", () => botClearEot())');
+    check(ev('JSON.stringify(BOT.bf.find(c => c.n === "A").tkw)') === '[]', 'Practiced Offense: Doppelschlag am Zugende weg'); }
+  reset(); { lands(3, 'Basic Land — Plains'); real('Practiced Offense'); kiCre('A', 3, 3);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Practiced Offense")'), 'Practiced Offense: nicht mit nur einer Kreatur'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();

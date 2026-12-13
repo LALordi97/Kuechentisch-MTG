@@ -2601,6 +2601,8 @@ function removalOf(c){
     const mineMin = Math.min(...myCreatures().map(threatScore)), own = BOT.bf.filter(isCreature), ownMin = own.length ? Math.min(...own.map(x => x.tok ? 0 : threatScore(x))) : -1;
     return myCreatures().length && ownMin < mineMin ? {kind:"edict", all:true} : null; }
   if((m = o.match(/([Dd]estroy|[Ee]xile) target non-?(black|white|blue|red|green|artifact|[A-Z][a-z]+|legendary|outlaw|token) creature\b/))) return {kind: m[1].toLowerCase(), not: m[2]}; // «nonlegendary» (Cast Down), «non-outlaw» (Shoot the Sheriff; KI verbessern 13.12.2026)
+  if((m = o.match(/deals (\d+) damage divided as you choose among (any number of target creatures|any number of targets|one or two targets|one, two, or three targets|one or two target creatures)\./i))) return {kind:"damage", amount:+m[1], face:/targets$/i.test(m[2]) && !/creatures/i.test(m[2]), pw:!/creatures/i.test(m[2])}; // Pyrokinesis, Rolling Thunder: alles auf ein Ziel (KI verbessern 13.12.2026)
+  if(/^Choose target creature or planeswalker\. You get \{E\}\{E\}\{E\} \(three energy counters\), then you may pay any amount of \{E\}\. [A-Z][^.]*? deals that much damage to that permanent\./.test(o.trim()) || /^Choose target creature or planeswalker\. You get \{E\}\{E\}\{E\}, then you may pay any amount of \{E\}\. [A-Z][^.]*? deals that much damage to that permanent\./.test(o.trim())) return {kind:"damage", amount:3, pw:true}; // Galvanic Discharge (Energie der KI zählt nicht, KI verbessern 13.12.2026)
   if((m = o.match(/deals (\d+) damage to target (white|blue|black|red|green) or (white|blue|black|red|green) creature( or planeswalker)?\b/i))) return {kind:"damage", amount:+m[1], pw:!!m[4], cols:[COLS[m[2].toLowerCase()], COLS[m[3].toLowerCase()]]}; // Essence Burn (KI verbessern 13.12.2026)
   if((m = o.match(/^[A-Z][^.]*? deals damage (?:to (any target|target creature) )?equal to the number of creatures you control(?: to (any target|target creature))?\./))){ const n = typeof BOT !== "undefined" && BOT && Array.isArray(BOT.bf) ? BOT.bf.filter(isCreature).length : 0; if(!n) return null; const tg = m[1] || m[2]; return {kind:"damage", amount:n, face:/any/i.test(tg), pw:/any/i.test(tg)}; } // Massive Raid, Ultimate Alliance (KI verbessern 13.12.2026) // KI verbessern (11.12.2026): «target nonblack creature» (Snuff Out, Doom Blade)
   if((m = o.match(/(destroy|exile) target (creature or planeswalker|creature|nonland permanent|permanent|artifact or creature|attacking creature)( with mana value (\d+) or less)?/i))) return {kind: m[1].toLowerCase(), any: /permanent/i.test(m[2]), attacking: /attacking/i.test(m[2]), pw: /planeswalker/i.test(m[2]), mvMax: m[4] != null ? +m[4] : undefined};
@@ -2970,6 +2972,8 @@ function heurResolve(c, opts = {}){
   { const r = !perm && reanOf(c); if(r){ botReanResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && regrowOf(c); if(r){ botRegrowResolve(c, r); return; } } // KI verbessern (13.12.2026)
   { const r = !perm && tapSpellOf(c); if(r){ botTapResolve(c, r); return; } } // KI verbessern (13.12.2026)
+  if(!perm && CRYPT_RE.test(noReminder(String(c.o || "")).trim())){ botCryptResolve(c); return; } // KI verbessern (13.12.2026)
+  if(!perm && practicedOf(c)){ botPracticedResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && ENTOMB_RE.test(noReminder(String(c.o || "")).trim())){ botEntombResolve(c); return; } // KI verbessern (13.12.2026)
   { const r = !perm && tutorOf(c); if(r){ botTutorResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && wheelOf(c); if(r){ botWheelResolve(c, r); return; } } // KI verbessern (12.12.2026)
@@ -3383,6 +3387,7 @@ function heurPrecombat(){
   if(!held) botUnearth(res); // KI verbessern (06.12.2026)
   if(!held) botReanimate(res, true); // Goryo's Vengeance, Shallow Grave vor dem Kampf (KI verbessern 13.12.2026)
   if(!held) botTapSpell(res); // Dispatch, Sleep of the Dead (KI verbessern 13.12.2026)
+  if(!held) botPracticed(res); // Practiced Offense (KI verbessern 13.12.2026)
   botOverrun(); // KI verbessern (30.11.2026)
   if(!held) botEquip(); // Nacht 29.11.2026
   botCrew(); // KI verbessern (05.12.2026)
@@ -3636,10 +3641,13 @@ function botRampResolve(c, r){
 const AE_REM_RE = /^(Destroy|Exile) target (artifact or enchantment|artifact|enchantment)( you don't control)?\.(?: (?:Its controller gains (\d+) life|[A-Z][^.]*? deals (\d+) damage to that artifact's controller)\.)?$/;
 function aeRemOf(c){
   if(!c || isPermanentType(c)) return null;
-  const lines = noReminder(xo(c)).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^Overload\b/i.test(l) && !/rather than pay this spell's mana cost\.?$/i.test(l) && !/^If an opponent controls an? [A-Z][a-z]+ and you control an? [A-Z][a-z]+, you may cast this spell without paying its mana cost\.?$/.test(l));
+  const lines = noReminder(xo(c)).split("\n").map(l => l.trim()).filter(l => l && !keywordOnly(l) && !/^(Overload|Fuse)\b/i.test(l) && !/rather than pay this spell's mana cost\.?$/i.test(l) && !/^If an opponent controls an? [A-Z][a-z]+ and you control an? [A-Z][a-z]+, you may cast this spell without paying its mana cost\.?$/.test(l));
   if(lines.length !== 1) return null;
   if(/^Destroy up to two target artifacts and\/or enchantments\.$/.test(lines[0])) return {kind:"destroy", n:2, fits:x => !isLand(x) && /\b(Artifact|Enchantment)\b/.test(x.type || ""), gain:0, dmg:0}; // Force of Vigor (KI verbessern 12.12.2026)
   { const k = lines[0].match(/^(Destroy|Exile) two target (artifacts|enchantments)\.$/); if(k){ const ty = k[2] === "artifacts" ? "Artifact" : "Enchantment"; return {kind:k[1].toLowerCase(), n:2, fits:x => !isLand(x) && new RegExp("\\b" + ty + "\\b").test(x.type || ""), gain:0, dmg:0}; } } // Dust to Dust (KI verbessern 12.12.2026)
+  const aeFits = x => !isLand(x) && /\b(Artifact|Enchantment)\b/.test(x.type || "");
+  if(/^Exile target artifact or enchantment\. If you cast this spell during your main phase, you may exile up to one other target artifact or enchantment\.$/.test(lines[0])) return {kind:"exile", n:typeof TURN !== "undefined" && TURN && typeof BOT_ID !== "undefined" && TURN.active === BOT_ID ? 2 : 1, fits:aeFits, gain:0, dmg:0}; // Return to Dust (KI verbessern 13.12.2026)
+  if(/^Choose target artifact or enchantment\. Its owner shuffles it into their library\.$/.test(lines[0])) return {kind:"tuck", fits:aeFits, gain:0, dmg:0}; // Deglamer (KI verbessern 13.12.2026)
   const m = lines[0].match(AE_REM_RE); if(!m) return null;
   const ty = m[2].toLowerCase();
   return {kind:m[1].toLowerCase(), fits:x => !isLand(x) && ((/artifact/.test(ty) && /\bArtifact\b/.test(x.type || "")) || (/enchantment/.test(ty) && /\bEnchantment\b/.test(x.type || ""))), gain:m[4] ? +m[4] : 0, dmg:m[5] ? +m[5] : 0};
@@ -3670,6 +3678,7 @@ function botAeResolve(c, rem){
   if(!botPayWard(t, c.n, true)) return;
   fxSend({kind:"arrow", style:"hit", from:{pid:BOT_ID}, to:{u:t.u}});
   if(rem.kind === "destroy" && kwHas(t, "indestructible")){ botLog(`${c.n}: ${t.n} ist unzerstörbar`); return; }
+  if(rem.kind === "tuck"){ moveCard(t.u, t.tok ? "gy" : "library"); if(!t.tok){ const i = S.library.indexOf(t); if(i >= 0){ S.library.splice(i, 1); S.library.push(t); S.library = shuffle(S.library); } } botLog(`${c.n}: ${t.n} wird in deine Bibliothek gemischt`); commit(); return; } // Deglamer (KI verbessern 13.12.2026)
   moveCard(t.u, rem.kind === "exile" ? "ex" : "gy");
   botLog(`${c.n}: ${rem.kind === "exile" ? "verbannt" : "zerstört"} ${t.n}`);
   if(rem.gain){ S.life += rem.gain; botLog(`${c.n}: du erhältst ${rem.gain} Leben`); }
@@ -3713,6 +3722,36 @@ function botReanResolve(c, r){
   if(r.food) botTokens("Food", 1);
   botEnterState(t); botLog(`${c.n}: ${t.n} kommt aus dem Friedhof ins Spiel${r.minus ? " (mit einer -1/-1-Marke)" : ""}${r.loss ? `, verliert ${t.cmc || 0} Leben` : ""}`);
   botEtb(t); botChanged(); commit();
+}
+/* KI verbessern (13.12.2026): Crypt Incursion – verbannt die Kreaturenkarten in meinem Friedhof (ab drei, oder ab einer, wenn ich Wiederbelebung habe könnte), 3 Leben je Karte */
+const CRYPT_RE = /^Exile all creature cards from target player's graveyard\. You gain (\d+) life for each card exiled this way\.$/;
+function botCrypt(reserve = 0){
+  const c = BOT.hand.find(x => !isPermanentType(x) && CRYPT_RE.test(noReminder(String(x.o || "")).trim()) && castPlan(x) && !botCastLocked(x)); if(!c) return false;
+  const k = S.gy.filter(x => /\bCreature\b/.test(x.type || "")).length, best = Math.max(0, ...S.gy.filter(x => /\bCreature\b/.test(x.type || "")).map(x => x.cmc || 0));
+  if(!(k >= 3 || best >= 6 || (k >= 1 && BOT.life <= 6))) return false;
+  if(manaUnits().length - (c.cmc || 0) < reserve) return false;
+  return botCastHeur(c, `${k} Kreaturenkarten in deinem Friedhof`);
+}
+function botCryptResolve(c){
+  const n = +noReminder(String(c.o || "")).trim().match(CRYPT_RE)[1], l = S.gy.filter(x => /\bCreature\b/.test(x.type || ""));
+  l.forEach(x => moveCard(x.u, "ex")); BOT.life += n * l.length;
+  botLog(`${c.n}: verbannt ${l.length ? l.map(x => x.n).join(", ") : "nichts"} aus deinem Friedhof${l.length ? `, erhält ${n * l.length} Leben` : ""}`); botChanged(); commit();
+}
+/* KI verbessern (13.12.2026): Practiced Offense – vor dem Kampf mit mindestens zwei angriffsbereiten Kreaturen: +1/+1-Marke auf jede eigene Kreatur, Doppelschlag für die stärkste bis Zugende */
+const PRACTICED_RE = /^Put a \+1\/\+1 counter on each creature target player controls\. Target creature gains your choice of double strike or lifelink until end of turn\.$/;
+const practicedOf = c => !!c && !isPermanentType(c) && PRACTICED_RE.test(noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^Flashback\b/i.test(l)).join(" "));
+function botPracticed(res = 0){
+  if(TURN.active !== BOT_ID || botAttackLocked()) return false;
+  const c = BOT.hand.find(x => practicedOf(x) && castPlan(x) && !botCastLocked(x)); if(!c) return false;
+  const atk = BOT.bf.filter(x => isCreature(x) && !x.tap && (!x.sick || botHaste(x)) && !kwHas(x, "defender") && power(x) > 0); if(atk.length < 2) return false;
+  if(manaUnits().length - (c.cmc || 0) < res) return false;
+  return botCastHeur(c, "vor dem Angriff");
+}
+function botPracticedResolve(c){
+  const own = BOT.bf.filter(isCreature); own.forEach(x => { x.c = (x.c || 0) + 1; });
+  const t = own.filter(x => !x.tap && (!x.sick || botHaste(x))).sort((a, b) => power(b) - power(a))[0] || own.sort((a, b) => power(b) - power(a))[0];
+  if(t){ BOT.eot = BOT.eot || []; t.tkw = [...(t.tkw || []), "Double strike"]; BOT.eot.push({u:t.u, p:0, t:0, kw:["Double strike"]}); }
+  botLog(`${c.n}: +1/+1-Marke auf ${own.length} eigene Kreaturen${t ? `, ${t.n} erhält Doppelschlag` : ""}`); botChanged(); commit();
 }
 /* KI verbessern (13.12.2026): Tapp-Zauber vor dem Kampf – Dispatch ohne Metalcraft, Sleep of the Dead (bleibt in meinem nächsten Enttappsegment getappt): tappt meinen besten Blocker */
 function tapSpellOf(c){
@@ -3973,6 +4012,7 @@ function heurMain2(){
   botEntomb(reserve); // KI verbessern (13.12.2026)
   botReanimate(reserve); // KI verbessern (04.12.2026)
   botRegrow(reserve); // KI verbessern (13.12.2026)
+  botCrypt(reserve); // KI verbessern (13.12.2026)
   botVictimize(reserve); // KI verbessern (12.12.2026)
   let guard = 0;
   while(guard++ < 25){
@@ -17356,7 +17396,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.13-4";
+const APP_VERSION = "2026.12.13-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
