@@ -316,6 +316,34 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     check(ev('BOT.life') === 16, `Feed the Clan: 10 Leben mit Ferocious (${ev('BOT.life')})`); }
   reset(); { real('Weather the Storm'); check(ev('withBot("bot", () => lifeSpellOf(BOT.hand[0]))') === 3, 'Weather the Storm: 3 Leben (ohne Storm-Kopien)'); }
 
+  // 36: Quantum Misalignment – Kopie der besten Kreatur, Rebound ins Exil, im nächsten Zug nochmals
+  reset(); { lands(5, 'Basic Land — Island'); real('Quantum Misalignment'); ev('BOT.ex = []'); kiCre('Sphinx', 5, 5, {type:'Legendary Creature — Sphinx', o:'Flying'});
+    check(!!ev('withBot("bot", () => copySpellOf(BOT.hand[0]))'), 'Quantum Misalignment: erkannt (Rebound-Zeile stört nicht)');
+    ev('withBot("bot", () => botCastHeur(BOT.hand[0], "Test"))'); await wait(30);
+    check(ev('BOT.bf.filter(c => c.n === "Sphinx").length') === 2 && ev('BOT.ex.some(c => c.n === "Quantum Misalignment" && c._rebound)'), `Quantum Misalignment: Kopie und Rebound ins Exil (${ev('BOT.ex.map(c => c.n).join(",")')})`);
+    ev('withBot("bot", () => botRebound())');
+    check(ev('BOT.bf.filter(c => c.n === "Sphinx").length') === 3 && ev('BOT.gy.some(c => c.n === "Quantum Misalignment")') && !ev('BOT.ex.some(c => c.n === "Quantum Misalignment")'), 'Quantum Misalignment: Rebound gratis, danach im Friedhof'); }
+
+  // 37: Winding Way – Kreaturen auf die Hand, Rest in den Friedhof
+  reset(); { lands(5, 'Basic Land — Forest'); real('Winding Way');
+    ev('BOT.library = ["Bär A","Wald","Bär B","Insel","Bär C"].map(n => newCard(/Bär/.test(n) ? {n, type:"Creature — Bear", o:"", mc:"{1}{G}", cmc:2, pw:2, tg:2, img:null} : {n, type:"Basic Land — Forest", o:"", img:null}))');
+    ev('withBot("bot", () => heurResolve(BOT.hand[0]))'); await wait(30);
+    check(ev('BOT.hand.filter(c => /Bär/.test(c.n)).length') === 2 && ev('BOT.gy.filter(c => /Wald|Insel/.test(c.n)).length') === 2 && ev('BOT.library.length') === 1, `Winding Way: zwei Bären auf die Hand, Länder in den Friedhof (${ev('BOT.hand.map(c => c.n).join(",")')})`); }
+
+  // 38: Second Harvest ab drei Token; Pact of the Serpent auf sich selbst
+  reset(); { lands(4, 'Basic Land — Forest'); real('Second Harvest'); ev('withBot("bot", () => { botTokens("1/1 green Squirrel", 2); botTokens("Treasure", 1); })');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.bf.filter(c => c.tok).length') === 6, `Second Harvest: sechs Token (${ev('BOT.bf.filter(c => c.tok).map(c => c.n).join(",")')})`); }
+  reset(); { ev('BOT.library = Array(20).fill(0).map(() => newCard({n:"Island", type:"Basic Land — Island", o:"", img:null}))'); lands(3, 'Basic Land — Swamp'); real('Pact of the Serpent'); for(let i = 0; i < 3; i++) kiCre('Schlange' + i, 1, 1, {type:'Creature — Snake'}); kiCre('Ritter', 2, 2, {type:'Creature — Human Knight'}); const h0 = ev('BOT.hand.length');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.life') === 17 && ev('BOT.gy.some(c => c.n === "Pact of the Serpent")'), `Pact of the Serpent: Schlangen, 3 Karten, 3 Leben (Leben ${ev('BOT.life')}, Hand ${ev('BOT.hand.length')})`); }
+  reset(); { lands(3, 'Basic Land — Swamp'); real('Pact of the Serpent'); kiCre('Schlange', 1, 1, {type:'Creature — Snake'});
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Pact of the Serpent")'), 'Pact of the Serpent: nicht für eine Karte'); }
+  reset(); { ev('BOT.library = Array(4).fill(0).map(() => newCard({n:"Island", type:"Basic Land — Island", o:"", img:null}))'); lands(3, 'Basic Land — Swamp'); real('Pact of the Serpent'); for(let i = 0; i < 3; i++) kiCre('Schlange' + i, 1, 1, {type:'Creature — Snake'});
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Pact of the Serpent")'), 'Pact of the Serpent: nicht bei fast leerer Bibliothek'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();

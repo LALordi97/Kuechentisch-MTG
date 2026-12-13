@@ -2948,8 +2948,8 @@ function tokenSpellOf(c){
   return r.toks.length ? r : null;
 }
 /* KI verbessern (12.12.2026): «Create a token that's a copy of target creature you control(, except the token has flying)(and it isn't legendary)» – Kopie der besten eigenen Kreatur */
-const COPYSPELL_RE = /^Create a token that's a copy of target creature you control(?:, except the token has (flying|haste)(?: and it isn't legendary)?| except it isn't legendary)?\.$/i;
-const copySpellOf = c => { if(!c || isPermanentType(c)) return null; const m = noReminder(String(c.o || "")).trim().match(COPYSPELL_RE); return m ? {kw:m[1] ? m[1][0].toUpperCase() + m[1].slice(1) : ""} : null; };
+const COPYSPELL_RE = /^Create a token that's a copy of target creature you control(?:, except the token has (flying|haste)(?: and it isn't legendary)?|,? except it isn't legendary)?\.$/i;
+const copySpellOf = c => { if(!c || isPermanentType(c)) return null; const m = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^Rebound\b/i.test(l)).join(" ").match(COPYSPELL_RE); /* Quantum Misalignment mit Rebound (KI verbessern 13.12.2026) */ return m ? {kw:m[1] ? m[1][0].toUpperCase() + m[1].slice(1) : ""} : null; };
 function botCopySpell(reserve = 0){
   const c = BOT.hand.find(x => copySpellOf(x) && castPlan(x) && !botCastLocked(x)); if(!c) return false;
   const t = BOT.bf.filter(x => isCreature(x) && !x.tok).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!t || threatScore(t) < 4) return false;
@@ -2974,6 +2974,7 @@ function heurResolve(c, opts = {}){
   { const r = !perm && tapSpellOf(c); if(r){ botTapResolve(c, r); return; } } // KI verbessern (13.12.2026)
   if(!perm && CRYPT_RE.test(noReminder(String(c.o || "")).trim())){ botCryptResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && RECLAIM_RE.test(noReminder(String(c.o || "")).trim())){ botReclaimResolve(c); return; } // KI verbessern (13.12.2026)
+  if(!perm && (HARVEST_RE.test(noReminder(String(c.o || "")).trim()) || PACT_SERPENT_RE.test(noReminder(String(c.o || "")).trim()))){ botHarvestPactResolve(c); return; } // KI verbessern (13.12.2026)
   { const n = !perm && lifeSpellOf(c); if(n){ BOT.life += n; botLog(`${c.n}: erhält ${n} Leben (Leben ${BOT.life})`); botChanged(); return; } } // KI verbessern (13.12.2026)
   if(!perm && practicedOf(c)){ botPracticedResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && ENTOMB_RE.test(noReminder(String(c.o || "")).trim())){ botEntombResolve(c); return; } // KI verbessern (13.12.2026)
@@ -3052,12 +3053,14 @@ function botSagaTurn(){
 }
 function botCastHeur(c, why, opts = {}){
   if(!isLand(c) && botCastLocked(c)) return false;
+  const fromHand = BOT.hand.includes(c); // Rebound (KI verbessern 13.12.2026)
   const plan = castPlan(c, BOT.cz.includes(c) ? 2 * BOT.cmdCasts : 0); if(!plan) return false;
   castFromHand(c, plan);
   botLog(`${isPermanentType(c) ? "spielt" : "wirkt"} ${c.n}${why ? " – " + why : ""}`);
   if(cascadeN(c)) botCascade(c); // KI verbessern (05.12.2026)
   heurResolve(c, opts);
   if(c._toLib){ delete c._toLib; BOT.library.push(c); BOT.library = shuffle(BOT.library); } // Green Sun's Zenith (KI verbessern 12.12.2026)
+  else if(!isPermanentType(c) && fromHand && /^Rebound\b/m.test(noReminder(String(c.o || "")))){ c._rebound = true; BOT.ex.push(c); botLog(`${c.n} geht ins Exil (Rebound)`); } // KI verbessern (13.12.2026)
   else if(!isPermanentType(c)) BOT.gy.push(c);
   else if(!removalOf(c) && !etbRemoval(c) && !isCreature(c) && !isLand(c) && c.o && !/^\{T\}: Add/.test(c.o) && /Planeswalker/.test(c.type) && !botPwAbilities(c).length) botLog(`(${c.n}: Fähigkeiten bitte selbst im Blick behalten)`);
   return true;
@@ -3732,6 +3735,33 @@ function botReanResolve(c, r){
   botEnterState(t); botLog(`${c.n}: ${t.n} kommt aus dem Friedhof ins Spiel${r.minus ? " (mit einer -1/-1-Marke)" : ""}${r.loss ? `, verliert ${t.cmc || 0} Leben` : ""}`);
   botEtb(t); botChanged(); commit();
 }
+/* KI verbessern (13.12.2026): Rebound der KI – im eigenen nächsten Zug gratis aus dem Exil, danach in den Friedhof */
+function botRebound(){
+  (BOT.ex || []).filter(x => x._rebound).forEach(c => { delete c._rebound; BOT.ex.splice(BOT.ex.indexOf(c), 1); botLog(`wirkt ${c.n} aus dem Exil (Rebound)`); heurResolve(c); BOT.gy.push(c); });
+}
+/* KI verbessern (13.12.2026): Second Harvest (ab drei eigenen Token), Pact of the Serpent (auf sich selbst, häufigster Kreaturentyp, X ≥ 2) */
+const HARVEST_RE = /^For each token you control, create a token that's a copy of that permanent\.$/;
+const PACT_SERPENT_RE = /^Choose a creature type\. Target player draws X cards and loses X life, where X is the number of creatures they control of the chosen type\.$/;
+function botTopType(){
+  const n = {}; BOT.bf.filter(isCreature).forEach(x => { const sub = String(x.type || "").split(/\s+[—-]\s+/)[1]; if(sub) new Set(sub.split(/\s+/).filter(Boolean)).forEach(t => { n[t] = (n[t] || 0) + 1; }); });
+  const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0]; return best ? {t:best[0], k:best[1]} : {t:"", k:0};
+}
+function botHarvestPact(reserve = 0){
+  for(const c of BOT.hand.slice()){
+    if(!BOT.hand.includes(c) || isPermanentType(c) || botCastLocked(c) || !castPlan(c) || manaUnits().length - (c.cmc || 0) < reserve) continue;
+    const o = noReminder(String(c.o || "")).trim();
+    if(HARVEST_RE.test(o)){ const k = BOT.bf.filter(x => x.tok).length; if(k >= 3) botCastHeur(c, `${k} Token`); }
+    else if(PACT_SERPENT_RE.test(o)){ const b = botTopType(); if(b.k >= 2 && BOT.life - b.k >= 8 && BOT.library.length > b.k + 3) botCastHeur(c, `${b.t}: ${b.k} Karten`); }
+  }
+}
+function botHarvestPactResolve(c){
+  const o = noReminder(String(c.o || "")).trim();
+  if(HARVEST_RE.test(o)){ const l = BOT.bf.filter(x => x.tok);
+    l.forEach(t => { const k = newCard({n:t.n, type:t.type, o:t.o, mc:t.mc, cmc:t.cmc, pw:t.pw, tg:t.tg, kw:[...(t.kw || [])], img:t.img || null, tok:true}); k.sick = true; BOT.bf.push(k); });
+    botLog(`${c.n}: ${l.length} Token kopiert`); }
+  else { const b = botTopType(); if(b.k){ botDraw(b.k); BOT.life -= b.k; } botLog(`${c.n}: ${b.t || "kein Typ"} – zieht ${b.k} Karten, verliert ${b.k} Leben`); }
+  botChanged(); commit();
+}
 /* KI verbessern (13.12.2026): Splendid Reclamation – alle Länder aus dem eigenen Friedhof getappt zurück, ab zwei Ländern dort */
 const RECLAIM_RE = /^Return all land cards from your graveyard to the battlefield( tapped)?\.$/;
 function botReclaim(reserve = 0){
@@ -3880,6 +3910,11 @@ function digOf(c){
     return {n:Math.max(1, typeof BOT !== "undefined" && BOT && Array.isArray(BOT.bf) ? BOT.bf.filter(isLand).length : 1), k:1, fits:() => true, gy:false, tok:null, flow:false};
   if(/^Look at the top three cards of your library\. Put one of them into your hand, put one of them on the bottom of your library, and exile one of them\. You may play the exiled card this turn\.$/i.test(t)) // Expressive Iteration: die exilierte Karte spielt die KI nicht (KI verbessern 12.12.2026)
     return {n:3, k:1, fits:() => true, gy:false, tok:null, flow:false};
+  if(/^Choose creature or land\. Reveal the top four cards of your library\. Put all cards of the chosen type revealed this way into your hand and the rest into your graveyard\.$/i.test(t)){ // Winding Way: Typ nach Bedarf und Bibliothek (KI verbessern 13.12.2026)
+    const ok = typeof BOT !== "undefined" && BOT && Array.isArray(BOT.library), lands = ok ? BOT.bf.filter(isLand).length + BOT.hand.filter(isLand).length : 0;
+    const cr = ok ? BOT.library.filter(isCreature).length : 1, la = ok ? BOT.library.filter(isLand).length : 0;
+    const land = lands < 4 ? la > 0 : la > cr * 1.5;
+    return {n:4, k:4, fits:land ? isLand : isCreature, gy:true, tok:null, flow:false}; }
   const m = t.match(/^(?:Look at|Reveal) the top (two|three|four|five|six|seven) cards of your library\. (.+)$/i); if(!m) return null;
   const n = DIG_N[m[1].toLowerCase()]; let k, fits = () => true, rest, tail, r;
   if((r = m[2].match(/^Put (one|two) of them into your hand and the (?:rest|other) (on the bottom of your library(?: in any order)?|into your graveyard)\.\s*(.*)$/i))){ k = r[1].toLowerCase() === "two" ? 2 : 1; rest = r[2]; tail = r[3]; }
@@ -4049,7 +4084,7 @@ function heurMain2(){
   botEntomb(reserve); // KI verbessern (13.12.2026)
   botReanimate(reserve); // KI verbessern (04.12.2026)
   botRegrow(reserve); // KI verbessern (13.12.2026)
-  botCrypt(reserve); botReclaim(reserve); botLifeSpell(reserve); // KI verbessern (13.12.2026)
+  botCrypt(reserve); botReclaim(reserve); botLifeSpell(reserve); botHarvestPact(reserve); // KI verbessern (13.12.2026)
   botVictimize(reserve); // KI verbessern (12.12.2026)
   let guard = 0;
   while(guard++ < 25){
@@ -4494,6 +4529,7 @@ async function botTurn(){
     botLog(`beginnt Zug ${BOT.turn}`);
     if(!(BOT.turn === 1 && BOT.onPlay)) { if(!botDraw(1)){ const id0 = BOT_ID; setTimeout(() => { if(TURN.active === id0) advanceTurn(); }, 400); return; } { const fd = fontDraws(); if(fd){ botDraw(fd); botLog(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); } } for(let i = puzzleBoxes(); i > 0; i--){ const n = BOT.hand.length; BOT.library.push(...BOT.hand.splice(0)); botDraw(n); botLog(`Teferi's Puzzle Box: legt ${n} Handkarten unter die Bibliothek und zieht ${n}`); } }
     botRadiation(); // Nacht 06.12.2026
+    botRebound(); // KI verbessern (13.12.2026)
     botSagaTurn(); // KI verbessern (10.12.2026)
     let plan = null;
     if(claudeOn()){
@@ -17433,7 +17469,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.13-6";
+const APP_VERSION = "2026.12.13-7";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
