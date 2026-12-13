@@ -2975,6 +2975,7 @@ function heurResolve(c, opts = {}){
   if(!perm && CRYPT_RE.test(noReminder(String(c.o || "")).trim())){ botCryptResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && RECLAIM_RE.test(noReminder(String(c.o || "")).trim())){ botReclaimResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && (HARVEST_RE.test(noReminder(String(c.o || "")).trim()) || PACT_SERPENT_RE.test(noReminder(String(c.o || "")).trim()))){ botHarvestPactResolve(c); return; } // KI verbessern (13.12.2026)
+  if(!perm && surgicalOf(c)){ botSurgicalResolve(c); return; } // KI verbessern (13.12.2026)
   { const n = !perm && lifeSpellOf(c); if(n){ BOT.life += n; botLog(`${c.n}: erhält ${n} Leben (Leben ${BOT.life})`); botChanged(); return; } } // KI verbessern (13.12.2026)
   if(!perm && practicedOf(c)){ botPracticedResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && ENTOMB_RE.test(noReminder(String(c.o || "")).trim())){ botEntombResolve(c); return; } // KI verbessern (13.12.2026)
@@ -3735,6 +3736,29 @@ function botReanResolve(c, r){
   botEnterState(t); botLog(`${c.n}: ${t.n} kommt aus dem Friedhof ins Spiel${r.minus ? " (mit einer -1/-1-Marke)" : ""}${r.loss ? `, verliert ${t.cmc || 0} Leben` : ""}`);
   botEtb(t); botChanged(); commit();
 }
+/* KI verbessern (13.12.2026): Surgical Extraction – gegen eine wertvolle Karte in meinem Friedhof (grosse Kreatur bei Wiederbelebungsgefahr, Flashback/Escape/Unearth-Karten),
+   verbannt alle gleichnamigen Karten aus meinem Friedhof, meiner Hand und Bibliothek */
+const SURGICAL_RE = /^Choose target card in a graveyard other than a basic land card\. Search its owner's graveyard, hand, and library for any number of cards with the same name as that card and exile them\. Then that player shuffles\.$/;
+const surgicalOf = c => !!c && !isPermanentType(c) && SURGICAL_RE.test(noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(Boolean).join(" "));
+function surgicalScore(x){
+  if(!x || (isLand(x) && /\bBasic\b/.test(x.type || ""))) return 0;
+  const o = noReminder(String(x.o || ""));
+  let v = /^(Flashback|Escape|Unearth|Embalm|Eternalize|Disturb|Jump-start|Retrace|Aftermath)\b/m.test(o) || /from your graveyard/i.test(o) ? 5 : 0;
+  if(/\bCreature\b/.test(x.type || "")) v = Math.max(v, (x.cmc || 0) >= 6 ? 5 + (x.cmc || 0) / 2 : threatScore(x) / 2);
+  return v + [...S.hand, ...S.library].filter(y => y.n === x.n).length;
+}
+function botSurgical(reserve = 0){
+  const c = BOT.hand.find(x => surgicalOf(x) && castPlan(x) && !botCastLocked(x)); if(!c) return false;
+  const t = S.gy.slice().sort((a, b) => surgicalScore(b) - surgicalScore(a))[0]; if(!t || surgicalScore(t) < 5) return false;
+  if(manaUnits().length - (c.cmc || 0) < reserve && surgicalScore(t) < 8) return false;
+  return botCastHeur(c, `gegen ${t.n}`);
+}
+function botSurgicalResolve(c){
+  const t = S.gy.slice().sort((a, b) => surgicalScore(b) - surgicalScore(a))[0]; if(!t || surgicalScore(t) <= 0){ botLog(`${c.n}: kein Ziel`); return; }
+  const n = t.n, all = [...S.gy, ...S.hand, ...S.library].filter(y => y.n === n);
+  all.forEach(y => moveCard(y.u, "ex")); S.library = shuffle(S.library);
+  botLog(`${c.n}: verbannt ${all.length}× ${n} aus deinem Friedhof, deiner Hand und Bibliothek`); commit();
+}
 /* KI verbessern (13.12.2026): Rebound der KI – im eigenen nächsten Zug gratis aus dem Exil, danach in den Friedhof */
 function botRebound(){
   (BOT.ex || []).filter(x => x._rebound).forEach(c => { delete c._rebound; BOT.ex.splice(BOT.ex.indexOf(c), 1); botLog(`wirkt ${c.n} aus dem Exil (Rebound)`); heurResolve(c); BOT.gy.push(c); });
@@ -3894,7 +3918,11 @@ const TUTOR_HAND_RE = /^Search your library for an? (card|artifact card|enchantm
 const TUTOR_TOP_RE = /^Search your library for an? (card|creature card|artifact or enchantment card|instant or sorcery card), (?:reveal it, )?then shuffle and put (?:that card|the card) on top\.(?: You lose (\d+) life\.)?$/;
 function tutorOf(c){
   if(!c || isPermanentType(c)) return null;
-  const lines = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !BOT_ADDL_RE.test(l)); if(lines.length !== 1) return null; // Zusatzkosten zahlt castPlan (Diabolic Intent, KI verbessern 12.12.2026)
+  const lines = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !BOT_ADDL_RE.test(l));
+  if(lines.length === 2 && /^Search your library for an? ([A-Z][a-z]+) card, reveal it, put it into your hand, then shuffle\.$/.test(lines[0]) && /^Delirium — If there are four or more card types among cards in your graveyard, instead search your library for any card, put it into your hand, then shuffle\.$/.test(lines[1])){ // Demonic Counsel (KI verbessern 13.12.2026)
+    const ty = lines[0].match(/for an? ([A-Z][a-z]+) card/)[1], del = typeof BOT !== "undefined" && BOT && Array.isArray(BOT.gy) && new Set(BOT.gy.flatMap(x => cardTypesOf(x))).size >= 4;
+    return {top:false, loss:0, want:x => !isLand(x) && (del || typeMatch(x, ty))}; }
+  if(lines.length !== 1) return null; // Zusatzkosten zahlt castPlan (Diabolic Intent, KI verbessern 12.12.2026)
   if(/^Search your library for a card, put that card into your hand, discard a card at random, then shuffle\.$/.test(lines[0])) return {top:false, loss:0, rnd:true, want:x => !isLand(x)}; // Gamble (KI verbessern 12.12.2026)
   let m = lines[0].match(TUTOR_HAND_RE), top = false; if(!m){ m = lines[0].match(TUTOR_TOP_RE); top = !!m; } if(!m) return null;
   const f = m[1] === "card" ? (() => true) : cardFilter(m[1]);
@@ -4084,7 +4112,7 @@ function heurMain2(){
   botEntomb(reserve); // KI verbessern (13.12.2026)
   botReanimate(reserve); // KI verbessern (04.12.2026)
   botRegrow(reserve); // KI verbessern (13.12.2026)
-  botCrypt(reserve); botReclaim(reserve); botLifeSpell(reserve); botHarvestPact(reserve); // KI verbessern (13.12.2026)
+  botCrypt(reserve); botReclaim(reserve); botLifeSpell(reserve); botHarvestPact(reserve); botSurgical(reserve); // KI verbessern (13.12.2026)
   botVictimize(reserve); // KI verbessern (12.12.2026)
   let guard = 0;
   while(guard++ < 25){
@@ -17469,7 +17497,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.13-7";
+const APP_VERSION = "2026.12.13-8";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

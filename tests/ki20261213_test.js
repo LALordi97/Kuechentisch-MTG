@@ -344,6 +344,24 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     ev('withBot("bot", () => heurMain2())'); await wait(50);
     check(ev('BOT.hand.some(c => c.n === "Pact of the Serpent")'), 'Pact of the Serpent: nicht bei fast leerer Bibliothek'); }
 
+  // 39: Surgical Extraction – gegen meine Flashback-Karte, alle Exemplare aus Friedhof, Hand und Bibliothek
+  reset(); { lands(1, 'Basic Land — Swamp'); real('Surgical Extraction'); ev('S.hand = []; S.library = []');
+    const fb = () => ev('newCard')({n:'Mystic Sanctuary-Spruch', type:'Sorcery', o:'Draw two cards.\nFlashback {3}{U}', mc:'{2}{U}', cmc:3, img:null});
+    w.__f = fb(); ev('S.gy.push(window.__f)'); w.__f = fb(); ev('S.hand.push(window.__f)'); w.__f = fb(); ev('S.library.push(window.__f)');
+    ev('S.gy.push(newCard({n:"Bär", type:"Creature — Bear", o:"", mc:"{1}{G}", cmc:2, pw:2, tg:2, img:null}))'); ev('commit()');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('S.ex.filter(c => /Sanctuary-Spruch/.test(c.n)).length') === 3 && ev('S.gy.some(c => c.n === "Bär")'), `Surgical Extraction: alle drei Exemplare verbannt (${ev('S.ex.map(c => c.n).join(",")')})`); }
+  reset(); { lands(1, 'Basic Land — Swamp'); real('Surgical Extraction'); ev('S.gy = [newCard({n:"Bär", type:"Creature — Bear", o:"", mc:"{1}{G}", cmc:2, pw:2, tg:2, img:null})]');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Surgical Extraction")'), 'Surgical Extraction: nicht gegen einen Bären'); }
+
+  // 40: Demonic Counsel – ohne Delirium nur Dämonen, mit Delirium jede Karte
+  reset(); { real('Demonic Counsel');
+    w.__d = ev('newCard')({n:'Dämon', type:'Creature — Demon', o:'', img:null}); w.__z = ev('newCard')({n:'Zauber', type:'Sorcery', o:'', img:null});
+    check(ev('withBot("bot", () => { const t = tutorOf(BOT.hand[0]); return t && t.want(window.__d) && !t.want(window.__z); })'), 'Demonic Counsel: ohne Delirium nur Dämonen');
+    ['Creature — Bear', 'Instant', 'Sorcery', 'Artifact'].forEach(ty => ev(`BOT.gy.push(newCard({n:"X", type:${JSON.stringify(ty)}, o:"", img:null}))`));
+    check(ev('withBot("bot", () => tutorOf(BOT.hand[0]).want(window.__z))'), 'Demonic Counsel: mit Delirium jede Karte'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();
