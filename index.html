@@ -2499,6 +2499,7 @@ function botKickText(c, kicked){
   let k;
   if((k = km[1].match(/^it deals (\d+) damage instead$/i))) return base.replace(/deals \d+ damage to/i, `deals ${k[1]} damage to`);
   if((k = km[1].match(/^instead (destroy|exile) target ([^.]+)$/i))) return base.replace(/(?:Destroy|Exile) target [^.]+\./i, `${k[1][0].toUpperCase() + k[1].slice(1)} target ${k[2]}.`);
+  if(/^creatures can't attack this turn$/i.test(km[1])) return base.trim() + " Creatures can't attack this turn."; // Orim's Chant (KI verbessern 14.12.2026)
   return null;
 }
 /* KI verbessern (11.12.2026): modale Zauber «Choose one —» – die KI bewertet jeden Modus einzeln (Removal, Artefakt-/Verzauberungs-Removal, Brettwischer, Brand, Lebensverlust, Token, Kartenziehen, Leben) und sieht nur den besten;
@@ -2976,6 +2977,8 @@ function heurResolve(c, opts = {}){
   if(!perm && RECLAIM_RE.test(noReminder(String(c.o || "")).trim())){ botReclaimResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && (HARVEST_RE.test(noReminder(String(c.o || "")).trim()) || PACT_SERPENT_RE.test(noReminder(String(c.o || "")).trim()))){ botHarvestPactResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && surgicalOf(c)){ botSurgicalResolve(c); return; } // KI verbessern (13.12.2026)
+  if(!perm && [PEER_RE, FLICKER2_RE, SULTAI_WILL_RE].some(r => r.test(peerTxt(c)))){ botPeerFlickerWillResolve(c); return; } // KI verbessern (14.12.2026)
+  if(!perm && orimOf(c)){ botOrimResolve(c); return; } if(!perm && breakIceOf(c)){ botBreakIceResolve(c); return; } // KI verbessern (14.12.2026)
   { const n = !perm && lifeSpellOf(c); if(n){ BOT.life += n; botLog(`${c.n}: erhält ${n} Leben (Leben ${BOT.life})`); botChanged(); return; } } // KI verbessern (13.12.2026)
   if(!perm && practicedOf(c)){ botPracticedResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && ENTOMB_RE.test(noReminder(String(c.o || "")).trim())){ botEntombResolve(c); return; } // KI verbessern (13.12.2026)
@@ -3453,6 +3456,7 @@ function botEotPlays(){
     if(flash && botCastHeur(flash, "am Ende deines Zuges (Flash)")){ n++; continue; }
     const dr = BOT.hand.filter(c => isInstant(c) && !isPermanentType(c) && drawCount(c) && !removalOf(c) && !counterMatch(c, {type:"Creature"}) && castPlan(c)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
     if(dr && botCastHeur(dr, "am Ende deines Zuges")){ n++; continue; }
+    { const fl = BOT.hand.find(x => isInstant(x) && FLICKER2_RE.test(peerTxt(x)) && castPlan(x) && !botCastLocked(x)); if(fl && botFlickerPick() && botCastHeur(fl, `am Ende deines Zuges: ${botFlickerPick().map(x => x.n).join(" und ")} neu`)){ n++; continue; } } // KI verbessern (14.12.2026)
     break;
   }
   if(n) botChanged();
@@ -3786,6 +3790,105 @@ function botHarvestPactResolve(c){
   else { const b = botTopType(); if(b.k){ botDraw(b.k); BOT.life -= b.k; } botLog(`${c.n}: ${b.t || "kein Typ"} – zieht ${b.k} Karten, verliert ${b.k} Leben`); }
   botChanged(); commit();
 }
+/* KI verbessern (14.12.2026): Peer into the Abyss (auf sich selbst bei viel Leben, auf mich bei 1 Leben), Ghostly Flicker (eigene Eintritts-Auslöser nochmals),
+   Will of the Sultai (Marken + Trampelschaden, Länder aus dem Friedhof; mit eigenem Commander beides) */
+const PEER_RE = /^Target player draws cards equal to half the number of cards in their library and loses half their life\. Round up each time\.$/;
+const FLICKER2_RE = /^Exile two target artifacts, creatures, and\/or lands you control, then return those cards to the battlefield under your control\.$/;
+const SULTAI_WILL_RE = /^Choose one\. If you control a commander as you cast this spell, you may choose both instead\.\n• Target player mills three cards\. Return all land cards from your graveyard to the battlefield tapped\.\n• Put X \+1\/\+1 counters on target creature, where X is the number of lands you control\. It gains trample until end of turn\.$/;
+const BOT_SIMPLE_FX_RES = [/^(?:you may )?draw (a|one|two|three|\d+) cards?$/i, /^create (a|an|one|two|three|\d+) (\d+\/\d+ [a-z ]+?) creature tokens?(?: with ([a-z, ]+?))?$/i, /^you gain (\d+|one|two|three|four|five) life$/i, /^(?:it|this creature|[^,]+?) deals (\d+) damage to each opponent$/i, /^each opponent loses (\d+|one|two|three) life$/i];
+function botEtbVal(c){ // hätte botEtb eine Wirkung?
+  if(!c || c.tok) return false; const SELF = selfPat(c);
+  return String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()).some(l => { const m = l.match(new RegExp(`^When (?:this (?:creature|permanent|artifact|enchantment)|${SELF}) enters(?: the battlefield)?, (.+?)\\.?$`, "i")); return !!m && !/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(m[1]) && BOT_SIMPLE_FX_RES.some(r => r.test(m[1])); });
+}
+const peerTxt = c => noReminder(String(c.o || "")).trim();
+function botPeerWho(){
+  if(S.life === 1 && !S.lifeLock && meTargetable()) return "me";
+  if(BOT.life >= 14 && BOT.library.length >= 12 && BOT.hand.length <= 3) return "self";
+  return null;
+}
+function botFlickerPick(){
+  const own = BOT.bf.filter(x => !x.tok && !x.fd && (isCreature(x) || isLand(x) || /\bArtifact\b/.test(x.type || "")));
+  const etb = own.filter(botEtbVal).sort((a, b) => (b.cmc || 0) - (a.cmc || 0));
+  if(!etb.length) return null;
+  const rest = own.filter(x => !etb.includes(x)).sort((a, b) => (isLand(b) && b.tap ? 1 : 0) - (isLand(a) && a.tap ? 1 : 0) || (a.c || 0) - (b.c || 0));
+  const pick = [...etb, ...rest].filter(x => !(x.c > 0)).slice(0, 2);
+  return pick.length === 2 ? pick : null;
+}
+function botWillPlan(){
+  const cr = BOT.bf.filter(isCreature).sort((a, b) => threatScore(b) - threatScore(a))[0];
+  const lands = BOT.gy.filter(isLand).length, both = BOT.bf.some(x => x.cmdr);
+  const m2 = !!cr && BOT.bf.filter(isLand).length >= 3, m1 = lands >= 2 || (both && BOT.library.length > 10);
+  return both ? (m1 || m2 ? {m1:BOT.library.length > 10, m2, cr} : null) : m2 ? {m1:false, m2:true, cr} : m1 && lands >= 2 ? {m1:true, m2:false, cr:null} : null;
+}
+function botPeerFlickerWill(reserve = 0){
+  for(const c of BOT.hand.slice()){
+    if(!BOT.hand.includes(c) || isPermanentType(c) || botCastLocked(c) || !castPlan(c) || manaUnits().length - (c.cmc || 0) < reserve) continue;
+    const o = peerTxt(c);
+    if(PEER_RE.test(o)){ const w = botPeerWho(); if(w) botCastHeur(c, w === "me" ? "gegen dich" : "auf sich selbst"); }
+    else if(SULTAI_WILL_RE.test(o)){ const p = botWillPlan(); if(p) botCastHeur(c, p.m1 && p.m2 ? "beide Modi" : p.m2 ? `Marken auf ${p.cr.n}` : "Länder zurück"); }
+    else if(FLICKER2_RE.test(o) && isInstant(c) && TURN.active !== BOT_ID){ const p = botFlickerPick(); if(p) botCastHeur(c, `${p.map(x => x.n).join(" und ")} neu`); }
+  }
+}
+function botPeerFlickerWillResolve(c){
+  const o = peerTxt(c);
+  if(PEER_RE.test(o)){
+    if(botPeerWho() === "me"){ const n = Math.ceil(S.library.length / 2), l = Math.ceil(S.life / 2); draw(n); if(!S.lifeLock) S.life -= l; botLog(`${c.n}: du ziehst ${n} Karten und verlierst ${l} Leben (Leben ${S.life})`); }
+    else { const n = Math.ceil(BOT.library.length / 2), l = Math.ceil(BOT.life / 2); botDraw(n); BOT.life -= l; botLog(`${c.n}: zieht ${n} Karten, verliert ${l} Leben (Leben ${BOT.life})`); }
+  } else if(FLICKER2_RE.test(o)){
+    const p = botFlickerPick() || []; p.forEach(x => { botToZone(x, "ex"); const i = BOT.ex.indexOf(x); if(i < 0) return; BOT.ex.splice(i, 1); x.tap = false; x.sick = true; x.c = 0; BOT.bf.push(x); botEnterState(x); });
+    botLog(`${c.n}: ${p.length ? p.map(x => x.n).join(" und ") + " verlassen kurz das Spiel und kommen zurück" : "keine Ziele"}`);
+    p.forEach(x => { if(BOT.bf.includes(x)) botEtb(x); });
+  } else if(SULTAI_WILL_RE.test(o)){
+    const p = botWillPlan() || {m1:false, m2:false}; const out = [];
+    if(p.m1){ const mill = BOT.library.splice(0, 3); BOT.gy.push(...mill); const l = BOT.gy.filter(isLand); l.forEach(x => { BOT.gy.splice(BOT.gy.indexOf(x), 1); x.tap = true; BOT.bf.push(x); }); out.push(`mahlt 3, ${l.length} Länder aus dem Friedhof ins Spiel (getappt)`); }
+    if(p.m2 && p.cr && BOT.bf.includes(p.cr)){ const n = BOT.bf.filter(isLand).length; p.cr.c = (p.cr.c || 0) + n; p.cr.tkw = [...(p.cr.tkw || []), "Trample"]; BOT.eot = BOT.eot || []; BOT.eot.push({u:p.cr.u, p:0, t:0, kw:["Trample"]}); out.push(`${n} +1/+1-Marken auf ${p.cr.n}, Trampelschaden bis Zugende`); }
+    botLog(`${c.n}: ${out.join("; ") || "keine Wirkung"}`);
+  }
+  botChanged(); commit();
+}
+/* KI verbessern (14.12.2026): Orim's Chant – die KI wirkt ihn mit Kicker zu Beginn meines Zuges, wenn meine angriffsbereiten Kreaturen bedrohlich sind (ich darf diesen Zug keine Zauber wirken und nicht angreifen);
+   Break the Ice – zerstört mein bestes Land, das {C} erzeugen kann oder verschneit ist (Tron-Länder, Ancient Tomb, Eldrazi Temple …) */
+const ORIM_RE = /^Target player can't cast spells this turn\. If this spell was kicked, creatures can't attack this turn\.$/;
+const orimOf = c => !!c && !isPermanentType(c) && ORIM_RE.test(noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^Kicker\b/.test(l)).join(" "));
+function myAttackPower(){ return S.bf.filter(x => !x.fd && isCreature(x) && !x.tap && !(x.sick && !kwHas(x, "haste")) && !/\bDefender\b/i.test(x.o || "")).reduce((a, x) => a + Math.max(0, power(x)), 0); }
+function botOrim(){
+  if(TURN.active !== me.id) return false;
+  const c = BOT.hand.find(x => orimOf(x) && !botCastLocked(x)); if(!c) return false;
+  const atk = myAttackPower(); if(!(atk >= BOT.life || (atk >= 6 && atk * 2 >= BOT.life))) return false;
+  const plan = castPlan(c); if(!plan || !c._kick) return false;
+  return botCastHeur(c, `in deiner Versorgung (${atk} Angriffsstärke)`);
+}
+function botOrimAll(){
+  if(net.role === "client" || Object.keys(others).some(id => id !== me.id && !isBotId(id) && others[id] && !others[id].off)) return;
+  for(const id of botAlive()) if(BOTS[id].active && withBot(id, () => botOrim())) break;
+}
+function botOrimResolve(c){
+  S.castLock = {key:turnKey(), src:c.n, all:true};
+  if(c._kick){ S.locks = (Array.isArray(S.locks) ? S.locks : []).filter(l => l.key === turnKey() || l.untilNext); S.locks.push({key:turnKey(), noAttack:true, pid:null, src:c.n}); }
+  botLog(`${c.n}: du kannst diesen Zug keine Zauber wirken${c._kick ? " und Kreaturen können nicht angreifen" : ""}`); commit();
+}
+const BREAK_ICE_RE = /^Destroy target land that is snow or could produce \{C\}\.\nOverload \{4\}\{B\}\{B\}$/;
+const breakIceOf = c => !!c && !isPermanentType(c) && BREAK_ICE_RE.test(noReminder(String(c.o || "")).trim());
+function iceLandScore(x){
+  if(!isLand(x) || x.fd) return 0;
+  const colorless = /Add [^.\n]*\{C\}/.test(String(x.o || "")) || /\bWastes\b/.test(x.type || ""), snow = /\bSnow\b/.test(x.type || "");
+  if(!colorless && !snow) return 0;
+  if(/^Urza's (Mine|Power Plant|Tower)$|^(Ancient Tomb|City of Traitors|Eldrazi Temple|Gaea's Cradle|Cavern of Souls|Urza's Saga|Lotus Field|Field of the Dead|Valakut, the Molten Pinnacle)$/.test(x.n || "")) return 4;
+  if(/\bBasic\b/.test(x.type || "")) return 1;
+  return colorless && !/Add \{[WUBRG]\}|any color/i.test(String(x.o || "")) ? 3 : 2;
+}
+function botBreakIce(reserve = 0){
+  const c = BOT.hand.find(x => breakIceOf(x) && castPlan(x) && !botCastLocked(x)); if(!c) return false;
+  const t = S.bf.filter(x => myTargetable(x, c)).sort((a, b) => iceLandScore(b) - iceLandScore(a))[0]; if(!t || iceLandScore(t) < 2) return false;
+  if(manaUnits().length - (c.cmc || 0) < reserve && iceLandScore(t) < 4) return false;
+  return botCastHeur(c, `gegen ${t.n}`);
+}
+function botBreakIceResolve(c){
+  const t = S.bf.filter(x => myTargetable(x, c)).sort((a, b) => iceLandScore(b) - iceLandScore(a))[0];
+  if(!t || !iceLandScore(t)){ botLog(`${c.n}: kein Ziel`); return; }
+  if(kwHas(t, "indestructible")){ botLog(`${c.n}: ${t.n} ist unzerstörbar`); return; }
+  moveCard(t.u, "gy"); botLog(`${c.n}: zerstört dein Land ${t.n}`); commit();
+}
 /* KI verbessern (13.12.2026): Splendid Reclamation – alle Länder aus dem eigenen Friedhof getappt zurück, ab zwei Ländern dort */
 const RECLAIM_RE = /^Return all land cards from your graveyard to the battlefield( tapped)?\.$/;
 function botReclaim(reserve = 0){
@@ -3924,6 +4027,9 @@ function tutorOf(c){
     return {top:false, loss:0, want:x => !isLand(x) && (del || typeMatch(x, ty))}; }
   if(lines.length !== 1) return null; // Zusatzkosten zahlt castPlan (Diabolic Intent, KI verbessern 12.12.2026)
   if(/^Search your library for a card, put that card into your hand, discard a card at random, then shuffle\.$/.test(lines[0])) return {top:false, loss:0, rnd:true, want:x => !isLand(x)}; // Gamble (KI verbessern 12.12.2026)
+  if(/^The Ring tempts you\. Search your library for a card that shares a color with a legendary creature you control, reveal it, put it into your hand, then shuffle\.$/.test(lines[0])){ // Ringsight (KI verbessern 14.12.2026; die Versuchung des Rings zählt für die KI nicht)
+    const cols = typeof BOT !== "undefined" && BOT && Array.isArray(BOT.bf) ? new Set(BOT.bf.filter(x => isCreature(x) && /\bLegendary\b/.test(x.type || "")).flatMap(x => colorsOfMc(x.mc))) : new Set();
+    return {top:false, loss:0, want:x => !isLand(x) && colorsOfMc(x.mc).some(k => cols.has(k))}; }
   let m = lines[0].match(TUTOR_HAND_RE), top = false; if(!m){ m = lines[0].match(TUTOR_TOP_RE); top = !!m; } if(!m) return null;
   const f = m[1] === "card" ? (() => true) : cardFilter(m[1]);
   return {top, loss:top && m[2] ? +m[2] : 0, want:x => !isLand(x) && f(x)};
@@ -4113,6 +4219,7 @@ function heurMain2(){
   botReanimate(reserve); // KI verbessern (04.12.2026)
   botRegrow(reserve); // KI verbessern (13.12.2026)
   botCrypt(reserve); botReclaim(reserve); botLifeSpell(reserve); botHarvestPact(reserve); botSurgical(reserve); // KI verbessern (13.12.2026)
+  botPeerFlickerWill(reserve); botBreakIce(reserve); // KI verbessern (14.12.2026)
   botVictimize(reserve); // KI verbessern (12.12.2026)
   let guard = 0;
   while(guard++ < 25){
@@ -5415,7 +5522,7 @@ function setTurn(t){
     expireCastable();
     clearPumps();
     botProtClearAll(); // KI verbessern (12.12.2026): Schutz der KI bis Zugende
-    if(TURN.active === me.id) onMyTurnStart();
+    if(TURN.active === me.id){ onMyTurnStart(); botOrimAll(); } // Orim's Chant der KI (KI verbessern 14.12.2026)
     else if(TURN.active && TURN.active !== me.id) remindTriggers("upkeep", false);
     if(isBotId(TURN.active) && (prev !== TURN.active || newTurn) && botOf(TURN.active).active && net.role !== "client"){ const id = TURN.active, k = TURN.n; setTimeout(() => { if(TURN.active === id && TURN.n === k && !botBusy) botRun(id, botTurn); }, 700); }
   } else if(TURN.phase !== prevPhase && TURN.active){
@@ -15622,7 +15729,7 @@ async function castCosts(c){
 /* Verbote der Gegner: Silence, Grand Abolisher, Drannith Magistrate … */
 async function castWarn(c, zone){
   const why = [];
-  if(S.castLock && S.castLock.key === turnKey() && !isLand(c)) why.push(`${S.castLock.src}: diesen Zug darfst du keine weiteren Zauber wirken`); // Conduit of Worlds (Nacht 08.12.2026)
+  if(S.castLock && S.castLock.key === turnKey() && !isLand(c)) why.push(`${S.castLock.src}: diesen Zug darfst du keine ${S.castLock.all ? "" : "weiteren "}Zauber wirken`); // Conduit of Worlds (Nacht 08.12.2026)
   if((zone === "gy" || zone === "library") && runestoneOn()) why.push("Weathered Runestone: keine Zauber aus Friedhof oder Bibliothek");
   if(gravestoneOn() && GY_TARGET_RE.test(c.o || "")) why.push("Silent Gravestone: Karten in Friedhöfen können nicht Ziel sein");
   const tk = turnKey();
@@ -17497,7 +17604,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.13-8";
+const APP_VERSION = "2026.12.14-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
