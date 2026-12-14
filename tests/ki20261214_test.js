@@ -88,6 +88,12 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     ev('withBot("bot", () => heurMain2())'); await wait(50);
     check(ev('BOT.hand.some(c => c.n === "Break the Ice")'), 'Break the Ice: gegen eine Grundinsel nicht'); }
 
+  // 12: Veil of Summer ist für die KI kein einfaches Kartenziehen (nur, wenn ein Gegner blau/schwarz gewirkt hat)
+  reset(); { lands(1, 'Basic Land — Forest'); real('Veil of Summer');
+    check(ev('withBot("bot", () => drawCount(BOT.hand[0]))') === 0, 'Veil of Summer: drawCount 0');
+    ev('TURN = {active:me.id, n:30, starter:BOT_ID, phase:4}'); ev('withBot("bot", () => botEotPlays())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "Veil of Summer")'), 'Veil of Summer: nicht als Kartenziehen am Ende meines Zuges gewirkt'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();
