@@ -10666,8 +10666,29 @@ function wardCost(card, pid){
   return w.replace(/^Ward\s*[—-]?\s*/i, "").trim() || "?";
 }
 let CUR_AB_KIND = "";
+/* KI verbessern (15.12.2026): Deflecting Swat – zielt mein schädlicher Zauber oder meine Fähigkeit auf eine wertvolle KI-Karte (Wert ≥ 3),
+   wirkt die KI Swat (gratis mit eigenem Commander im Spiel, sonst {2}{R}) und lenkt das Ziel auf meine wertvollste passende Karte um */
+const SWAT_RE = /^If you control a commander, you may cast this spell without paying its mana cost\.\nYou may choose new targets for target spell or ability\.$/;
+let CUR_SRC = null, CUR_TXT = "";
+const swatHarm = t => /\b(destroy|exile|deals? (?:\d+ |X )?damage|gets? -\d+\/-\d+|return [^.]*? to (?:its|their) owner's hand|gain control|tap target)/i.test(t || "");
+function botSwatRedirect(r, who){
+  if(!r || r.kind !== "card" || r.mine || typeof isBotId !== "function" || !isBotId(r.pid) || !/^(spell|act|trig)$/.test(CUR_AB_KIND) || !swatHarm(CUR_TXT)) return r;
+  if(Object.keys(others).some(id => id !== me.id && !isBotId(id) && others[id] && !others[id].off)) return r;
+  return withBot(r.pid, () => {
+    const real = BOT.bf.find(x => x.u === r.card.u); if(!real || threatScore(real) < 3) return r;
+    const sw = BOT.hand.find(x => SWAT_RE.test(noReminder(String(x.o || "")).trim()) && !botCastLocked(x)); if(!sw) return r;
+    const plan = BOT.bf.some(x => x.cmdr && !x.fd) ? {srcs:[], life:0} : castPlan(sw); if(!plan) return r;
+    const sp = targetSpec(who);
+    const t = S.bf.filter(x => !x.fd && !x.phased && sp.filter(x) && (!CUR_SRC || x.u !== CUR_SRC.u)).sort((a, b) => threatScore(b) - threatScore(a))[0];
+    if(!t || threatScore(t) < 1) return r;
+    castFromHand(sw, plan); BOT.gy.push(sw);
+    botLog(`wirkt ${sw.n}${plan.srcs.length ? "" : " gratis (Commander)"}: ${CUR_SRC ? CUR_SRC.n : "dein Zauber"} trifft statt ${real.n} jetzt ${t.n}`);
+    fxSend({kind:"arrow", style:"hit", from:{pid:r.pid}, to:{u:t.u}}); botChanged(); commit();
+    return {kind:"card", pid:me.id, card:t, mine:true, swat:true};
+  });
+}
 async function pickTarget(title, who, opt){
-  const r = await pickTarget0(title, who, opt);
+  const r = botSwatRedirect(await pickTarget0(title, who, opt), who);
   if(r && CUR_AB_KIND && CUR_AB_KIND !== "spell") setTimeout(() => abilEvent({kind:"abilTarget"}), 0);
   if(r && CUR_AB_KIND === "spell" && r.kind === "card" && r.mine && isCreature(r.card)){ const tc = r.card; setTimeout(() => abilEvent({kind:"spellTargetsMine", c:tc}), 0); } // Venerated Rotpriest (Nacht 03.12.2026)
   if(r && r.kind === "player" && r.pid && r.pid !== me.id) setTimeout(() => abilEvent({kind:"playerTargeted", pid:r.pid}), 0);
@@ -15998,7 +16019,7 @@ function abilStackWatch(){
 }
 let LAST_ABIL = null;
 async function runAbility(src, ab, ctx, text){
-  CUR_SRC_TYPE = String((src && src.type) || ""); CUR_AB_KIND = String((ab && ab.kind) || "");
+  CUR_SRC_TYPE = String((src && src.type) || ""); CUR_AB_KIND = String((ab && ab.kind) || ""); CUR_SRC = src || null; CUR_TXT = String((text != null ? text : ab && ab.text) || ""); // CUR_SRC/CUR_TXT: Deflecting Swat der KI (15.12.2026)
   if(ab && (ab.kind === "act" || ab.kind === "trig") && !/^copy target (activated|instant)/i.test(ab.text || "")) LAST_ABIL = {src, ab, key:turnKey()};
   const t = text != null ? text : ab.text;
   if(t) await runSteps(parseSteps(t, src), src, ctx);
@@ -17656,7 +17677,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.15-2";
+const APP_VERSION = "2026.12.15-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

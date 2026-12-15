@@ -107,6 +107,17 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     ev('withBot("bot", () => botShowTell())');
     check(ev('BOT.hand.some(c => c.n === "Show and Tell")'), 'Show and Tell: nicht für eine kleine Kreatur'); }
 
+  // 10: Deflecting Swat – mein Swords to Plowshares auf die KI-Kreatur wird auf meine eigene umgelenkt (gratis mit Commander)
+  reset(); { ev('LOOK.autoPay = false'); real('Deflecting Swat'); const g = kiCre('Kommandant', 5, 5, {type:'Legendary Creature — Dragon', cmdr:true}); mine('Mein Drache', 'Creature — Dragon', 'Flying', '{4}{R}{R}', 6, 6, 6); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    w.__x = ev('newCard')({n:'Swords to Plowshares', type:'Instant', o:'Exile target creature. Its controller gains life equal to its power.', mc:'{W}', cmc:1, img:null}); ev('S.hand.push(window.__x); commit()');
+    const ps = ev('castSpell')(w.__x.u); await wait(60); const el = [...d.querySelectorAll('#modalBox .card')].find(e => e.textContent.includes('Kommandant')); if(el) el.click(); await ps; await wait(60);
+    check(ev('BOT.gy.some(c => c.n === "Deflecting Swat")'), 'Deflecting Swat: KI wirkt ihn gratis (Commander im Spiel)');
+    check(ev('S.ex.some(c => c.n === "Mein Drache")') && ev('BOT.bf.some(c => c.n === "Kommandant")'), `Deflecting Swat: mein Drache statt des Kommandanten verbannt (Exil ${ev('S.ex.map(c => c.n).join(",")')})`); }
+  reset(); { real('Deflecting Swat'); kiCre('Kommandant', 5, 5, {type:'Legendary Creature — Dragon'}); mine('Mein Drache', 'Creature — Dragon', 'Flying', '{4}{R}{R}', 6, 6, 6);
+    w.__x = ev('newCard')({n:'Swords to Plowshares', type:'Instant', o:'Exile target creature. Its controller gains life equal to its power.', mc:'{W}', cmc:1, img:null}); ev('S.hand.push(window.__x); commit()');
+    const ps = ev('castSpell')(w.__x.u); await wait(60); const el = [...d.querySelectorAll('#modalBox .card')].find(e => e.textContent.includes('Kommandant')); if(el) el.click(); await ps; await wait(60);
+    check(ev('BOT.hand.some(c => c.n === "Deflecting Swat")') && ev('BOT.ex.some(c => c.n === "Kommandant")'), 'Deflecting Swat: ohne Commander und ohne Mana nicht'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();
