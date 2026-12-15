@@ -233,6 +233,17 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     check(ev('window.__h.c') === 1, 'Angriff Herold: +1/+1-Marke');
     check(ev('BOT.hand.length') === 3, `Angriff: Archon zieht 1, Two-Headed Hellkite zieht 2 (Hand ${ev('BOT.hand.length')})`); }
 
+  // 17: Overlord of the Balemurk, Teval, Six, Phlage
+  reset(); { ev('BOT.library = [newCard({n:"Insel", type:"Basic Land — Island", o:"", img:null}), newCard({n:"Grosser Wurm", type:"Creature — Wurm", o:"Trample", mc:"{4}{G}{G}", cmc:6, pw:7, tg:7, img:null}), newCard({n:"Avatar X", type:"Creature — Avatar", o:"", mc:"{9}", cmc:9, pw:9, tg:9, img:null}), newCard({n:"Insel 2", type:"Basic Land — Island", o:"", img:null}), newCard({n:"Insel 3", type:"Basic Land — Island", o:"", img:null})]');
+    await resolveKi('Overlord of the Balemurk');
+    check(ev('BOT.hand.some(c => c.n === "Grosser Wurm")') && ev('BOT.gy.some(c => c.n === "Avatar X")') && ev('BOT.library.length') === 1, `Overlord: mahlt 4, Wurm zurück, kein Avatar (Hand ${ev('BOT.hand.map(c => c.n).join(",")')})`); }
+  reset(); { ev('BOT.library = [newCard({n:"Wald", type:"Basic Land — Forest", o:"", img:null}), newCard({n:"Bär", type:"Creature — Bear", o:"", mc:"{1}{G}", cmc:2, pw:2, tg:2, img:null}), newCard({n:"Bär 2", type:"Creature — Bear", o:"", mc:"{1}{G}", cmc:2, pw:2, tg:2, img:null})]');
+    w.__t = ev('newCard')({...OD['Teval, the Balanced Scale'], pw:4, tg:4, img:null}); ev('BOT.bf.push(window.__t)'); ev('withBot("bot", () => botAtkTriggers([window.__t]))');
+    check(ev('BOT.bf.some(c => c.n === "Wald" && c.tap)'), 'Teval: mahlt 3, Wald getappt ins Spiel'); }
+  reset(); { mine('Troll', 'Creature — Troll', 'Trample', '{2}{G}', 3, 3, 3); await resolveKi("Phlage, Titan of Fire's Fury");
+    check(inGy('Troll') && ev('BOT.life') === 23 && ev('BOT.gy.some(c => /^Phlage/.test(c.n))'), `Phlage: tötet den Troll, KI +3 Leben, Phlage geopfert (Leben ${ev('BOT.life')})`); }
+  reset(); { await resolveKi("Phlage, Titan of Fire's Fury"); check(ev('S.life') === 17, `Phlage: ohne Ziel 3 Schaden an mich (Leben ${ev('S.life')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();

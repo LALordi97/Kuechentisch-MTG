@@ -3127,6 +3127,17 @@ function botEtbTarget(c, t){
       const v = S.lifeLock ? 0 : n; S.life -= v; BOT.life += v; botLog(`${c.n}: du verlierst ${v} Leben (Leben ${S.life}), KI erhält ${v}`); return true; } }
   { const k = t.match(/^you draw X cards and you lose X life, where X is the number of ([A-Z][a-z]+)s you control$/i); // Champion of Dusk (KI verbessern 15.12.2026)
     if(k){ const n = BOT.bf.filter(x => isCreature(x) && typeMatch(x, k[1])).length; if(n){ botDraw(n); BOT.life -= n; botLog(`${c.n}: zieht ${n}, verliert ${n} Leben`); } return true; } }
+  { const k = t.match(/^mill (three|four) cards(?:, then you may return a non-Avatar creature card or a planeswalker card from your graveyard to your hand|\. Then you may return a land card from your graveyard to the battlefield tapped|\. You may put a land card from among them into your hand)$/i); // Overlord of the Balemurk, Teval, Six (KI verbessern 15.12.2026)
+    if(k){ const got = BOT.library.splice(0, nWord(k[1])); BOT.gy.push(...got); botLog(`${c.n}: mahlt ${got.length}${got.length ? ` (${got.map(x => x.n).join(", ")})` : ""}`);
+      if(/non-Avatar/.test(t)){ const g = BOT.gy.filter(x => (isCreature(x) && !typeMatch(x, "Avatar")) || isPwOnly(x)).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(g){ BOT.gy.splice(BOT.gy.indexOf(g), 1); BOT.hand.push(g); botLog(`${c.n}: ${g.n} zurück auf die Hand`); } }
+      else if(/to the battlefield tapped/.test(t)){ const g = BOT.gy.filter(isLand).sort((a, b) => srcColors(b).length - srcColors(a).length)[0]; if(g){ BOT.gy.splice(BOT.gy.indexOf(g), 1); g.tap = true; g.sick = false; BOT.bf.push(g); botLog(`${c.n}: ${g.n} getappt ins Spiel`); } }
+      else { const g = got.find(isLand); if(g){ BOT.gy.splice(BOT.gy.indexOf(g), 1); BOT.hand.push(g); botLog(`${c.n}: ${g.n} auf die Hand`); } }
+      return true; } }
+  if(/^it deals 3 damage to any target and you gain 3 life$/i.test(t)){ // Phlage, Titan of Fire's Fury (KI verbessern 15.12.2026)
+    const rem = {kind:"damage", amount:3, face:true, pw:true}, sc = remScore(rem), tg = bestTarget(remPool(rem).filter(x => myTargetable(x, c)), remFits(rem, false), sc);
+    if(tg && (sc(tg) >= 3 || !meTargetable())) applyRemovalToMe(c, rem); else if(meTargetable()){ const v = oppDmgToMe(3, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); }
+    BOT.life += 3; botLog(`${c.n}: KI erhält 3 Leben`); return true; }
+  if(/^sacrifice it unless it escaped$/i.test(t)){ if(!c._escaped && BOT.bf.includes(c)){ botToZone(c, "gy"); botLog(`${c.n} wird geopfert (nicht mit Escape gewirkt)`); } return true; } // Phlage (KI verbessern 15.12.2026)
   if(/^target opponent reveals their hand\. You choose a nonland card from it and exile that card$/i.test(t)){ botLog(`sieht deine Hand: ${S.hand.map(x => x.n).join(", ") || "leer"}`); const h = S.hand.filter(x => !isLand(x)).sort((a, b) => threatScore(b) + (b.cmc || 0) * 0.3 - threatScore(a) - (a.cmc || 0) * 0.3)[0]; if(h){ moveCard(h.u, "ex"); botLog(`${c.n}: verbannt ${h.n} aus deiner Hand`); } return true; }
   return false;
 }
@@ -17776,7 +17787,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.15-8";
+const APP_VERSION = "2026.12.15-9";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
