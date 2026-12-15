@@ -3039,10 +3039,24 @@ function botEtb(c){
     botChanged(); commit();
   });
 }
+/* KI verbessern (15.12.2026): Angriffs-Auslöser der KI («Whenever this creature attacks, …», «enters or attacks») mit denselben Wirkungen wie botEtb – nur, wenn sie mich angreift */
+function botAtkTriggers(attackers){
+  attackers.filter(c => BOT.bf.includes(c) && !c.noAb).forEach(c => {
+    const SELF = selfPat(c);
+    noReminder(String(c.o || "")).split("\n").map(l => l.trim()).forEach(l => {
+      const m = l.match(new RegExp(`^Whenever (?:this (?:creature|permanent|vehicle)|${SELF}) (?:enters or )?attacks, (.+?)\\.?$`, "i")); if(!m) return;
+      const t = m[1];
+      if(botEtbTarget(c, t)){ botChanged(); commit(); return; }
+      if(/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(t)) return;
+      const parts = t.split(/\.\s+/).map(x => x.trim());
+      if(parts.every(botSimpleTest)){ parts.forEach(x => botSimpleFx(c, x)); botChanged(); commit(); }
+    });
+  });
+}
 /* KI verbessern (15.12.2026): versteht botSimpleFx diesen Satz? (ohne Wirkung) */
 function botSimpleTest(t){
   return [/^(?:you may )?draw (a|one|two|three|\d+) cards?$/i, /^create (a|an|one|two|three|\d+) (\d+\/\d+ [a-z ]+?) creature tokens?(?: with ([a-z, ]+?))?$/i, /^you gain (\d+|one|two|three|four|five) life$/i, /^(?:it|this creature|[^,]+?) deals (\d+) damage to each opponent$/i,
-    /^each opponent loses (\d+|one|two|three) life$/i, /^mill (a|one|two|three|four|five|\d+) cards?$/i, /^(surveil|scry) (\d+)$/i, /^investigate$/i, /^create an? (Food|Treasure|Clue|Blood) token$/i, /^exile all graveyards$/i].some(r => r.test(t));
+    /^each opponent loses (\d+|one|two|three) life$/i, /^mill (a|one|two|three|four|five|\d+) cards?$/i, /^(surveil|scry) (\d+)$/i, /^investigate$/i, /^create an? (Food|Treasure|Clue|Blood) token$/i, /^exile all graveyards$/i, /^put a \+1\/\+1 counter on (?:it|this creature)$/i, /^put a \+1\/\+1 counter on each ([A-Z][a-z]+) you control$/].some(r => r.test(t));
 }
 /* einfache Effekte der KI (aus botEtb; auch für Saga-Kapitel): ziehen, Token, Leben, Schaden/Verlust für jeden Gegner */
 function botSimpleFx(c, t){
@@ -3055,6 +3069,8 @@ function botSimpleFx(c, t){
   else if((k = t.match(/^mill (a|one|two|three|four|five|\d+) cards?$/i))){ const n = k[1] === "a" ? 1 : nWord(k[1]); const got = BOT.library.splice(0, n); BOT.gy.push(...got); botLog(`${c.n}: mahlt ${got.length}${got.length ? ` (${got.map(x => x.n).join(", ")})` : ""}`); } // KI verbessern (15.12.2026)
   else if((k = t.match(/^(surveil|scry) (\d+)$/i))) botSurveil(c, +k[2], /surveil/i.test(k[1])); // KI verbessern (15.12.2026)
   else if(/^investigate$/i.test(t)){ botTokens("Clue", 1); botLog(`${c.n}: Clue-Token`); } // KI verbessern (15.12.2026)
+  else if(/^put a \+1\/\+1 counter on (?:it|this creature)$/i.test(t)){ if(BOT.bf.includes(c)){ c.c = (c.c || 0) + 1; botLog(`${c.n}: +1/+1-Marke`); } } // Herald of War (KI verbessern 15.12.2026)
+  else if((k = t.match(/^put a \+1\/\+1 counter on each ([A-Z][a-z]+) you control$/))){ const l = BOT.bf.filter(x => isCreature(x) && typeMatch(x, k[1])); l.forEach(x => { x.c = (x.c || 0) + 1; }); botLog(`${c.n}: +1/+1-Marke auf ${l.length} ${k[1]}`); } // Edgar Markov (KI verbessern 15.12.2026)
   else if((k = t.match(/^create an? (Food|Treasure|Clue|Blood) token$/i))){ botTokens(k[1], 1); botLog(`${c.n}: ${k[1]}-Token`); } // KI verbessern (15.12.2026)
   else if(/^exile all graveyards$/i.test(t)){ const n = S.gy.length; S.gy.slice().forEach(x => moveCard(x.u, "ex")); BOT.ex.push(...BOT.gy.splice(0)); botLog(`${c.n}: alle Friedhöfe ins Exil (${n} deiner Karten)`); } // Rest in Peace (KI verbessern 15.12.2026)
   else return false;
@@ -4821,6 +4837,7 @@ async function botTurn(){
     if(attackers.length && atkTarget === me.id) attackers = botPrisonTax(attackers); // Ghostly Prison (Nacht 24.11.2026)
     if(attackers.length){
       atkKeywords(attackers, false, atkTarget); // Exalted, Dethrone, Mentor (Nacht 05.12.2026)
+      if(atkTarget === me.id) botAtkTriggers(attackers); // Angriffs-Auslöser der KI (KI verbessern 15.12.2026)
       BOT.atkKey = turnKey(); // Angelic Arbiter (Nacht 06.12.2026)
       attackers.forEach(c => { if(!kwHas(c, "vigilance")) c.tap = true; });
       botChanged();
@@ -17759,7 +17776,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.15-7";
+const APP_VERSION = "2026.12.15-8";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

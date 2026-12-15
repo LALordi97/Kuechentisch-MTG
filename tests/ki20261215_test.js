@@ -223,6 +223,16 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   reset(); { lib(5); kiCre('Vampir', 2, 2, {type:'Creature — Vampire'}); await resolveKi('Champion of Dusk');
     check(ev('BOT.hand.length') === 2 && ev('BOT.life') === 18, `Champion of Dusk: zieht 2, verliert 2 (Hand ${ev('BOT.hand.length')}, Leben ${ev('BOT.life')})`); }
 
+  // 16: Angriffs-Auslöser der KI (nur, wenn sie mich angreift)
+  reset(); { lib(5); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); ev('S.hand = [newCard({n:"Wald", type:"Basic Land — Forest", o:"", img:null})]; commit()');
+    w.__a = ev('newCard')({...OD['Archon of Cruelty'], pw:6, tg:6, img:null}); ev('BOT.bf.push(window.__a)');
+    w.__h = ev('newCard')({n:'Herold', type:'Creature — Human Knight', o:'Whenever this creature attacks, put a +1/+1 counter on it.', mc:'{2}{W}', cmc:3, pw:3, tg:2, img:null}); ev('BOT.bf.push(window.__h)');
+    w.__k = ev('newCard')({...OD['Two-Headed Hellkite'], pw:4, tg:4, img:null}); ev('BOT.bf.push(window.__k)');
+    ev('withBot("bot", () => botAtkTriggers([window.__a, window.__h, window.__k]))');
+    check(inGy('Bär') && inGy('Wald') && ev('S.life') === 17, `Angriff Archon of Cruelty: opfern, abwerfen, 3 Leben (Leben ${ev('S.life')})`);
+    check(ev('window.__h.c') === 1, 'Angriff Herold: +1/+1-Marke');
+    check(ev('BOT.hand.length') === 3, `Angriff: Archon zieht 1, Two-Headed Hellkite zieht 2 (Hand ${ev('BOT.hand.length')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();
