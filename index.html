@@ -3025,8 +3025,9 @@ function botDrawExtras(c){
 function botEtb(c){
   const SELF = selfPat(c);
   String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()).forEach(l => {
-    const m = l.match(new RegExp(`^When (?:this (?:creature|permanent|artifact|enchantment)|${SELF}) enters(?: the battlefield)?, (.+?)\\.?$`, "i")); if(!m) return;
-    const t = m[1]; if(/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(t)) return;
+    const m = l.match(new RegExp(`^When (?:this (?:creature|permanent|artifact|enchantment|land)|${SELF}) enters(?: the battlefield)?(?: or dies)?, (.+?)\\.?$`, "i")); if(!m) return; // «this land», «enters or dies»: Länder der KI (KI verbessern 15.12.2026)
+    const t = m[1]; if(botEtbTarget(c, t)) { botChanged(); commit(); return; } // KI verbessern (15.12.2026)
+    if(/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(t)) return;
     if(!botSimpleFx(c, t)) return;
     botChanged(); commit();
   });
@@ -3039,8 +3040,29 @@ function botSimpleFx(c, t){
   else if((k = t.match(/^you gain (\d+|one|two|three|four|five) life$/i))){ const n = nWord(k[1]) || +k[1] || 0; BOT.life += n; botLog(`${c.n}: erhält ${n} Leben`); }
   else if((k = t.match(/^(?:it|this creature|[^,]+?) deals (\d+) damage to each opponent$/i))){ const v = oppDmgToMe(+k[1], c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); }
   else if((k = t.match(/^each opponent loses (\d+|one|two|three) life$/i))){ const n = nWord(k[1]) || +k[1] || 0; S.life -= n; botLog(`${c.n}: du verlierst ${n} Leben`); }
+  else if((k = t.match(/^mill (a|one|two|three|four|five|\d+) cards?$/i))){ const n = k[1] === "a" ? 1 : nWord(k[1]); const got = BOT.library.splice(0, n); BOT.gy.push(...got); botLog(`${c.n}: mahlt ${got.length}${got.length ? ` (${got.map(x => x.n).join(", ")})` : ""}`); } // KI verbessern (15.12.2026)
+  else if((k = t.match(/^(surveil|scry) (\d+)$/i))) botSurveil(c, +k[2], /surveil/i.test(k[1])); // KI verbessern (15.12.2026)
+  else if((k = t.match(/^create an? (Food|Treasure|Clue|Blood) token$/i))){ botTokens(k[1], 1); botLog(`${c.n}: ${k[1]}-Token`); } // KI verbessern (15.12.2026)
+  else if(/^exile all graveyards$/i.test(t)){ const n = S.gy.length; S.gy.slice().forEach(x => moveCard(x.u, "ex")); BOT.ex.push(...BOT.gy.splice(0)); botLog(`${c.n}: alle Friedhöfe ins Exil (${n} deiner Karten)`); } // Rest in Peace (KI verbessern 15.12.2026)
   else return false;
   return true;
+}
+/* KI verbessern (15.12.2026): Surveil/Scry der KI – Länder weg ab 5 Ländern (im Spiel und auf der Hand), Zauber weg, die 4+ Mana über den Ländern liegen;
+   beim Surveil grosse Kreaturen in den Friedhof, wenn eine Wiederbelebung auf der Hand ist */
+function botSurveil(c, n, toGy){
+  const top = BOT.library.splice(0, n), lands = BOT.bf.filter(isLand).length + BOT.hand.filter(isLand).length;
+  const rean = toGy && BOT.hand.some(x => { try{ return !!reanOf(x); }catch(e){ return false; } });
+  const away = top.filter(x => isLand(x) ? lands >= 5 : ((x.cmc || 0) > lands + 3 && !(rean && isCreature(x))) || (rean && isCreature(x) && threatScore(x) >= 6 && !castPlan(x)));
+  const keep = top.filter(x => !away.includes(x));
+  BOT.library.unshift(...keep); if(toGy) BOT.gy.push(...away); else BOT.library.push(...away);
+  botLog(`${c.n}: ${toGy ? "Surveil" : "Scry"} ${n}${away.length ? ` – ${away.length} ${toGy ? "in den Friedhof" : "unter die Bibliothek"}${toGy ? ` (${away.map(x => x.n).join(", ")})` : ""}` : ""}`);
+}
+/* KI verbessern (15.12.2026): Eintritts-Auslöser der KI mit Ziel – Bojuka Bog (mein Friedhof), Eternal Witness (beste Karte zurück), Thought-Knot Seer (beste Nichtland-Karte meiner Hand ins Exil) */
+function botEtbTarget(c, t){
+  if(/^exile target player's graveyard$/i.test(t)){ if(!S.gy.length || !meTargetable()) return true; const n = S.gy.length; S.gy.slice().forEach(x => moveCard(x.u, "ex")); botLog(`${c.n}: dein Friedhof ins Exil (${n} Karten)`); return true; }
+  if(/^(?:you may )?return target card from your graveyard to your hand$/i.test(t)){ const g = BOT.gy.filter(x => x !== c).sort((a, b) => (isLand(a) ? -2 : threatScore(a)) - (isLand(b) ? -2 : threatScore(b))).pop(); if(g){ BOT.gy.splice(BOT.gy.indexOf(g), 1); BOT.hand.push(g); botLog(`${c.n}: holt ${g.n} aus dem Friedhof zurück`); } return true; }
+  if(/^target opponent reveals their hand\. You choose a nonland card from it and exile that card$/i.test(t)){ botLog(`sieht deine Hand: ${S.hand.map(x => x.n).join(", ") || "leer"}`); const h = S.hand.filter(x => !isLand(x)).sort((a, b) => threatScore(b) + (b.cmc || 0) * 0.3 - threatScore(a) - (a.cmc || 0) * 0.3)[0]; if(h){ moveCard(h.u, "ex"); botLog(`${c.n}: verbannt ${h.n} aus deiner Hand`); } return true; }
+  return false;
 }
 /* KI verbessern (10.12.2026): Sagas der KI – Kunde-Marke beim Eintreten und zu Beginn ihres ersten Hauptsegments, Kapitel mit einfachen Effekten (botSimpleFx), nach dem letzten Kapitel geopfert */
 const SAGA_ROMAN = {I:1, II:2, III:3, IV:4, V:5, VI:6};
@@ -3176,6 +3198,7 @@ function botPlayLand(){
   const l = lands.sort((a, b) => score(b) - score(a))[0];
   BOT.hand.splice(BOT.hand.indexOf(l), 1); delete l._imp; const et = botLandTapped(l); if(et.tapped) l.tap = true; if(et.life){ BOT.life -= et.life; } BOT.bf.push(l); BOT.landPlayed = true; botLog(`spielt Land ${l.n}${et.tapped ? " (getappt)" : ""}${et.life ? ` und zahlt ${et.life} Leben` : ""}`);
   botCrackFetch(l);
+  if(BOT.bf.includes(l)) botEtb(l); // Surveil-Länder, Bojuka Bog (KI verbessern 15.12.2026)
   if(!BOT.rites2 && ritesOn()){ BOT.rites2 = true; BOT.landPlayed = false; botPlayLand(); BOT.landPlayed = true; } // Rites of Flourishing (Nacht 29.11.2026)
 }
 /* KI verbessern (01.12.2026): bleibende Karten der KI, die getappt oder mit +1/+1-Marken ins Spiel kommen */
@@ -3817,7 +3840,7 @@ const SULTAI_WILL_RE = /^Choose one\. If you control a commander as you cast thi
 const BOT_SIMPLE_FX_RES = [/^(?:you may )?draw (a|one|two|three|\d+) cards?$/i, /^create (a|an|one|two|three|\d+) (\d+\/\d+ [a-z ]+?) creature tokens?(?: with ([a-z, ]+?))?$/i, /^you gain (\d+|one|two|three|four|five) life$/i, /^(?:it|this creature|[^,]+?) deals (\d+) damage to each opponent$/i, /^each opponent loses (\d+|one|two|three) life$/i];
 function botEtbVal(c){ // hätte botEtb eine Wirkung?
   if(!c || c.tok) return false; const SELF = selfPat(c);
-  return String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()).some(l => { const m = l.match(new RegExp(`^When (?:this (?:creature|permanent|artifact|enchantment)|${SELF}) enters(?: the battlefield)?, (.+?)\\.?$`, "i")); return !!m && !/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(m[1]) && BOT_SIMPLE_FX_RES.some(r => r.test(m[1])); });
+  return String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()).some(l => { const m = l.match(new RegExp(`^When (?:this (?:creature|permanent|artifact|enchantment|land)|${SELF}) enters(?: the battlefield)?(?: or dies)?, (.+?)\\.?$`, "i")); return !!m && !/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(m[1]) && BOT_SIMPLE_FX_RES.some(r => r.test(m[1])); });
 }
 const peerTxt = c => noReminder(String(c.o || "")).trim();
 function botPeerWho(){
@@ -17677,7 +17700,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.15-3";
+const APP_VERSION = "2026.12.15-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

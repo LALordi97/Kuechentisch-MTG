@@ -118,6 +118,33 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     const ps = ev('castSpell')(w.__x.u); await wait(60); const el = [...d.querySelectorAll('#modalBox .card')].find(e => e.textContent.includes('Kommandant')); if(el) el.click(); await ps; await wait(60);
     check(ev('BOT.hand.some(c => c.n === "Deflecting Swat")') && ev('BOT.ex.some(c => c.n === "Kommandant")'), 'Deflecting Swat: ohne Commander und ohne Mana nicht'); }
 
+  // 11: Eintritts-Auslöser der KI – Surveil-Land, Bojuka Bog, Mahlen, Eternal Witness, Thought-Knot Seer, Rest in Peace, Food
+  const kiLand = n => { w.__l = ev('newCard')({...OD[n], img:null}); ev('BOT.hand.push(window.__l); BOT.landPlayed = false'); ev('withBot("bot", () => botPlayLand())'); return w.__l; };
+  reset(); { lands(5, 'Basic Land — Island'); ev('BOT.library = [newCard({n:"Insel X", type:"Basic Land — Island", o:"", img:null}), newCard({n:"Brainstorm", type:"Instant", o:"Draw three cards.", mc:"{U}", cmc:1, img:null})]');
+    kiLand('Undercity Sewers');
+    check(ev('BOT.gy.some(c => c.n === "Insel X")') && ev('BOT.library[0].n') === 'Brainstorm', `Undercity Sewers: Surveil 1 legt das sechste Land in den Friedhof (Friedhof ${ev('BOT.gy.map(c => c.n).join(",")')})`); }
+  reset(); { lands(1, 'Basic Land — Island'); ev('BOT.library = [newCard({n:"Insel X", type:"Basic Land — Island", o:"", img:null})]');
+    kiLand('Undercity Sewers');
+    check(ev('BOT.library[0] && BOT.library[0].n') === 'Insel X', 'Undercity Sewers: mit wenigen Ländern bleibt das Land oben'); }
+  reset(); { ev('S.gy = [newCard({n:"Grab A", type:"Creature — Zombie", o:"", img:null}), newCard({n:"Grab B", type:"Sorcery", o:"", img:null})]; commit()'); kiLand('Bojuka Bog');
+    check(ev('S.gy.length') === 0 && ev('S.ex.filter(c => /^Grab/.test(c.n)).length') === 2, 'Bojuka Bog: mein Friedhof ins Exil'); }
+  reset(); { lib(5); lands(2, 'Basic Land — Swamp'); real("Stitcher's Supplier");
+    ev('withBot("bot", () => heurMain2())'); await wait(30);
+    check(ev('BOT.gy.length') === 3 && ev('BOT.library.length') === 2, `Stitcher's Supplier: mahlt drei (Friedhof ${ev('BOT.gy.length')})`); }
+  reset(); { lands(3, 'Basic Land — Forest'); ev('BOT.gy = [newCard({n:"Wald", type:"Basic Land — Forest", o:"", img:null}), newCard({n:"Grosser Wurm", type:"Creature — Wurm", o:"Trample", mc:"{4}{G}{G}", cmc:6, pw:7, tg:7, img:null})]'); real('Eternal Witness');
+    ev('withBot("bot", () => heurMain2())'); await wait(30);
+    check(ev('BOT.hand.some(c => c.n === "Grosser Wurm")'), `Eternal Witness: holt den Wurm zurück (Hand ${ev('BOT.hand.map(c => c.n).join(",")')})`); }
+  reset(); { lands(4, 'Land — Wastes'); real('Thought-Knot Seer'); ev('S.hand = [newCard({n:"Wald", type:"Basic Land — Forest", o:"", img:null}), newCard({n:"Grosser Wurm", type:"Creature — Wurm", o:"Trample", mc:"{4}{G}{G}", cmc:6, pw:7, tg:7, img:null}), newCard({n:"Schock", type:"Instant", o:"Shock deals 2 damage to any target.", mc:"{R}", cmc:1, img:null})]; commit()');
+    ev('BOT.bf.forEach(c => { if(isLand(c)) c.o = "{T}: Add {C}."; })');
+    ev('withBot("bot", () => heurMain2())'); await wait(30);
+    check(ev('S.ex.some(c => c.n === "Grosser Wurm")') && ev('S.hand.length') === 2, `Thought-Knot Seer: verbannt den Wurm aus meiner Hand (Exil ${ev('S.ex.map(c => c.n).join(",")')})`); }
+  reset(); { lands(2, 'Basic Land — Plains'); ev('S.gy = [newCard({n:"Grab A", type:"Creature — Zombie", o:"", img:null})]; BOT.gy = [newCard({n:"Grab K", type:"Creature — Zombie", o:"", img:null})]; commit()'); real('Rest in Peace');
+    ev('withBot("bot", () => heurMain2())'); await wait(30);
+    check(ev('BOT.bf.some(c => c.n === "Rest in Peace")') && ev('S.gy.length') === 0 && ev('BOT.gy.length') === 0, 'Rest in Peace: alle Friedhöfe ins Exil'); }
+  reset(); { lands(6, 'Basic Land — Forest'); real('Generous Ent');
+    ev('withBot("bot", () => heurMain2())'); await wait(30);
+    check(ev('BOT.bf.some(c => /Food/.test(c.n))'), `Generous Ent: Food-Token (${ev('BOT.bf.filter(c => !isLand(c)).map(c => c.n).join(",")')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();
