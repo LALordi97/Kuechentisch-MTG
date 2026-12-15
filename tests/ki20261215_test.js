@@ -174,6 +174,42 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     await resolveKi('Formidable Speaker');
     check(ev('BOT.gy.some(c => c.n === "Wald X")') && ev('BOT.hand.some(c => c.n === "Grosser Wurm")'), `Formidable Speaker: wirft das überzählige Land ab und sucht den Wurm (Hand ${ev('BOT.hand.map(c => c.n).join(",")')})`); }
 
+  // 13: Tutor-Auslöser allgemein, Edikte für alle, Rückholung, investigate, mehrere Sätze, Skyclave Apparition
+  reset(); { ev('BOT.library = [newCard({n:"Grosser Wurm", type:"Creature — Wurm", o:"Trample", mc:"{4}{G}{G}", cmc:6, pw:7, tg:7, img:null}), newCard({n:"Kleiner Magier", type:"Creature — Human Wizard", o:"When this creature enters, draw a card.", mc:"{2}{U}", cmc:3, pw:2, tg:1, img:null})]');
+    await resolveKi('Imperial Recruiter');
+    check(ev('BOT.hand.some(c => c.n === "Kleiner Magier")') && !ev('BOT.hand.some(c => c.n === "Grosser Wurm")'), 'Imperial Recruiter: Kreatur mit Stärke ≤ 2'); }
+  reset(); { ev('BOT.library = [newCard({n:"Batterskull", type:"Artifact — Equipment", o:"Equip {5}", mc:"{5}", cmc:5, img:null}), newCard({n:"Grosser Wurm", type:"Creature — Wurm", o:"Trample", mc:"{4}{G}{G}", cmc:6, pw:7, tg:7, img:null})]');
+    await resolveKi('Stoneforge Mystic');
+    check(ev('BOT.hand.some(c => c.n === "Batterskull")'), 'Stoneforge Mystic: sucht die Ausrüstung'); }
+  reset(); { ev('BOT.library = [newCard({n:"Grosser Wurm", type:"Creature — Wurm", o:"Trample", mc:"{4}{G}{G}", cmc:6, pw:7, tg:7, img:null}), newCard({n:"Swords", type:"Instant", o:"Exile target creature. Its controller gains life equal to its power.", mc:"{W}", cmc:1, img:null})]');
+    await resolveKi('Spellseeker');
+    check(ev('BOT.hand.some(c => c.n === "Swords")'), 'Spellseeker: Spontanzauber mit Manawert ≤ 2'); }
+  reset(); { mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Drache', 'Creature — Dragon', 'Flying', '{4}{R}{R}', 6, 6, 6); kiCre('Klotz', 4, 4);
+    await resolveKi('Fleshbag Marauder');
+    check(inGy('Bär') && onBf('Drache') && ev('BOT.gy.some(c => c.n === "Fleshbag Marauder")') && ev('BOT.bf.some(c => c.n === "Klotz")'), 'Fleshbag Marauder: ich opfere den Bären, die KI den Marauder'); }
+  reset(); { ev('S.hand = [newCard({n:"Schock", type:"Instant", o:"Shock deals 2 damage to any target.", mc:"{R}", cmc:1, img:null})]; commit()');
+    await resolveKi('Plaguecrafter');
+    check(ev('S.gy.some(c => c.n === "Schock")'), 'Plaguecrafter: ohne Kreatur werfe ich ab'); }
+  reset(); { ev('BOT.gy = [newCard({n:"Swords", type:"Instant", o:"Exile target creature. Its controller gains life equal to its power.", mc:"{W}", cmc:1, img:null}), newCard({n:"Grosser Wurm", type:"Creature — Wurm", o:"Trample", mc:"{4}{G}{G}", cmc:6, pw:7, tg:7, img:null})]');
+    await resolveKi('Archaeomancer');
+    check(ev('BOT.hand.some(c => c.n === "Swords")') && ev('BOT.gy.some(c => c.n === "Grosser Wurm")'), 'Archaeomancer: holt den Spontanzauber zurück'); }
+  reset(); { await resolveKi('Novice Inspector'); check(ev('BOT.bf.some(c => /Clue/.test(c.n))'), 'Novice Inspector: Clue-Token'); }
+  reset(); { await resolveKi('Voldaren Epicure'); check(ev('S.life') === 19 && ev('BOT.bf.some(c => /Blood/.test(c.n))'), `Voldaren Epicure: 1 Schaden an mich und Blood-Token (Leben ${ev('S.life')})`); }
+  reset(); { mine('Ring', 'Artifact', '{T}: Add {C}{C}.', '{1}', 1); mine('Planet', 'Legendary Artifact', '{T}: Add {C}.', '{4}', 4); mine('Grosser Wurm', 'Creature — Wurm', 'Trample', '{4}{G}{G}', 6, 7, 7);
+    const t = tok('Soldat', 1, 1); t.cmc = 0;
+    await resolveKi('Skyclave Apparition');
+    check(ev('S.ex.some(c => c.n === "Planet" || c.n === "Ring")') && onBf('Grosser Wurm') && onBf('Soldat'), `Skyclave Apparition: verbannt eine Karte mit Manawert ≤ 4, kein Spielstein (Exil ${ev('S.ex.map(c => c.n).join(",")')})`); }
+
+  // 14: Animate Dead der KI
+  reset(); { lands(2, 'Basic Land — Swamp'); real('Animate Dead'); ev('BOT.gy = [newCard({n:"Griselbrand", type:"Legendary Creature — Demon", o:"Flying, lifelink", mc:"{4}{B}{B}{B}{B}", cmc:8, pw:7, tg:7, img:null})]');
+    ev('withBot("bot", () => heurMain2())'); await wait(30);
+    const g = ev('BOT.bf.find(c => c.n === "Griselbrand")'), a = ev('BOT.bf.find(c => c.n === "Animate Dead")');
+    check(!!g && !!a && a.eq === g.u, 'Animate Dead: Griselbrand kommt zurück, Aura angelegt');
+    check(g && ev('power')(g) === 6, `Animate Dead: -1/-0 (Stärke ${g && ev('power')(g)})`); }
+  reset(); { lands(2, 'Basic Land — Swamp'); real('Animate Dead');
+    ev('withBot("bot", () => heurMain2())'); await wait(30);
+    check(ev('BOT.hand.some(c => c.n === "Animate Dead")'), 'Animate Dead: ohne Ziel im Friedhof bleibt er auf der Hand'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();
