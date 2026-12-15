@@ -145,6 +145,35 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     ev('withBot("bot", () => heurMain2())'); await wait(30);
     check(ev('BOT.bf.some(c => /Food/.test(c.n))'), `Generous Ent: Food-Token (${ev('BOT.bf.filter(c => !isLand(c)).map(c => c.n).join(",")')})`); }
 
+  // 12: weitere Eintritts-Auslöser der KI – Fury (geteilter Schaden), Obsidian Charmaw, Soul-Guide Lantern, Accursed Marauder, Archon of Cruelty, Atraxa, Ranger-Captain of Eos, Formidable Speaker
+  const resolveKi = async n => { w.__r = ev('newCard')({...OD[n], img:null}); ev('BOT.hand.push(window.__r)'); ev('withBot("bot", () => { castFromHand(window.__r, {srcs:[], life:0}); heurResolve(window.__r); })'); await wait(30); return w.__r; };
+  reset(); { mine('Elf', 'Creature — Elf Druid', '{T}: Add {G}.', '{G}', 1, 1, 1); mine('Troll', 'Creature — Troll', '', '{2}{G}', 3, 3, 3); mine('Riese', 'Creature — Giant', '', '{4}{G}', 5, 5, 5);
+    await resolveKi('Fury');
+    check(inGy('Elf') && inGy('Troll') && onBf('Riese'), `Fury: 4 Schaden verteilt – Elf und Troll sterben (Friedhof ${ev('S.gy.map(c => c.n).join(",")')})`); }
+  reset(); { mine('Island', 'Basic Land — Island', '({T}: Add {U}.)', '', 0); mine('Ancient Tomb', 'Land', '{T}: Add {C}{C}. This land deals 2 damage to you.', '', 0);
+    await resolveKi('Obsidian Charmaw');
+    check(inGy('Ancient Tomb') && onBf('Island'), 'Obsidian Charmaw: zerstört mein Ancient Tomb, nicht die Grundinsel'); }
+  reset(); { ev('S.gy = [newCard({n:"Wald", type:"Basic Land — Forest", o:"", img:null}), newCard({n:"Grosser Wurm", type:"Creature — Wurm", o:"Trample", mc:"{4}{G}{G}", cmc:6, pw:7, tg:7, img:null})]; commit()');
+    await resolveKi('Soul-Guide Lantern');
+    check(ev('S.ex.some(c => c.n === "Grosser Wurm")') && inGy('Wald'), 'Soul-Guide Lantern: verbannt den Wurm aus meinem Friedhof'); }
+  reset(); { mine('Drache', 'Creature — Dragon', 'Flying', '{4}{R}{R}', 6, 6, 6); tok('Soldat', 1, 1); kiCre('Klotz', 4, 4);
+    await resolveKi('Accursed Marauder');
+    check(inGy('Drache') && onBf('Soldat'), 'Accursed Marauder: ich opfere den Drachen (kein Spielstein)');
+    check(ev('BOT.bf.some(c => c.n === "Klotz")') && ev('BOT.gy.some(c => c.n === "Accursed Marauder")'), 'Accursed Marauder: die KI opfert den Marauder selbst'); }
+  reset(); { lib(5); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); ev('S.hand = [newCard({n:"Wald", type:"Basic Land — Forest", o:"", img:null}), newCard({n:"Grosser Wurm", type:"Creature — Wurm", o:"Trample", mc:"{4}{G}{G}", cmc:6, pw:7, tg:7, img:null})]; commit()');
+    await resolveKi('Archon of Cruelty');
+    check(inGy('Bär') && inGy('Wald') && ev('S.life') === 17 && ev('BOT.life') === 23 && ev('BOT.hand.length') === 1, `Archon of Cruelty: ich opfere, werfe das Land ab, verliere 3; KI zieht und erhält 3 (Leben ${ev('S.life')}/${ev('BOT.life')})`); }
+  reset(); { lands(4, 'Basic Land — Plains'); ev('BOT.library = [newCard({n:"Wald", type:"Basic Land — Forest", o:"", img:null}), newCard({n:"Sphinx", type:"Creature — Sphinx", o:"Flying", mc:"{3}{U}{U}", cmc:5, pw:5, tg:5, img:null}), newCard({n:"Schock", type:"Instant", o:"Shock deals 2 damage to any target.", mc:"{R}", cmc:1, img:null}), newCard({n:"Bär", type:"Creature — Bear", o:"", mc:"{1}{G}", cmc:2, pw:2, tg:2, img:null}), ...Array(10).fill(0).map((_, i) => newCard({n:"Insel" + i, type:"Basic Land — Island", o:"", img:null}))]');
+    await resolveKi('Atraxa, Grand Unifier');
+    const h = ev('BOT.hand.map(c => c.n).join(",")');
+    check(/Sphinx/.test(h) && /Schock/.test(h) && /Wald/.test(h) && !/Bär/.test(h) && ev('BOT.hand.length') === 3 && ev('BOT.library.length') === 11, `Atraxa: je Kartentyp die beste (Hand ${h})`); }
+  reset(); { ev('BOT.library = [newCard({n:"Grosser Wurm", type:"Creature — Wurm", o:"Trample", mc:"{4}{G}{G}", cmc:6, pw:7, tg:7, img:null}), newCard({n:"Mana-Elf", type:"Creature — Elf", o:"{T}: Add {G}.", mc:"{G}", cmc:1, pw:1, tg:1, img:null}), newCard({n:"Insel", type:"Basic Land — Island", o:"", img:null})]');
+    await resolveKi('Ranger-Captain of Eos');
+    check(ev('BOT.hand.some(c => c.n === "Mana-Elf")') && !ev('BOT.hand.some(c => c.n === "Grosser Wurm")'), 'Ranger-Captain of Eos: sucht eine Kreatur mit Manawert ≤ 1'); }
+  reset(); { lands(6, 'Basic Land — Forest'); ev('BOT.hand = [newCard({n:"Wald X", type:"Basic Land — Forest", o:"", img:null})]; BOT.library = [newCard({n:"Grosser Wurm", type:"Creature — Wurm", o:"Trample", mc:"{4}{G}{G}", cmc:6, pw:7, tg:7, img:null}), newCard({n:"Insel", type:"Basic Land — Island", o:"", img:null})]');
+    await resolveKi('Formidable Speaker');
+    check(ev('BOT.gy.some(c => c.n === "Wald X")') && ev('BOT.hand.some(c => c.n === "Grosser Wurm")'), `Formidable Speaker: wirft das überzählige Land ab und sucht den Wurm (Hand ${ev('BOT.hand.map(c => c.n).join(",")')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();
