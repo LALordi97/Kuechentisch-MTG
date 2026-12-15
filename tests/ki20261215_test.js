@@ -210,6 +210,19 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
     ev('withBot("bot", () => heurMain2())'); await wait(30);
     check(ev('BOT.hand.some(c => c.n === "Animate Dead")'), 'Animate Dead: ohne Ziel im Friedhof bleibt er auf der Hand'); }
 
+  // 15: Craterhoof Behemoth, Gray Merchant, Malakir Bloodwitch, Champion of Dusk
+  reset(); { kiCre('A', 1, 1); kiCre('B', 2, 2); await resolveKi('Craterhoof Behemoth');
+    const a = ev('BOT.bf.find(c => c.n === "A")'), h = ev('BOT.bf.find(c => c.n === "Craterhoof Behemoth")');
+    check(ev('power')(a) === 4 && ev('kwHas')(a, 'trample') && ev('kwHas')(h, 'trample'), `Craterhoof: +3/+3 und Trampelschaden für alle (A ${ev('power')(a)})`);
+    ev('withBot("bot", () => botClearEot())');
+    check(ev('power')(a) === 1, `Craterhoof: am Zugende wieder weg (${ev('power')(a)})`); }
+  reset(); { kiCre('Schwarz', 2, 2, {mc:'{1}{B}{B}', cmc:3}); await resolveKi('Gray Merchant of Asphodel');
+    check(ev('S.life') === 16 && ev('BOT.life') === 24, `Gray Merchant: Hingabe 4 (Leben ${ev('S.life')}/${ev('BOT.life')})`); }
+  reset(); { kiCre('Vampir', 2, 2, {type:'Creature — Vampire'}); await resolveKi('Malakir Bloodwitch');
+    check(ev('S.life') === 18 && ev('BOT.life') === 22, `Malakir Bloodwitch: zwei Vampire (Leben ${ev('S.life')}/${ev('BOT.life')})`); }
+  reset(); { lib(5); kiCre('Vampir', 2, 2, {type:'Creature — Vampire'}); await resolveKi('Champion of Dusk');
+    check(ev('BOT.hand.length') === 2 && ev('BOT.life') === 18, `Champion of Dusk: zieht 2, verliert 2 (Hand ${ev('BOT.hand.length')}, Leben ${ev('BOT.life')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();

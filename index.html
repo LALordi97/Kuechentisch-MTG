@@ -3102,6 +3102,15 @@ function botEtbTarget(c, t){
       const g = tutorPick({want:x => (!tys.length || tys.some(ty => new RegExp(`\\b${ty}\\b`).test(x.type || ""))) && okLim(x)});
       if(g){ BOT.library.splice(BOT.library.indexOf(g), 1); BOT.hand.push(g); BOT.library = shuffle(BOT.library); botLog(`${c.n}: sucht ${g.n} auf die Hand`); }
       return true; } }
+  if(/^creatures you control gain trample and get \+X\/\+X until end of turn, where X is the number of creatures you control$/i.test(t)){ // Craterhoof Behemoth (KI verbessern 15.12.2026)
+    const l = BOT.bf.filter(isCreature), n = l.length; BOT.eot = BOT.eot || [];
+    l.forEach(x => { x.pump = {p:((x.pump && x.pump.p) || 0) + n, t:((x.pump && x.pump.t) || 0) + n}; x.tkw = [...(x.tkw || []), "Trample"]; BOT.eot.push({u:x.u, p:n, t:n, kw:["Trample"]}); });
+    botLog(`${c.n}: Kreaturen der KI +${n}/+${n} und Trampelschaden bis Zugende`); return true; }
+  { const k = t.match(/^each opponent loses (?:X life, where X is your devotion to black|life equal to the number of ([A-Z][a-z]+)s you control)\. You gain life equal to the life lost this way$/i); // Gray Merchant, Malakir Bloodwitch (KI verbessern 15.12.2026)
+    if(k){ const n = k[1] ? BOT.bf.filter(x => isCreature(x) && typeMatch(x, k[1])).length : BOT.bf.filter(x => !isLand(x)).reduce((a, x) => a + (String(x.mc || "").match(/\{[^}]*B[^}]*\}/g) || []).length, 0);
+      const v = S.lifeLock ? 0 : n; S.life -= v; BOT.life += v; botLog(`${c.n}: du verlierst ${v} Leben (Leben ${S.life}), KI erhält ${v}`); return true; } }
+  { const k = t.match(/^you draw X cards and you lose X life, where X is the number of ([A-Z][a-z]+)s you control$/i); // Champion of Dusk (KI verbessern 15.12.2026)
+    if(k){ const n = BOT.bf.filter(x => isCreature(x) && typeMatch(x, k[1])).length; if(n){ botDraw(n); BOT.life -= n; botLog(`${c.n}: zieht ${n}, verliert ${n} Leben`); } return true; } }
   if(/^target opponent reveals their hand\. You choose a nonland card from it and exile that card$/i.test(t)){ botLog(`sieht deine Hand: ${S.hand.map(x => x.n).join(", ") || "leer"}`); const h = S.hand.filter(x => !isLand(x)).sort((a, b) => threatScore(b) + (b.cmc || 0) * 0.3 - threatScore(a) - (a.cmc || 0) * 0.3)[0]; if(h){ moveCard(h.u, "ex"); botLog(`${c.n}: verbannt ${h.n} aus deiner Hand`); } return true; }
   return false;
 }
@@ -17750,7 +17759,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.15-6";
+const APP_VERSION = "2026.12.15-7";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
