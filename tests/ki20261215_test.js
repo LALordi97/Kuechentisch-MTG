@@ -90,6 +90,23 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   reset(); { const g = ev('newCard')({n:'Flugtrick', type:'Instant', o:'Target creature gains flying until end of turn.', mc:'{U}', cmc:1, img:null});
     check(ev('pumpOf')(g) === null, 'pumpOf: «gains flying» allein ist kein Kampftrick'); }
 
+  // 9: Show and Tell – KI bringt Emrakul ins Spiel, ich wähle meine Karte im Dialog
+  const clickBtn = async t => { await wait(80); const b = [...d.querySelectorAll('#modalBox button')].find(x => x.textContent === t); if(b) b.click(); await wait(80); return !!b; };
+  reset(); { lands(3, 'Basic Land — Island'); real('Show and Tell'); real('Emrakul, the Aeons Torn'); lib(10);
+    ev('S.hand = [newCard({n:"Riese", type:"Creature — Giant", o:"", mc:"{5}{G}", cmc:6, pw:6, tg:6, img:null}), newCard({n:"Schock", type:"Instant", o:"Shock deals 2 damage to any target.", mc:"{R}", cmc:1, img:null})]; commit()');
+    ev('withBot("bot", () => heurMain2())'); await wait(50);
+    check(ev('BOT.gy.some(c => c.n === "Show and Tell")') && ev('BOT.bf.some(c => c.n === "Emrakul, the Aeons Torn")'), `Show and Tell: KI wirkt ihn und bringt Emrakul ins Spiel (${ev('BOT.bf.filter(c => !isLand(c)).map(c => c.n).join(",")')})`);
+    const hasSchock = [...d.querySelectorAll('#modalBox button')].some(x => x.textContent === 'Schock');
+    check(await clickBtn('Riese') && !hasSchock, 'Show and Tell: Dialog bietet nur passende Karten (Riese, nicht Schock)');
+    check(onBf('Riese') && ev('S.hand.some(c => c.n === "Schock")'), 'Show and Tell: mein Riese kommt ins Spiel'); }
+  reset(); { lands(3, 'Basic Land — Island'); real('Show and Tell'); real('Emrakul, the Aeons Torn'); lib(10);
+    ev('S.hand = [newCard({n:"Riese", type:"Creature — Giant", o:"", mc:"{5}{G}", cmc:6, pw:6, tg:6, img:null})]; commit()');
+    ev('withBot("bot", () => heurMain2())'); await wait(50); await clickBtn('Keine');
+    check(ev('S.hand.some(c => c.n === "Riese")') && !onBf('Riese'), 'Show and Tell: «Keine» – Riese bleibt auf der Hand'); }
+  reset(); { lands(3, 'Basic Land — Island'); real('Show and Tell'); w.__k = ev('newCard')({n:'Kleiner', type:'Creature — Elf', o:'', mc:'{1}{G}', cmc:2, pw:2, tg:2, img:null}); ev('BOT.hand.push(window.__k)'); lib(10);
+    ev('withBot("bot", () => botShowTell())');
+    check(ev('BOT.hand.some(c => c.n === "Show and Tell")'), 'Show and Tell: nicht für eine kleine Kreatur'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
   process.exit(0);
 })();

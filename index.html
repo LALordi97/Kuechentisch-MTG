@@ -2984,6 +2984,7 @@ function heurResolve(c, opts = {}){
   if(!perm && (HARVEST_RE.test(noReminder(String(c.o || "")).trim()) || PACT_SERPENT_RE.test(noReminder(String(c.o || "")).trim()))){ botHarvestPactResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && surgicalOf(c)){ botSurgicalResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && [PEER_RE, FLICKER2_RE, SULTAI_WILL_RE].some(r => r.test(peerTxt(c)))){ botPeerFlickerWillResolve(c); return; } // KI verbessern (14.12.2026)
+  if(!perm && showTellOf(c)){ botShowTellResolve(c); return; } // KI verbessern (15.12.2026)
   if(!perm && orimOf(c)){ botOrimResolve(c); return; } if(!perm && breakIceOf(c)){ botBreakIceResolve(c); return; } // KI verbessern (14.12.2026)
   { const n = !perm && lifeSpellOf(c); if(n){ BOT.life += n; botLog(`${c.n}: erhält ${n} Leben (Leben ${BOT.life})`); botChanged(); return; } } // KI verbessern (13.12.2026)
   if(!perm && practicedOf(c)){ botPracticedResolve(c); return; } // KI verbessern (13.12.2026)
@@ -3885,6 +3886,38 @@ function botOrimResolve(c){
   if(c._kick){ S.locks = (Array.isArray(S.locks) ? S.locks : []).filter(l => l.key === turnKey() || l.untilNext); S.locks.push({key:turnKey(), noAttack:true, pid:null, src:c.n}); }
   botLog(`${c.n}: du kannst diesen Zug keine Zauber wirken${c._kick ? " und Kreaturen können nicht angreifen" : ""}`); commit();
 }
+/* KI verbessern (15.12.2026): Show and Tell – die KI wirkt ihn, wenn sie eine grosse bleibende Karte (Manawert ≥ 5, Wert ≥ 5) auf der Hand hat, die sie nicht bezahlen kann;
+   jede KI bringt ihre beste Karte ins Spiel, ich wähle meine in einem Dialog (auch «keine»). Nur am Tisch ohne entfernte Mitspieler. */
+const SHOWTELL_RE = /^Each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield\.$/;
+const showTellOf = c => !!c && !isPermanentType(c) && SHOWTELL_RE.test(noReminder(String(c.o || "")).trim());
+const showTellOk = x => !!x && /\b(Artifact|Creature|Enchantment|Land)\b/.test(x.type || "") && !(/\bPlaneswalker\b/.test(x.type || "") && !isCreature(x)) && !/\b(Instant|Sorcery)\b/.test(x.type || "");
+function showTellBest(hand){ return hand.filter(x => showTellOk(x) && !isLand(x)).sort((a, b) => (threatScore(b) + (b.cmc || 0) * 0.3) - (threatScore(a) + (a.cmc || 0) * 0.3))[0] || null; }
+function botShowTell(reserve = 0){
+  if(net.role === "client" || Object.keys(others).some(id => id !== me.id && !isBotId(id) && others[id] && !others[id].off)) return false;
+  const c = BOT.hand.find(x => showTellOf(x) && castPlan(x) && !botCastLocked(x)); if(!c) return false;
+  const t = showTellBest(BOT.hand.filter(x => x !== c)); if(!t || (t.cmc || 0) < 5 || threatScore(t) < 5 || castPlan(t)) return false;
+  return botCastHeur(c, `für ${t.n}`);
+}
+function botShowTellPut(t){
+  BOT.hand.splice(BOT.hand.indexOf(t), 1); t.sick = true; t.tap = false; BOT.bf.push(t);
+  botEnterState(t); botLog(`Show and Tell: bringt ${t.n} ins Spiel`); if(!isLand(t)) botEtb(t); botChanged();
+}
+function botShowTellResolve(c){
+  { const t = showTellBest(BOT.hand); if(t) botShowTellPut(t); else botLog(`${c.n}: nichts Passendes auf der Hand`); }
+  if(typeof BOTS !== "undefined") botIds().filter(i => i !== BOT_ID && BOTS[i].active !== false).forEach(i => withBot(i, () => { const t = showTellBest(BOT.hand) || BOT.hand.find(x => isLand(x)); if(t) botShowTellPut(t); }));
+  const mine = S.hand.filter(showTellOk); commit();
+  if(!mine.length){ botLog(`${c.n}: du hast keine passende Karte auf der Hand`); return; }
+  queued(async () => {
+    const pick = await abilModal(`${c.n} (${displayName(BOT_ID)})`, (box, done) => {
+      box.append(Object.assign(document.createElement("p"), {textContent:"Du darfst eine Artefakt-, Kreatur-, Verzauberungs- oder Landkarte aus deiner Hand ins Spiel bringen."}));
+      const row = document.createElement("div"); row.className = "row";
+      S.hand.filter(showTellOk).forEach(x => row.append(btn(x.n, () => done(x.u), "small")));
+      row.append(btn("Keine", () => done(null), "small")); box.append(row);
+    });
+    const g = pick && S.hand.find(x => x.u === pick);
+    if(g){ moveCard(g.u, "bf"); act(`bringt ${g.n} mit Show and Tell ins Spiel`); commit(); }
+  });
+}
 const BREAK_ICE_RE = /^Destroy target land that is snow or could produce \{C\}\.\nOverload \{4\}\{B\}\{B\}$/;
 const breakIceOf = c => !!c && !isPermanentType(c) && BREAK_ICE_RE.test(noReminder(String(c.o || "")).trim());
 function iceLandScore(x){
@@ -4238,6 +4271,7 @@ function heurMain2(){
   botRegrow(reserve); // KI verbessern (13.12.2026)
   botCrypt(reserve); botReclaim(reserve); botLifeSpell(reserve); botHarvestPact(reserve); botSurgical(reserve); // KI verbessern (13.12.2026)
   botPeerFlickerWill(reserve); botBreakIce(reserve); // KI verbessern (14.12.2026)
+  botShowTell(reserve); // KI verbessern (15.12.2026)
   botVictimize(reserve); // KI verbessern (12.12.2026)
   let guard = 0;
   while(guard++ < 25){
@@ -17622,7 +17656,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.15-1";
+const APP_VERSION = "2026.12.15-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
