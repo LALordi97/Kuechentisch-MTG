@@ -1,0 +1,95 @@
+// KI verbessern (15.12.2026): Sheoldred's Edict (Edikte mit «nontoken creature», «creature token», «planeswalker»), Thraben Charm («twice the number»), Cast into the Fire (zwei Ziele), Brotherhood's End (Schaden an Kreaturen und Planeswalkern), End the Festivities (einseitig, Schaden an Gegnern). Kartentext aus oracle_decks.json (Scryfall).
+const {JSDOM} = require('jsdom'); const fs = require('fs');
+let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
+const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
+const w = dom.window, d = w.document, $ = s => d.querySelector(s), ev = c => w.eval(c);
+w.addEventListener('error', e => console.log('ERR', e.message));
+let fails = 0; const check = (ok, msg) => { console.log((ok ? 'OK     ' : 'FEHLER ') + msg); if(!ok) fails++; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+(async () => {
+  $('#lName').value = 'Lukas'; $('#lSolo').click(); await wait(30); ev('closeModal()');
+  ev('startBot("Test", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})))'); ev('injectBot(); commit()'); await wait(30);
+  const reset = () => { ev('BOT.bf = []; BOT.hand = []; BOT.gy = []; BOT.life = 20; S.bf = []; S.hand = []; S.gy = []; S.life = 20; TURN = {active:BOT_ID, n:30, starter:BOT_ID, phase:2}; botChanged(); commit()'); };
+  const lands = (k, type) => { for(let i = 0; i < k; i++){ w.__l = ev('newCard')({n:'Land' + i, type, o:'', img:null}); ev('BOT.bf.push(window.__l)'); } };
+  const real = n => { w.__h = ev('newCard')({...OD[n], img:null}); ev('BOT.hand.push(window.__h); botChanged()'); return w.__h; };
+  const mine = (n, type, o, mc, cmc, pw, tg) => { w.__m = ev('newCard')({n, type, o, mc, cmc, pw, tg, img:null}); ev('S.bf.push(window.__m); commit()'); return w.__m; };
+
+
+  const kiCre = (n, pw, tg, extra = {}) => { w.__b = ev('newCard')({n, type:'Creature — Giant', o:'', mc:'{4}{B}', cmc:5, pw, tg, img:null, ...extra}); ev('BOT.bf.push(window.__b); botChanged()'); return w.__b; };
+  const lib = k => ev(`BOT.library = Array(${k}).fill(0).map((_, i) => newCard({n:"Island" + i, type:"Basic Land — Island", o:"", img:null}))`);
+
+  const pw = (n, loy) => { w.__pw = ev('newCard')({n, type:'Legendary Planeswalker — Test', o:'+1: Draw a card.', mc:'{2}{U}{U}', cmc:4, loy, img:null}); w.__pw.c = loy; w.__pw.cn = 'loyalty'; ev('S.bf.push(window.__pw); commit()'); return w.__pw; };
+  const tok = (n, p, t) => { const x = mine(n, 'Token Creature — Soldier', '', '', 0, p, t); x.tok = true; return x; };
+  const eot = async () => { ev('TURN = {active:me.id, n:30, starter:BOT_ID, phase:4}'); ev('withBot("bot", () => botEotPlays())'); await wait(50); };
+  const onBf = n => ev(`S.bf.some(c => c.n === ${JSON.stringify(n)})`), inGy = n => ev(`S.gy.some(c => c.n === ${JSON.stringify(n)})`);
+
+  // 1: Sheoldred's Edict – nichtspielstein-Kreatur: ich opfere den Drachen, nicht den Spielstein
+  reset(); { lands(2, 'Basic Land — Swamp'); real("Sheoldred's Edict"); mine('Drache', 'Creature — Dragon', 'Flying', '{4}{R}{R}', 6, 6, 6); tok('Soldat', 1, 1);
+    await eot();
+    check(ev('BOT.gy.some(c => c.n === "Sheoldred\'s Edict")'), "Sheoldred's Edict: am Ende meines Zuges gewirkt");
+    check(inGy('Drache') && onBf('Soldat'), `Sheoldred's Edict: Drache geopfert, Spielstein bleibt (Friedhof ${ev('S.gy.map(c => c.n).join(",")')})`); }
+  // 2: nur ein Planeswalker – Modus Planeswalker
+  reset(); { lands(2, 'Basic Land — Swamp'); real("Sheoldred's Edict"); pw('Test-Walker', 5);
+    await eot();
+    check(inGy('Test-Walker'), `Sheoldred's Edict: Planeswalker geopfert (${ev('S.gy.map(c => c.n).join(",")')})`); }
+  // 3: Erkennung der einzelnen Modi
+  reset(); { real("Sheoldred's Edict"); tok('Soldat', 1, 1); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    const r = t => JSON.stringify(ev(`withBot("bot", () => removalOf({...BOT.hand[0], o:${JSON.stringify(t)}}))`));
+    check(r('Each opponent sacrifices a creature token of their choice.') === '{"kind":"edict","tokOnly":true}', 'Modus «creature token» nur Spielsteine: ' + r('Each opponent sacrifices a creature token of their choice.'));
+    check(r('Each opponent sacrifices a nontoken creature of their choice.') === '{"kind":"edict","nontoken":true}', 'Modus «nontoken creature»');
+    check(ev('withBot("bot", () => edictPick({kind:"edict", tokOnly:true}).n)') === 'Soldat' && ev('withBot("bot", () => edictPick({kind:"edict", nontoken:true}).n)') === 'Bär', 'edictPick beachtet Spielstein/Nicht-Spielstein');
+    check(r('Target opponent sacrifices a creature.') === '{"kind":"edict"}', 'gewöhnliches Edikt unverändert'); }
+
+  // 4: Thraben Charm – Schaden = 2 × Kreaturen der KI
+  reset(); { lands(2, 'Basic Land — Plains'); real('Thraben Charm'); kiCre('A', 1, 1); kiCre('B', 1, 1); kiCre('C', 1, 1); mine('Riese', 'Creature — Giant', 'Trample', '{4}{G}{G}', 6, 6, 6);
+    check(ev('withBot("bot", () => removalOf(BOT.hand[0]).amount)') === 6, 'Thraben Charm: 6 Schaden bei drei KI-Kreaturen');
+    await eot();
+    check(inGy('Riese'), `Thraben Charm: Riese stirbt (${ev('S.gy.map(c => c.n).join(",")')})`); }
+  reset(); { lands(2, 'Basic Land — Plains'); real('Thraben Charm'); kiCre('A', 1, 1); mine('Riese', 'Creature — Giant', 'Trample', '{4}{G}{G}', 6, 6, 6);
+    await eot();
+    check(onBf('Riese') && ev('BOT.hand.some(c => c.n === "Thraben Charm")'), 'Thraben Charm: mit einer KI-Kreatur (2 Schaden) nicht gegen den 6/6'); }
+
+  // 5: Cast into the Fire – je 1 Schaden an zwei Kreaturen
+  reset(); { lands(2, 'Basic Land — Mountain'); real('Cast into the Fire'); mine('Elf', 'Creature — Elf Druid', '{T}: Add {G}.', '{G}', 1, 1, 1); mine('Vogel', 'Creature — Bird', 'Flying', '{W}', 1, 1, 1); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    check(ev('withBot("bot", () => removalOf(BOT.hand[0]).n)') === 2, 'Cast into the Fire: Modus Schaden mit zwei Zielen');
+    w.__s = ev('BOT.hand[0]'); ev('BOT.hand = []'); ev('withBot("bot", () => heurResolve(window.__s))'); await wait(30);
+    check(inGy('Elf') && inGy('Vogel') && onBf('Bär'), `Cast into the Fire: Elf und Vogel sterben, Bär bleibt (${ev('S.gy.map(c => c.n).join(",")')})`); }
+  reset(); { real('Cast into the Fire'); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Ring', 'Artifact', '{T}: Add {C}{C}.', '{1}', 1);
+    check(!ev('withBot("bot", () => removalOf(BOT.hand[0]))') && !!ev('withBot("bot", () => aeRemOf(BOT.hand[0]))'), 'Cast into the Fire: ohne 1-Widerstand-Ziele Modus Artefakt verbannen'); }
+
+  // 5b: Prismari Charm – 1 Schaden an einen oder zwei Ziele (zwei 1/1 von mir)
+  reset(); { real('Prismari Charm'); mine('Elf', 'Creature — Elf Druid', '{T}: Add {G}.', '{G}', 1, 1, 1); mine('Vogel', 'Creature — Bird', 'Flying', '{W}', 1, 1, 1);
+    const r = ev('withBot("bot", () => removalOf({...BOT.hand[0], o:"Prismari Charm deals 1 damage to each of one or two targets."}))');
+    check(r && r.n === 2 && r.face, 'Prismari Charm: Modus Schaden an einen oder zwei Ziele erkannt');
+    w.__s = ev('BOT.hand[0]'); w.__s._mode = 'Prismari Charm deals 1 damage to each of one or two targets.'; ev('BOT.hand = []'); ev('withBot("bot", () => heurResolve(window.__s))'); await wait(30);
+    check(inGy('Elf') && inGy('Vogel'), `Prismari Charm: Elf und Vogel sterben (${ev('S.gy.map(c => c.n).join(",")')})`); }
+
+  // 6: Brotherhood's End – Kreaturen und Planeswalker
+  reset(); { lands(3, 'Basic Land — Mountain'); real("Brotherhood's End"); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Troll', 'Creature — Troll', 'Trample', '{2}{G}', 3, 3, 3); mine('Elf', 'Creature — Elf Druid', '{T}: Add {G}.', '{G}', 1, 1, 1); pw('Test-Walker', 3); mine('Riese', 'Creature — Giant', '', '{4}{G}', 5, 5, 5);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('BOT.gy.some(c => c.n === "Brotherhood\'s End")'), "Brotherhood's End: gewirkt");
+    check(['Bär', 'Troll', 'Elf', 'Test-Walker'].every(inGy) && onBf('Riese'), `Brotherhood's End: 3 Schaden an Kreaturen und Planeswalker (Friedhof ${ev('S.gy.map(c => c.n).join(",")')})`); }
+
+  // 7: End the Festivities – einseitig, tödlich bei 1 Leben
+  reset(); { lands(1, 'Basic Land — Mountain'); real('End the Festivities'); kiCre('Wicht', 1, 1, {type:'Creature — Spirit', mc:'{B}', cmc:1}); mine('Elf', 'Creature — Elf Druid', '{T}: Add {G}.', '{G}', 1, 1, 1); ev('S.life = 1');
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('S.life') <= 0 && inGy('Elf') && ev('BOT.bf.some(c => c.n === "Wicht")'), `End the Festivities: ich sterbe, mein Elf stirbt, KI-Wicht bleibt (Leben ${ev('S.life')})`); }
+  reset(); { lands(1, 'Basic Land — Mountain'); real('End the Festivities'); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2);
+    ev('withBot("bot", () => heurPrecombat())'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "End the Festivities")') && ev('S.life') === 20, 'End the Festivities: gegen einen 2/2 bei 20 Leben nicht'); }
+
+  // 8: modale Kampftricks – Boros Charm (Doppelschlag), Stingerquill Charm (Erstschlag und Todesberührung) beim Blocken
+  reset(); { lands(1, 'Basic Land — Mountain'); lands(1, 'Basic Land — Plains'); const bc = real('Boros Charm'); const a = mine('Angreifer', 'Creature — Ogre', '', '{2}{R}', 3, 3, 3); a.sick = false; const b = kiCre('Blocker', 3, 2);
+    check(JSON.stringify(ev('withBot("bot", () => pumpOf(BOT.hand[0]))')) === '{"p":0,"t":0,"kw":["double strike"],"mode":"Target creature gains double strike until end of turn."}', 'pumpOf: Boros Charm Modus Doppelschlag');
+    w.__a = [a]; w.__m = new w.Map([[a.u, b]]); const r = ev('withBot("bot", () => botCombatTrick(window.__a, window.__m))');
+    check(!!r && ev('BOT.gy.some(c => c.n === "Boros Charm")') && ev('kwHas')(b, 'double strike'), 'Boros Charm: Doppelschlag auf den Blocker (3/2 gegen 3/3)'); }
+  reset(); { lands(1, 'Basic Land — Swamp'); lands(1, 'Basic Land — Mountain'); real('Stingerquill Charm'); const a = mine('Drache', 'Creature — Dragon', '', '{4}{R}{R}', 6, 6, 6); a.sick = false; const b = kiCre('Wicht', 1, 1);
+    w.__a = [a]; w.__m = new w.Map([[a.u, b]]); const r = ev('withBot("bot", () => botCombatTrick(window.__a, window.__m))');
+    check(!!r && ev('kwHas')(b, 'deathtouch') && ev('kwHas')(b, 'first strike'), `Stingerquill Charm: Erstschlag und Todesberührung auf den 1/1 gegen den 6/6 (${r ? r.c.n : '-'})`); }
+  reset(); { const g = ev('newCard')({n:'Flugtrick', type:'Instant', o:'Target creature gains flying until end of turn.', mc:'{U}', cmc:1, img:null});
+    check(ev('pumpOf')(g) === null, 'pumpOf: «gains flying» allein ist kein Kampftrick'); }
+
+  console.log(fails ? `${fails} FEHLER` : 'ALLES OK');
+  process.exit(0);
+})();
