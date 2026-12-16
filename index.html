@@ -2039,9 +2039,11 @@ function botCounterFx(it){
 }
 function botTokens(desc, n, tapped, extra){
   const key = Object.keys(LOCAL_TOKENS).find(k => new RegExp(`\\b${k}\\b`, "i").test(desc));
+  const art = /^\d+\/\d+ .*\bartifact\b/i.test(desc); if(art) desc = String(desc).replace(/ ?\bartifact\b/i, ""); // «1/1 colorless Drone artifact creature token» (KI verbessern 16.12.2026)
   const m = String(desc).match(/^(\d+)\/(\d+) (.+?)(?: creature)?$/i);
   for(let i = 0; i < n; i++){
-    const t = key ? {...LOCAL_TOKENS[key]} : m ? {n: m[3].split(" ").filter(w => !COLW[w.toLowerCase()]).join(" "), type:`Token Creature — ${m[3].split(" ").filter(w => !COLW[w.toLowerCase()]).join(" ")}`, pw:+m[1], tg:+m[2], kw:(String(extra || "").match(/flying|haste|vigilance|trample|lifelink/gi) || []).map(k => k[0].toUpperCase() + k.slice(1))} : {n:desc, type:"Token"};
+    const t = key ? {...LOCAL_TOKENS[key]} : m ? {n: m[3].split(" ").filter(w => !COLW[w.toLowerCase()]).join(" "), type:`Token Creature — ${m[3].split(" ").filter(w => !COLW[w.toLowerCase()]).join(" ")}`, pw:+m[1], tg:+m[2], kw:(String(extra || "").match(/flying|haste|vigilance|trample|lifelink|deathtouch|menace|reach|first strike|prowess|defender|indestructible/gi) || []).map(k => k[0].toUpperCase() + k.slice(1))} : {n:desc, type:"Token"};
+    if(art) t.type = t.type.replace("Token Creature", "Token Artifact Creature");
     const c = newCard({...t, tok:true}); c.tap = !!tapped; c.sick = true; BOT.bf.push(c);
   }
   botLog(`erhält ${n}× ${desc}`);
@@ -2275,6 +2277,7 @@ function injectBot(){
   botIds().forEach(id => { others[id] = withBot(id, botPub); if(!order.includes(id)) order.push(id); });
 }
 function botChanged(){
+  if(BOT_TRIG_D === 0) botScan(); // neu eingetretene Karten (KI verbessern 16.12.2026)
   saveBot();
   if(net.role === "host"){
     Object.keys(net.players).filter(isBotId).forEach(id => { if(!botOf(id).active){ delete net.players[id]; net.order = net.order.filter(x => x !== id); } });
@@ -2300,7 +2303,7 @@ function botDraw(n = 1){
   return true;
 }
 function botRemove(c){ const i = BOT.bf.indexOf(c); if(i >= 0) BOT.bf.splice(i, 1); }
-function botToZone(c, zone){
+function botToZone0(c, zone){ // aufgerufen über botToZone (Auslöser «… dies», KI verbessern 16.12.2026)
   if(zone === "bf" && (BOT.gy.includes(c) || BOT.library.includes(c)) && !isLand(c) && isPermanentType(c) && typeof runestoneOn === "function" && runestoneOn()){ botLog(`${c.n} kann nicht ins Spiel kommen (Weathered Runestone)`); return; } if(BOT.bf.includes(c)){ BOT.bf.filter(x => x !== c && x.eq === c.u).forEach(x => { delete x.eq; if(/\bAura\b/.test(x.type || "")){ botToZone(x, "gy"); botLog(`${x.n} kommt in den Friedhof (nichts mehr verzaubert)`); } }); delete c.eq; } if(zone === "gy" && c.dieEx && typeof turnKey === "function" && c.dieEx === turnKey()){ zone = "ex"; delete c.dieEx; } if(zone === "gy" && /\bCreature\b/.test(c.type || "") && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && typeof LIESA_RE !== "undefined" && LIESA_RE.test(x.o || "")) && BOT.bf.includes(c)) zone = "ex"; const reb = zone === "gy" && !c.tok && c.rebirth && typeof turnKey === "function" && c.rebirth === turnKey(); if(reb){ delete c.rebirth; botRemove(c); c.tap = true; c.c = 0; BOT.bf.push(c); return; } if(zone === "gy" && !c.tok && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && /^If a card would be put into an opponent's graveyard from anywhere, exile it instead/im.test(x.o || ""))) zone = "ex"; if(zone === "gy" && typeof S !== "undefined" && S.bf && sanctifierHits(c)) zone = "ex"; if(zone === "gy" && !c.tok && !c.noAb && BOT.bf.includes(c) && /\bCreature\b/.test(c.type || "") && typeof kwInst === "function"){ const und = kwInst(c, "undying") && !((c.c || 0) > 0), per = !und && kwInst(c, "persist") && !((c.c || 0) < 0); if(und || per){ botRemove(c); c.tap = false; c.sick = true; c.c = und ? 1 : -1; BOT.bf.push(c); botLog(`${c.n} kehrt zurück (${und ? "Undying" : "Persist"})`); return; } } /* KI: Undying, Persist (Nacht 05.12.2026) */ botRemove(c); c.tap = false; c.sick = false; c.c = 0; if(c.tok) return; if(zone === "gy" && typeof valgaMine === "function" && valgaMine()){ zone = "ex"; c.valga = valgaMine().u; botLog(`${c.n} kommt ins Exil statt in den Friedhof (Valgavoth)`); } if(zone === "gy" && typeof dauthiMine === "function" && dauthiMine()){ zone = "ex"; c.void = true; } (zone === "hand" ? BOT.hand : zone === "ex" ? BOT.ex : BOT.gy).push(c); }
 
 /* --- Mana mit Farben --- */
@@ -2821,6 +2824,7 @@ function castFromHand(c, plan, extra){
   if(fromCz){ BOT.cz.splice(BOT.cz.indexOf(c), 1); BOT.cmdCasts++; c.cmdr = true; }
   else BOT.hand.splice(BOT.hand.indexOf(c), 1);
   if(isPermanentType(c)){ c.sick = true; c.tap = false; BOT.bf.push(c); if(/\bPlaneswalker\b/.test(c.type || "") && c.loy != null && !(c.c > 0)){ c.c = oppCtrHalf(parseInt(c.loy, 10) || 0, c); c.cn = "loyalty"; } botEnterState(c); botAuraAttach(c); } // Loyalität, Auren (Nacht 29.11.2026)
+  if(!isLand(c)) botTrig("cast", {c, pid:BOT_ID, nth:OPP_COUNT[`oppCast|${BOT_ID}|${turnKey()}`] || 1, nthNc:typeof oppNcSpells === "function" ? oppNcSpells(BOT_ID) : 0}); // KI verbessern (16.12.2026)
 }
 /* KI verbessern (29.11.2026): Auren und Ausrüstung der KI wirken auf ihre Kreaturen (und KI-Auren auf meine) */
 function attachPool(){
@@ -3033,6 +3037,7 @@ function botEtb(c){
   String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()).forEach(l => {
     const m = l.match(new RegExp(`^When(?:ever)? (?:this (?:creature|permanent|artifact|enchantment|land)|${SELF}) enters(?: the battlefield)?(?: or (?:dies|attacks))?, (.+?)\\.?$`, "i")); if(!m) return; // «this land», «enters or dies»: Länder der KI (KI verbessern 15.12.2026)
     const t = m[1]; if(botEtbTarget(c, t)) { botChanged(); commit(); return; } // KI verbessern (15.12.2026)
+    { const t1 = botNorm(c, t), e1 = {kind:"self", c, pid:BOT_ID}; if(!claudeOn() && botFx(c, t1, e1, true)){ botFx(c, t1, e1, false); botChanged(); commit(); return; } } // grösserer Wortschatz (KI verbessern 16.12.2026)
     if(/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(t)) return;
     if(/\. /.test(t)){ const parts = t.split(/\.\s+/); if(parts.every(x => botSimpleTest(x.trim()))){ parts.forEach(x => botSimpleFx(c, x.trim())); botChanged(); commit(); } return; } // mehrere einfache Sätze (Voldaren Epicure; KI verbessern 15.12.2026)
     if(!botSimpleFx(c, t)) return;
@@ -3047,6 +3052,7 @@ function botAtkTriggers(attackers){
       const m = l.match(new RegExp(`^Whenever (?:this (?:creature|permanent|vehicle)|${SELF}) (?:enters or )?attacks, (.+?)\\.?$`, "i")); if(!m) return;
       const t = m[1];
       if(botEtbTarget(c, t)){ botChanged(); commit(); return; }
+      { const t1 = botNorm(c, t), e1 = {kind:"self", c, pid:BOT_ID, atk:attackers, victim:me.id}; if(!claudeOn() && botFx(c, t1, e1, true)){ botFx(c, t1, e1, false); botChanged(); commit(); return; } } // KI verbessern (16.12.2026)
       if(/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(t)) return;
       const parts = t.split(/\.\s+/).map(x => x.trim());
       if(parts.every(botSimpleTest)){ parts.forEach(x => botSimpleFx(c, x)); botChanged(); commit(); }
@@ -3064,8 +3070,8 @@ function botSimpleFx(c, t){
   if((k = t.match(/^(?:you may )?draw (a|one|two|three|\d+) cards?$/i))){ const n = nWord(k[1]) || +k[1] || 1; botDraw(n); botLog(`${c.n}: zieht ${n}`); }
   else if((k = t.match(/^create (a|an|one|two|three|\d+) (\d+\/\d+ [a-z ]+?) creature tokens?(?: with ([a-z, ]+?))?$/i))){ const n = nWord(k[1]) || +k[1] || 1; botTokens(k[2], n, false, k[3] || ""); botLog(`${c.n}: ${n} Token (${k[2]})`); }
   else if((k = t.match(/^you gain (\d+|one|two|three|four|five) life$/i))){ const n = nWord(k[1]) || +k[1] || 0; BOT.life += n; botLog(`${c.n}: erhält ${n} Leben`); }
-  else if((k = t.match(/^(?:it|this creature|[^,]+?) deals (\d+) damage to each opponent$/i))){ const v = oppDmgToMe(+k[1], c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); }
-  else if((k = t.match(/^each opponent loses (\d+|one|two|three) life$/i))){ const n = nWord(k[1]) || +k[1] || 0; S.life -= n; botLog(`${c.n}: du verlierst ${n} Leben`); }
+  else if((k = t.match(/^(?:it|this creature|[^,]+?) deals (\d+) damage to each opponent$/i))){ botFoes().forEach(id => botHurt(id, +k[1], c)); } // auch andere KI (KI verbessern 16.12.2026)
+  else if((k = t.match(/^each opponent loses (\d+|one|two|three) life$/i))){ const n = nWord(k[1]) || +k[1] || 0; botFoes().forEach(id => botHurt(id, n, c, true)); }
   else if((k = t.match(/^mill (a|one|two|three|four|five|\d+) cards?$/i))){ const n = k[1] === "a" ? 1 : nWord(k[1]); const got = BOT.library.splice(0, n); BOT.gy.push(...got); botLog(`${c.n}: mahlt ${got.length}${got.length ? ` (${got.map(x => x.n).join(", ")})` : ""}`); } // KI verbessern (15.12.2026)
   else if((k = t.match(/^(surveil|scry) (\d+)$/i))) botSurveil(c, +k[2], /surveil/i.test(k[1])); // KI verbessern (15.12.2026)
   else if(/^investigate$/i.test(t)){ botTokens("Clue", 1); botLog(`${c.n}: Clue-Token`); } // KI verbessern (15.12.2026)
@@ -3141,6 +3147,290 @@ function botEtbTarget(c, t){
   if(/^target opponent reveals their hand\. You choose a nonland card from it and exile that card$/i.test(t)){ botLog(`sieht deine Hand: ${S.hand.map(x => x.n).join(", ") || "leer"}`); const h = S.hand.filter(x => !isLand(x)).sort((a, b) => threatScore(b) + (b.cmc || 0) * 0.3 - threatScore(a) - (a.cmc || 0) * 0.3)[0]; if(h){ moveCard(h.u, "ex"); botLog(`${c.n}: verbannt ${h.n} aus deiner Hand`); } return true; }
   return false;
 }
+/* KI verbessern (16.12.2026): ausgelöste Fähigkeiten der KI – «Whenever you cast …», Prowess, Landfall/«… enters», «… dies», Kampfschaden, Versorgung, Kampfbeginn und Endsegment.
+   botTrig(kind, ev) sucht die passenden Zeilen auf den bleibenden Karten der KI, botFx verrechnet den Text nur, wenn jeder Teil verstanden wird (sonst geschieht nichts).
+   Eintreten wird über botScan() erkannt (neue Karten seit dem letzten Aufruf), Sterben in botToZone. Mit Claude als KI aus (dort verrechnet Claude die Auslöser selbst). */
+const BOT_SEEN = new WeakMap(); let BOT_TRIG_D = 0, BOT_DEAD = null; const BOT_TRIG_CNT = {key:"", n:0, once:{}, res:{}};
+const BOT_ABW_RE = /^[A-Z][\w'’ -]{1,40} — (?=(?:When|Whenever|At) )/; // Fähigkeitswort (Landfall —, Magecraft —, Flurry —)
+function botTrigLines(c){ return c.fd || c.noAb || c.phased ? [] : noReminder(String(c.o || "")).split("\n").map(l => l.trim().replace(BOT_ABW_RE, "")).filter(l => /^(?:When|Whenever|At) /.test(l)); }
+function botNorm(c, l){
+  const w0 = /^Legendary\b/.test(c.type || "") ? String(c.n || "").split(/[ ,]/)[0] : "", short = /^[A-ZÀ-Ý][\wÀ-ÿ'’-]{2,}$/.test(w0) && !/^(?:The|Captain|King|Queen)$/.test(w0) && !new RegExp(`\\b${w0}\\b`).test(c.type || "") ? `|${w0}` : ""; // «Edgar» für Edgar Markov
+  return l.replace(new RegExp(`(^|[^\\w])(?:${selfPat(c)}|this (?:Equipment|Aura|Vehicle|Class|Case|Spacecraft|Siege)${short})(?![\\w])`, "g"), "$1this creature");
+}
+/* Beschreibung vor «spell»/«creature»: jedes Wort muss passen; Unbekanntes passt nie */
+function botDescFits(x, desc){
+  const d = String(desc || "").trim(); if(!d) return true;
+  return d.split(/,\s*(?:or\s+)?|\s+or\s+/).filter(Boolean).some(alt => alt.trim().split(/\s+/).every(w => {
+    const lw = w.toLowerCase(), no = lw.match(/^non(\w+)$/), k = no ? no[1] : lw; let r;
+    if(k === "token") r = !!x.tok; else if(k === "permanent") r = isPermanentType(x); else if(k === "land") r = isLand(x); else if(k === "creature") r = isCreature(x);
+    else if(/^(artifact|enchantment|planeswalker|instant|sorcery|legendary|basic)$/.test(k)) r = new RegExp(`\\b${k}\\b`, "i").test(x.type || "");
+    else if(COLW[k]) r = colorsOfMc(x.mc).includes(COLW[k]); else if(k === "colorless") r = !colorsOfMc(x.mc).length && (!x.tok || /\b(?:Artifact|Eldrazi)\b/.test(x.type || "")); // farbige Token haben keine Manakosten
+   
+    else if(/^[A-Z][a-z]+$/.test(w)) r = typeMatch(x, w); else return false;
+    return no ? !r : r; }));
+}
+/* passt die Auslöse-Zeile (normiert mit «this creature») zum Ereignis? Liefert den Wirkungstext oder null */
+function botTrigText(src, l, kind, ev){
+  let m; const x = ev.c;
+  if(kind === "cast"){
+    if((m = l.match(/^Whenever (you|a player|an opponent) casts? (?:or cop(?:y|ies) )?(an?|another|your (?:first|second|third)|their (?:first|second|third)) (.*?)\s?spell( each turn)?, (.+)$/i))){
+      const own = ev.pid === BOT_ID, who = m[1].toLowerCase(); if(who === "you" ? !own : who === "an opponent" ? own : false) return null;
+      const nth = m[2].match(/(first|second|third)/i); if(nth){ const k = {first:1, second:2, third:3}[nth[1].toLowerCase()]; if((/noncreature/i.test(m[3]) ? ev.nthNc : ev.nth) !== k) return null; }
+      return botDescFits(x, m[3]) ? m[5] : null; }
+    return null;
+  }
+  if(kind === "enter"){
+    if(x === src) { m = l.match(/^Whenever this creature or another ([^.]*?)(?: you control)? enters, (.+)$/i); return m && botDescFits(x, m[1].replace(/ or planeswalker$/i, "")) ? m[2] : (m = l.match(/^Whenever an? ([^.,]*?)(?: you control)?( with [^,]+?)? enters(?: the battlefield)?(?: under your control)?, (.+)$/i)) && !/opponent/i.test(m[0].split(" enters")[0]) && botDescFits(x, m[1]) && botWithFits(x, m[2]) ? m[3] : null; }
+    if(!(m = l.match(/^Whenever (?:this creature or another|another|an?) ([^.]*?)( you control| an opponent controls|)( with [^,]+?)? enters(?: the battlefield)?(?: under your control)?( tapped)?, (.+)$/i))) return null;
+    const own = BOT.bf.includes(x); if(/you control/i.test(m[2]) && !own || /opponent/i.test(m[2]) && own || m[4] && !x.tap) return null;
+    return botDescFits(x, m[1]) && botWithFits(x, m[3]) ? m[5] : null;
+  }
+  if(kind === "die"){
+    if(x === src) return (m = l.match(/^When(?:ever)? this creature (?:enters or )?dies, (.+)$/i)) || (m = l.match(/^Whenever this creature or another [^,]*? dies, (.+)$/i)) ? m[1] : (m = l.match(/^Whenever an? ([^.,]*?)(?: you control)? dies, (.+)$/i)) && !/opponent/i.test(m[1]) && ev.cre && botDescFits(x, m[1]) ? m[2] : null;
+    if((m = l.match(/^Whenever equipped creature dies, (.+)$/i))) return (ev.eqs || []).includes(src) ? m[1] : null;
+    if((m = l.match(/^Whenever another creature dies, or a creature card is put into a graveyard from anywhere other than the battlefield, or a creature card leaves your graveyard, (.+)$/i))) return ev.cre ? m[1] : null; // Syr Konrad
+    if(!(m = l.match(/^Whenever (?:this creature or another|another|an?) ([^.,]*?)( you control| an opponent controls|) dies, (.+)$/i))) return null;
+    if(/you control/i.test(m[2]) && !ev.own || /opponent/i.test(m[2]) && ev.own || !ev.cre && !/planeswalker/i.test(m[1])) return null;
+    return botDescFits(x, m[1]) ? m[3] : null;
+  }
+  if(kind === "dmg"){
+    if((m = l.match(/^Whenever (this creature|equipped creature|enchanted creature|an? (?:[A-Za-z]+ )??(?:creature |[A-Z][a-z]+ )?you control|one or more (?:[A-Za-z]+ )?creatures you control) deals? combat damage to (?:a player|an opponent|a player or planeswalker|one or more players|one of your opponents), (.+)$/i))){
+      const w = m[1].toLowerCase(); if(w === "this creature") return x === src ? m[2] : null;
+      if(/^(?:equipped|enchanted)/.test(w)) return src.eq === x.u ? m[2] : null;
+      const d = m[1].replace(/^(?:an?|one or more) /i, "").replace(/ you control$/i, "").replace(/creatures$/i, "creature"); if(/^one or more/i.test(w) && !ev.first) return null;
+      return botDescFits(x, d) ? m[2] : null; }
+    return null;
+  }
+  const at = {upkeep:/^At the beginning of (?:your|each|each player's) upkeep, (.+)$/i, end:/^At the beginning of (?:your|each|the) (?:next )?end step, (.+)$/i, combat:/^At the beginning of (?:combat on your turn|each combat), (.+)$/i, main1:/^At the beginning of your (?:first|precombat) main phase, (.+)$/i}[kind];
+  return at && (m = l.match(at)) ? m[1] : null;
+}
+function botWithFits(x, w){ if(!w) return true; let m; if((m = w.match(/^ with power (\d+) or (greater|less)$/i))) return m[2].toLowerCase() === "less" ? power(x) <= +m[1] : power(x) >= +m[1]; return (m = w.match(/^ with (flying|defender|trample|haste|deathtouch)$/i)) ? kwHas(x, m[1].toLowerCase()) : false; }
+const botSing = d => String(d).replace(/\bElves$/, "Elf").replace(/\bAllies$/, "Ally").replace(/\bMercenaries$/, "Mercenary").replace(/s$/, ""); // Mehrzahl → Einzahl
+/* Bedingung «if …, …» am Anfang: null = unbekannt, sonst {ok, rest} */
+function botIf(src, t, ev){
+  const m = t.match(/^if (.+?), (.+)$/i); if(!m) return {ok:true, rest:t};
+  const q = m[1]; let k, ok = null; if(/ with (?!power|different)/i.test(q)) return null; const num = w => nWord(w) || +w || 0, mine = d => BOT.bf.filter(y => !y.phased && botDescFits(y, botSing(d)));
+  if((k = q.match(/^you control (\w+) or more ([A-Za-z ]+)$/i))) ok = mine(k[2]).length >= num(k[1]);
+  else if((k = q.match(/^you control no ([A-Za-z ]+)$/i))) ok = !mine(k[1]).length;
+  else if((k = q.match(/^you control an? ([A-Za-z]+) with power (\d+) or greater$/i))) ok = mine(k[1]).some(y => power(y) >= +k[2]);
+  else if((k = q.match(/^(?:you gained|you've gained) (?:(\d+) or more )?life this turn$/i))) ok = botLifeT().up >= (+k[1] || 1);
+  else if(/^you control seven or more lands with different names$/i.test(q)) ok = new Set(BOT.bf.filter(isLand).map(y => y.n)).size >= 7; // Field of the Dead
+  else if(/^this creature is in the command zone or on the battlefield$/i.test(q)) ok = true; // Eminence
+  else if(/^you're the monarch$/i.test(q)) ok = !!BOT.monarch;
+  else if(/^it(?:'s not| isn't) a token$/i.test(q)) ok = !!ev.c && !ev.c.tok;
+  else if(/^it doesn't have the same name as another creature you control or a creature card in your graveyard$/i.test(q)) ok = !!ev.c && !BOT.bf.some(y => y !== ev.c && isCreature(y) && y.n === ev.c.n) && !BOT.gy.some(y => y.n === ev.c.n); // Guardian Project
+  else if(/^an opponent controls more lands than you$/i.test(q)) ok = S.bf.filter(isLand).length > BOT.bf.filter(isLand).length;
+  else if(/^you (?:control|have) your commander/i.test(q)) ok = BOT.bf.some(y => y.cmdr);
+  else if(/^it isn't that player's turn$/i.test(q)) ok = TURN.active !== ev.pid;
+  return ok === null ? null : {ok, rest:m[2]};
+}
+/* Lebensgewinn der KI in diesem Zug (aus botScan) */
+const BOT_LIFE = new WeakMap();
+function botLifeT(){ const k = turnKey(); let r = BOT_LIFE.get(BOT); if(!r || r.key !== k){ r = {key:k, last:r ? r.last : BOT.life, up:0}; BOT_LIFE.set(BOT, r); } if(BOT.life > r.last) r.up += BOT.life - r.last; r.last = BOT.life; return r; }
+/* Gegner der handelnden KI: ich, andere KI, Mitspieler */
+function botFoes(){ return [me.id, ...liveOpps().map(o => o.id).filter(id => id !== BOT_ID && (!isBotId(id) || botOf(id).life > 0))]; }
+function botHurt(id, n, src, loss){
+  if(!(n > 0)) return 0;
+  if(id === me.id){ const v = loss ? (S.lifeLock ? 0 : n) : oppDmgToMe(n, src.n); S.life -= v; botLog(`${src.n}: ${loss ? `du verlierst ${v} Leben` : `${v} Schaden an dich`} (Leben ${S.life})`); return v; }
+  if(isBotId(id)){ withBot(id, () => { BOT.life -= n; botLifeT(); }); botLog(`${src.n}: ${displayName(id)} ${loss ? "verliert" : "erhält"} ${n} ${loss ? "Leben" : "Schaden"} (Leben ${botOf(id).life})`); if(botOf(id).life <= 0) withBot(id, () => botLog(`verliert das Spiel (Leben ${BOT.life})`)); return n; }
+  sendTo(id, {t:"hit", kind:loss ? "loss" : "damage", amount:Math.min(99, n), card:null, src:String(src.n || "").slice(0, 80), kw:"", srcType:String(src.type || "").slice(0, 80)}); return n;
+}
+function botFoe(){ return S.life > 0 && meTargetable() ? me.id : botFoes().filter(id => id !== me.id)[0] || null; }
+function botPumpEot(x, p, t, kw = []){ x.pump = {p:((x.pump && x.pump.p) || 0) + p, t:((x.pump && x.pump.t) || 0) + t}; if(kw.length) x.tkw = [...(x.tkw || []), ...kw]; BOT.eot = BOT.eot || []; BOT.eot.push({u:x.u, p, t, kw}); }
+function botPlus(x, n){ n = oppCtrHalf(n, x); if(n > 0) x.c = (x.c || 0) + n; return n; }
+function botProliferate(src){
+  const l = BOT.bf.filter(x => (x.c || 0) > 0 && x.cn !== "lore" && !/burden/i.test(x.cn || "")); l.forEach(x => { x.c++; });
+  if((S.poison || 0) > 0){ S.poison++; botLog(`${src.n}: du erhältst eine weitere Giftmarke (${S.poison})`); }
+  botIds().filter(id => id !== BOT_ID && (botOf(id).poison || 0) > 0).forEach(id => withBot(id, () => { BOT.poison++; botPoisonCheck(); }));
+  botLog(`${src.n}: Proliferate${l.length ? ` (${l.map(x => x.n).slice(0, 6).join(", ")}${l.length > 6 ? " …" : ""})` : ""}`);
+}
+function botAmass(src, type, n){
+  let a = BOT.bf.find(x => isCreature(x) && typeMatch(x, "Army")); const ty = String(type || "Zombies").replace(/s$/, "");
+  if(!a){ a = newCard({n:`${ty} Army`, type:`Token Creature — ${ty} Army`, pw:0, tg:0, kw:[], o:"", tok:true}); a.sick = true; a.c = Math.max(1, n); BOT.bf.push(a); } else botPlus(a, n);
+  botLog(`${src.n}: Amass ${n} (${a.n} mit ${a.c} Marke${a.c === 1 ? "" : "n"})`);
+}
+function botMillFoe(id, n, src){
+  if(id === me.id){ let k = 0; while(k < n && S.library.length){ moveCard(S.library[0].u, "gy"); k++; } botLog(`${src.n}: du mahlst ${k}`); }
+  else if(isBotId(id)) withBot(id, () => { const got = BOT.library.splice(0, n); BOT.gy.push(...got); botLog(`mahlt ${got.length} (${src.n})`); });
+}
+function botFoeDiscard(id, n, src){
+  if(id === me.id){ for(let i = 0; i < n && S.hand.length; i++){ const h = S.hand.slice().sort((a, b) => threatScore(a) - threatScore(b))[0]; moveCard(h.u, "gy"); botLog(`${src.n}: du wirfst ${h.n} ab`); } }
+  else if(isBotId(id)) withBot(id, () => { for(let i = 0; i < n; i++){ const x = botWorstCard(); if(!x) break; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botLog(`wirft ${x.n} ab (${src.n})`); } });
+}
+function botFoeEdict(id, src){
+  if(id === me.id){ const x = edictPick({kind:"edict"}); if(x){ moveCard(x.u, "gy"); botLog(`${src.n}: du opferst ${x.n}`); } }
+  else if(isBotId(id)) withBot(id, () => { const x = BOT.bf.filter(isCreature).sort((a, b) => threatScore(a) - threatScore(b))[0]; if(x){ botToZone(x, "gy"); botLog(`opfert ${x.n} (${src.n})`); } });
+}
+function botDmgAny(src, n){ // «N damage to any target»: tödlich ins Gesicht, sonst eine Kreatur oder ein Planeswalker, die daran sterben, sonst ins Gesicht
+  const f = botFoe(), rem = {kind:"damage", amount:n, face:true, pw:true};
+  if(f === me.id && oppDmgPrevent(archDmg(n, false)) >= S.life){ botHurt(f, n, src); return; }
+  if(!applyRemovalToMe({n:src.n, type:src.type, o:""}, rem) && f) botHurt(f, n, src);
+}
+/* eine Teilwirkung: true = verstanden; dry = nur prüfen */
+function botFx1(src, t, ev, dry){
+  let k; const num = w => /^(?:an?|that)$/i.test(w) ? 1 : nWord(w) || +w || 0, N = "(an?|one|two|three|four|five|six|seven|ten|\\d+)", R = s => new RegExp(`^(?:${s.replace(/#/g, N)})$`, "i"), run = f => { if(!dry) f(); return true; };
+  const self = () => BOT.bf.includes(src);
+  if((k = t.match(R("(?:you )?draw # (?:additional )?cards?")))) return run(() => { const n = num(k[1]); botDraw(n); botLog(`${src.n}: zieht ${n}`); });
+  if((k = t.match(R("(?:you )?gain # life")))) return run(() => { const n = num(k[1]); BOT.life += n; botLog(`${src.n}: erhält ${n} Leben (Leben ${BOT.life})`); });
+  if((k = t.match(R("(?:you )?lose # life")))) return run(() => { const n = num(k[1]); BOT.life -= n; botLog(`${src.n}: verliert ${n} Leben (Leben ${BOT.life})`); });
+  if((k = t.match(R("each opponent loses # life")))) return run(() => botFoes().forEach(id => botHurt(id, num(k[1]), src, true)));
+  if((k = t.match(R("(?:target player|target opponent|an opponent of your choice) loses? # life")))) return run(() => { const f = botFoe(); if(f) botHurt(f, num(k[1]), src, true); });
+  if((k = t.match(R("(?:that player|they|that opponent) loses? # life")))) return run(() => { const f = ev.pid || ev.victim; if(f && f !== BOT_ID) botHurt(f, num(k[1]), src, true); });
+  if((k = t.match(R("(?:this creature|it) deals # damage to each opponent")))) return run(() => botFoes().forEach(id => botHurt(id, num(k[1]), src)));
+  if((k = t.match(R("(?:this creature|it) deals # damage to (?:that player|them)")))) return run(() => { const f = ev.pid || ev.victim; if(f && f !== BOT_ID) botHurt(f, num(k[1]), src); });
+  if((k = t.match(R("(?:this creature|it) deals # damage to (?:target player|target opponent|target player or planeswalker|target opponent or planeswalker)")))) return run(() => { const f = botFoe(); if(f) botHurt(f, num(k[1]), src); });
+  if((k = t.match(R("(?:this creature|it) deals # damage to any target")))) return run(() => botDmgAny(src, num(k[1])));
+  if((k = t.match(R("(?:you )?create # (tapped )?(Treasure|Food|Clue|Blood|Map|Gold) tokens?")))) return run(() => { botTokens(k[3][0].toUpperCase() + k[3].slice(1).toLowerCase(), num(k[1]), !!k[2]); });
+  if(/^create a Food token or a Treasure token$/i.test(t)) return run(() => botTokens("Treasure", 1)); // Tireless Provisioner
+  if((k = t.match(R("(?:you )?create # (tapped )?(\\d+\\/\\d+) ([A-Za-z, ]+?) creature tokens?(?: named [A-Z]\\w+)?(?: with ([a-z, ]+?))?( that's tapped and attacking)?(?:(?: and| with)? \"[^\"]+\")?")))){ if(k[6]) return false; return run(() => { botTokens(`${k[3]} ${k[4].replace(/,? and /g, " ").replace(/\b(?:legendary) /i, "")}`, num(k[1]), !!k[2], k[5] || ""); }); }
+  if(/^create a token that's a copy of this creature$/i.test(t)) return run(() => { const z = newCard({n:src.n, type:String(src.type || "").replace(/^Legendary /, ""), o:src.o, mc:src.mc, cmc:src.cmc, pw:src.pw, tg:src.tg, kw:[...(src.kw || [])], img:src.img || null, tok:true}); z.sick = true; BOT.bf.push(z); botEnterState(z); botLog(`${src.n}: Token-Kopie von sich`); });
+  if((k = t.match(R("put # \\+1\\/\\+1 counters? on (?:this creature|it)")))) return run(() => { if(self() && isCreature(src)){ botPlus(src, num(k[1])); botLog(`${src.n}: +1/+1-Marke(n) (${src.c})`); } });
+  if((k = t.match(R("put # \\+1\\/\\+1 counters? on (each|target|another target|up to one target) (other |attacking )?([A-Za-z]+?)(?: creature)?(?: you control)?")))) { const each = /^each$/i.test(k[2]), d = k[4]; if(!/^(creature|[A-Z][a-z]+)$/.test(d) || each && !/you control$/i.test(t)) return false;
+    return run(() => { const l = BOT.bf.filter(x => isCreature(x) && !x.phased && botDescFits(x, d) && !((/other/i.test(k[3] || "") || /another/i.test(k[2])) && x === src) && !(/attacking/i.test(k[3] || "") && !(ev.atk || []).includes(x))), n = num(k[1]);
+      const go = each ? l : l.sort((a, b) => (b.sick ? 0 : 1) - (a.sick ? 0 : 1) || threatScore(b) - threatScore(a)).slice(0, 1); go.forEach(x => botPlus(x, n)); if(go.length) botLog(`${src.n}: +1/+1-Marke(n) auf ${go.map(x => x.n).slice(0, 6).join(", ")}`); }); }
+  if((k = t.match(/^(?:this creature|it) gets \+(\d+)\/\+(\d+)(?: and gains ([a-z ,]+?))? until end of turn$/i))) return run(() => { if(self()){ botPumpEot(src, +k[1], +k[2], (k[3] || "").split(/,\s*(?:and\s+)?|\s+and\s+/).filter(Boolean).map(x => x[0].toUpperCase() + x.slice(1))); botLog(`${src.n}: +${k[1]}/+${k[2]} bis Zugende`); } });
+  if((k = t.match(/^target (?:attacking )?creature (?:you control )?gets \+(\d+)\/\+(\d+) until end of turn$/i))) return run(() => { const x = BOT.bf.filter(y => isCreature(y) && !y.tap && (!y.sick || botHaste(y))).sort((a, b) => power(b) - power(a))[0]; if(x){ botPumpEot(x, +k[1], +k[2]); botLog(`${src.n}: ${x.n} +${k[1]}/+${k[2]} bis Zugende`); } });
+  if(/^get (?:\{E\})+$/i.test(t)) return true; // Energie braucht die KI nicht
+  if(/^untap all (?:nonland permanents|creatures) you control$/i.test(t)) return run(() => BOT.bf.filter(x => /creatures/i.test(t) ? isCreature(x) : !isLand(x)).forEach(x => { x.tap = false; }));
+  if((k = t.match(/^creatures you control get \+(\d+)\/\+(\d+) until end of turn$/i))) return run(() => { const l = BOT.bf.filter(isCreature); l.forEach(x => botPumpEot(x, +k[1], +k[2])); botLog(`${src.n}: Kreaturen der KI +${k[1]}/+${k[2]} bis Zugende`); });
+  if(/^untap those creatures$/i.test(t)) return run(() => BOT.bf.filter(isCreature).forEach(x => { x.tap = false; }));
+  if((k = t.match(R("discard # cards?")))) return run(() => { for(let i = num(k[1]); i > 0; i--){ const x = botWorstCard(); if(!x) break; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botLog(`${src.n}: wirft ${x.n} ab`); } });
+  if(/^this creature connives$/i.test(t)) return run(() => { botDraw(1); const x = botWorstCard(); if(x){ BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botLog(`${src.n}: Connive – zieht eine Karte, wirft ${x.n} ab`); if(!isLand(x) && self()) botPlus(src, 1); } }); // Ledger Shredder
+  if((k = t.match(/^put a loyalty counter on (each planeswalker you control|this creature)$/i)) || (k = t.match(/^(a loyalty counter on each planeswalker you control)$/i))) return run(() => { const l = /each/i.test(k[1]) ? BOT.bf.filter(isPwOnly) : self() ? [src] : []; l.forEach(x => { x.c = (x.c || 0) + 1; }); if(l.length) botLog(`${src.n}: Loyalitätsmarke auf ${l.map(x => x.n).join(", ")}`); });
+  if(/^attach this creature to it$/i.test(t)) return run(() => { const x = ev.kind === "enter" && ev.c && isCreature(ev.c) ? ev.c : BOT.bf.filter(y => y.tok && isCreature(y)).pop(); if(x && BOT.bf.includes(x) && self() && !src.eq){ src.eq = x.u; botLog(`${src.n} liegt an ${x.n}`); } }); // Cori-Steel Cutter
+  if(/^double the number of \+1\/\+1 counters on this creature$/i.test(t)) return run(() => { if(self() && src.c > 0){ botPlus(src, src.c); botLog(`${src.n}: Marken verdoppelt (${src.c})`); } });
+  if(/^double the power of target creature you control until end of turn$/i.test(t)) return run(() => { const x = BOT.bf.filter(y => isCreature(y) && !y.tap && (!y.sick || botHaste(y))).sort((a, b) => power(b) - power(a))[0]; if(x && power(x) > 0){ botPumpEot(x, power(x), 0); botLog(`${src.n}: Stärke von ${x.n} verdoppelt (${power(x)})`); } });
+  if(/^create a token that's a copy of it(?:, except (?:the token isn't legendary|it's an artifact in addition to its other types))?$/i.test(t)) return run(() => { const y = ev.c; if(!y) return; const z = newCard({n:y.n, type:String(y.type || "").replace(/^Legendary /, "").replace(/^/, /an artifact/i.test(t) && !/\bArtifact\b/.test(y.type || "") ? "Artifact " : ""), o:y.o, mc:y.mc, cmc:y.cmc, pw:y.pw, tg:y.tg, kw:[...(y.kw || [])], img:y.img || null, tok:true}); z.sick = true; BOT.bf.push(z); botEnterState(z); botLog(`${src.n}: Token-Kopie von ${y.n}`); }); // Miirym, Vaultborn Tyrant
+  if(/^you get an experience counter$/i.test(t)) return run(() => { BOT.exp = (BOT.exp || 0) + 1; botLog(`${src.n}: Erfahrungsmarke (${BOT.exp})`); });
+  if(/^reveal the top card of your library and put (?:that card|it) into your hand$/i.test(t)) return run(() => { const x = BOT.library.shift(); if(x){ BOT.hand.push(x); ev._rev = x; botLog(`${src.n}: ${x.n} auf die Hand`); } });
+  if(/^each opponent loses life equal to that card's mana value$/i.test(t)) return run(() => { const n = (ev._rev && ev._rev.cmc) || 0; botFoes().forEach(id => botHurt(id, n, src, true)); }); // Yuriko
+  if((k = t.match(/^if this is the (second|third|fourth) time this ability has resolved this turn, (.+)$/i))) return !/transform/i.test(k[2]) && botFx1(src, k[2], ev, true) && run(() => { if((ev._res || 0) === {second:2, third:3, fourth:4}[k[1].toLowerCase()]) botFx1(src, k[2], ev, false); });
+  if(/^proliferate$/i.test(t)) return run(() => botProliferate(src));
+  if((k = t.match(/^amass ([A-Z][a-z]+) (\d+)$/i))) return run(() => botAmass(src, k[1], +k[2]));
+  if((k = t.match(R("(?:you )?mill # cards?")))) return run(() => { const got = BOT.library.splice(0, num(k[1])); BOT.gy.push(...got); botLog(`${src.n}: mahlt ${got.length}`); });
+  if((k = t.match(R("each opponent mills # cards?")))) return run(() => botFoes().forEach(id => botMillFoe(id, num(k[1]), src)));
+  if((k = t.match(R("target (?:player|opponent) mills # cards?")))) return run(() => { const f = botFoe(); if(f) botMillFoe(f, num(k[1]), src); });
+  if((k = t.match(R("(that player|each opponent|target opponent|target player) discards # cards?")))) return run(() => (/^each/i.test(k[1]) ? botFoes() : [/^that/i.test(k[1]) ? ev.victim || ev.pid : botFoe()]).filter(Boolean).forEach(id => botFoeDiscard(id, num(k[2]), src)));
+  if(/^each (?:opponent|other player) sacrifices a creature(?: of their choice)?$/i.test(t)) return run(() => botFoes().forEach(id => botFoeEdict(id, src)));
+  if((k = t.match(R("each player draws # cards?")))) return run(() => { const n = num(k[1]); botDraw(n); botFoes().forEach(id => { if(id === me.id) draw(n); else if(isBotId(id)) withBot(id, () => botDraw(n)); }); botLog(`${src.n}: jeder Spieler zieht ${n}`); });
+  if((k = t.match(/^(surveil|scry) (\d+)$/i))) return run(() => botSurveil(src, +k[2], /surveil/i.test(k[1])));
+  if(/^investigate$/i.test(t)) return run(() => botTokens("Clue", 1));
+  if(/^untap (?:this creature|it)$/i.test(t)) return run(() => { if(self()) src.tap = false; });
+  if(/^untap all lands you control$/i.test(t)) return run(() => BOT.bf.filter(isLand).forEach(x => { x.tap = false; }));
+  if(/^discard your hand$/i.test(t)) return run(() => { const l = BOT.hand.filter(x => !x._imp); l.forEach(x => { BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); }); botLog(`${src.n}: wirft die Hand ab (${l.length})`); });
+  if(/^(?:that token|it|this creature) gains haste until end of turn(?: and attacks this combat if able)?$/i.test(t)) return run(() => { const x = /^that token/i.test(t) ? BOT.bf.filter(y => y.tok).pop() : /^it /i.test(t) && ev.c && BOT.bf.includes(ev.c) ? ev.c : src; if(x) x.sick = false; });
+  if(/^that token attacks this combat if able$/i.test(t)) return run(() => {});
+  if(/^return target creature card from your graveyard to the battlefield$/i.test(t)) return run(() => { const g = BOT.gy.filter(x => /\bCreature\b/.test(x.type || "")).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!g) return; BOT.gy.splice(BOT.gy.indexOf(g), 1); g.sick = true; g.tap = false; BOT.bf.push(g); botEnterState(g); botLog(`${src.n}: ${g.n} kommt aus dem Friedhof ins Spiel`); botEtb(g); });
+  if(/^return target land card from your graveyard to your hand$/i.test(t)) return run(() => { const g = BOT.gy.filter(isLand).sort((a, b) => srcColors(b).length - srcColors(a).length)[0]; if(g){ BOT.gy.splice(BOT.gy.indexOf(g), 1); BOT.hand.push(g); botLog(`${src.n}: ${g.n} auf die Hand`); } });
+  if(/^search your library for up to three basic land cards, reveal them, put them into your hand, then shuffle$/i.test(t)) return run(() => { const l = BOT.library.filter(x => isLand(x) && /\bBasic\b/.test(x.type || "")).slice(0, 3); l.forEach(x => { BOT.library.splice(BOT.library.indexOf(x), 1); BOT.hand.push(x); }); BOT.library = shuffle(BOT.library); botLog(`${src.n}: ${l.length} Standardländer auf die Hand`); }); // Land Tax
+  if(/^exile the top card of that player's library$/i.test(t)) return run(() => { const f = ev.victim; if(f === me.id && S.library.length){ const x = S.library[0]; moveCard(x.u, "ex"); botLog(`${src.n}: verbannt ${x.n} von deiner Bibliothek`); } else if(isBotId(f)) withBot(f, () => { const x = BOT.library.shift(); if(x){ BOT.ex.push(x); } }); });
+  if(/^(?:this creature|it) deals that much damage to each creature that player controls$/i.test(t)) return run(() => { // Balefire Dragon
+    const n = ev.much || 0; if(ev.victim === me.id) myCreatures().filter(remFits({kind:"damage", amount:n})).forEach(x => { if(umbraSave(x)) return; moveCard(x.u, "gy"); botLog(`${src.n}: ${x.n} stirbt (${n} Schaden)`); });
+    else if(isBotId(ev.victim)) withBot(ev.victim, () => botDieAll(BOT.bf.filter(x => isCreature(x) && tough(x) <= n && !kwHas(x, "indestructible")))); });
+  if(/^destroy target artifact or enchantment that player controls$/i.test(t)) return run(() => { if(ev.victim !== me.id) return; const x = S.bf.filter(y => !y.fd && /\b(Artifact|Enchantment)\b/.test(y.type || "") && myTargetable(y, src) && !kwHas(y, "indestructible")).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(x){ moveCard(x.u, "gy"); botLog(`${src.n}: zerstört ${x.n}`); } });
+  if(/^return target creature that player controls to its owner's hand$/i.test(t)) return run(() => { if(ev.victim === me.id) applyRemovalToMe({n:src.n, type:src.type, o:""}, {kind:"bounce"}); }); // Mistblade Shinobi
+  if((k = t.match(R("that player gets # rad counters?")) || t.match(R("they get # rad counters?")))) return run(() => { const f = ev.victim || ev.pid; if(f === me.id){ marksOf().RAD = (marksOf().RAD || 0) + num(k[1]); botLog(`${src.n}: du erhältst ${num(k[1])} Strahlungsmarken`); } else if(isBotId(f)) withBot(f, () => { BOT.rad = (BOT.rad || 0) + num(k[1]); }); });
+  return false;
+}
+/* X und «that many/much» einsetzen; null = unbekannt */
+function botFxText(src, t, ev){
+  let m;
+  if((m = t.match(/^(.*?),? where X is (.+?)\.?$/i))){
+    const q = m[2]; let k, n = null;
+    if((k = q.match(/^the number of ([A-Za-z ]+?) you control$/i))){ const d = botSing(k[1]); n = BOT.bf.filter(x => !x.phased && botDescFits(x, d)).length; }
+    else if(/^(?:this creature's|its) power$/i.test(q)) n = ev.p != null && ev.c === src ? ev.p : Math.max(0, power(src));
+    else if(/^that spell's mana value$/i.test(q)) n = (ev.c && ev.c.cmc) || 0;
+    else if(/^that creature's power$/i.test(q)) n = ev.c ? Math.max(0, power(ev.c)) : 0;
+    else if(/^the number of \+1\/\+1 counters on this creature$/i.test(q)) n = (ev.c === src && ev.ctr != null ? ev.ctr : src.c) || 0;
+    if(n === null) return null; if(!n) return "";
+    t = m[1].replace(/\bX\b/g, String(n));
+  }
+  if(/\bthat (?:many|much)\b/i.test(t) && ev.much != null && !/deals that much damage to each creature/i.test(t)) t = t.replace(/\bthat (?:many|much)\b/gi, String(ev.much));
+  if(/\bdamage equal to that creature's power to any target$/i.test(t) && ev.c){ const n = Math.max(0, power(ev.c)); if(!n) return ""; t = t.replace(/damage equal to that creature's power/i, `${n} damage`); } // Terror of the Peaks
+  if(/\bdamage equal to that spell's mana value\b/i.test(t) && ev.c){ const n = ev.c.cmc || 0; if(!n) return ""; t = t.replace(/damage equal to that spell's mana value/i, `${n} damage`); } // Thor
+  if((m = t.match(/\bgain life equal to (?:that creature's|its) (toughness|power)\b/i)) && ev.c){ const n = Math.max(0, /tough/i.test(m[1]) ? tough(ev.c) : power(ev.c)); if(!n) return ""; t = t.replace(m[0], `gain ${n} life`); } // Righteous Valkyrie
+  if((m = t.match(/\bgain (\d+) life for each spell you've cast this turn\b/i))) t = t.replace(m[0], `gain ${+m[1] * Math.max(1, ev.nth || 1)} life`); // Aetherflux Reservoir
+  if((m = t.match(/\bput a \+1\/\+1 counter on this creature for each of that spell's colors\b/i)) && ev.c){ const n = colorsOfMc(ev.c.mc).length; if(!n) return ""; t = t.replace(m[0], `put ${n} +1/+1 counters on this creature`); } // Ramos
+  return /\bX\b/.test(t) ? null : t;
+}
+function botFxParts(t){
+  const out = []; let m0;
+  for(const s of t.split(/(?<=[.!]["”]?)\s+/)){ const q = s.replace(/\.$/, "").replace(/^(?:Then|If you do), /i, "").trim(); if(!q || /^(?:This ability triggers only once each turn|Do this only once each turn|You have no maximum hand size for the rest of the game|Until end of turn, you may (?:cast|play) (?:that card|those cards|it)|It has "[^"]+"?)$/i.test(q)) continue;
+    if(/^each player draws a card and loses 1 life$/i.test(q)){ out.push("each player draws a card", "each opponent loses 1 life", "you lose 1 life"); continue; } // Stormfist Crusader
+    if((m0 = q.match(/^(this creature gets .+?) and (deals .+)$/i))){ out.push(m0[1], `this creature ${m0[2]}`); continue; } // Gandalf
+    if(/^if this is the /i.test(q)){ out.push(q); continue; }
+    out.push(...q.split(/(?:,? and |,? then )(?=(?:you |each |it deals |target |that player |draw |create |gain |lose |scry |surveil |put |mill |investigate|proliferate|amass |untap |exile |get \{|a loyalty counter )(?!creature ))/i).map(x => x.trim().replace(/^you may /i, "").replace(/^you (?=(?:untap|scry|surveil|mill|proliferate|investigate|amass|put|create)\b)/i, "")).filter(Boolean)); }
+  return out;
+}
+function botFx(src, text, ev, dry){
+  const c0 = botIf(src, text.trim(), ev); if(!c0) return false;
+  if(!dry && !c0.ok) return true;
+  let m, t = c0.rest.replace(/\.$/, "").replace(/^you may (?!pay|sacrifice|remove)/i, "");
+  if((m = t.match(/^(.+)\. If (.+?), (.+?) instead$/i))){ const q = botIf(src, `if ${m[2]}, ${m[3]}`, ev); if(!q) return false; t = q.ok ? q.rest : m[1]; } // «A. If …, B instead.»
+  else if((m = t.match(/^(draw a card) if you've gained (\d+) or more life this turn$/i))){ if(!dry && botLifeT().up < +m[2]) return true; t = m[1]; } // Haliya
+  else if((m = t.match(/^draw a card\. If you do, discard a card$/i))) t = "draw a card. discard a card"; // Jeskai Ascendancy (Plündern)
+  else if((m = t.match(/^discard a card\. If you do, draw (a|two) cards?$/i))){ if(dry) return true; if(!BOT.hand.some(x => !x._imp && (isLand(x) || (x.cmc || 0) > BOT.bf.filter(isLand).length + 2))) return true; t = `discard a card. draw ${m[1]} card${m[1] === "a" ? "" : "s"}`; } // Artist's Talent
+  const tx = botFxText(src, t, ev); if(tx === null) return false; if(!tx) return true; t = tx;
+  if(/\b(?:may pay|unless|instead|choose|if you do)\b/i.test(t)) return !dry && botEtbTarget(src, t);
+  const parts = botFxParts(t);
+  if(parts.length && parts.every(p => botFx1(src, p, ev, true))){ if(!dry) parts.forEach(p => botFx1(src, p, ev, false)); return true; }
+  return !dry && botEtbTarget(src, t);
+}
+/* Sonderfälle, die nicht in die Satzmuster passen */
+function botTrigSpecial(src, l, kind, ev){
+  if(kind === "upkeep" && /you lose 1 life for each burden counter on/i.test(l)){ const n = src.c || 0; if(n){ BOT.life -= n; botLog(`${src.n}: verliert ${n} Leben (Leben ${BOT.life})`); } return true; } // The One Ring
+  if(kind === "main1" && /choose one or more —/i.test(l) && src.n === "Black Market Connections"){
+    const t = noReminder(String(src.o || "")), f = BOT.life; if(!/Sell Contraband/.test(t)) return false;
+    if(f > 6){ botTokens("Treasure", 1); BOT.life -= 1; } if(f > 9){ botDraw(1); BOT.life -= 2; } if(f > 15){ botTokens("3/2 colorless Shapeshifter", 1); BOT.life -= 3; }
+    if(f > 6) botLog(`${src.n}: verliert ${f - BOT.life} Leben (Leben ${BOT.life})`); return true; }
+  if(kind === "end" && /^At the beginning of your end step, choose target creature card in your graveyard\. If that card's mana value is less than or equal to the number of experience counters you have/i.test(l)){ // Meren
+    const g = BOT.gy.filter(x => /\bCreature\b/.test(x.type || "")), up = g.filter(x => (x.cmc || 0) <= (BOT.exp || 0)), x = (up.length ? up : g).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!x) return true;
+    BOT.gy.splice(BOT.gy.indexOf(x), 1); if(up.length){ x.sick = true; x.tap = false; BOT.bf.push(x); botEnterState(x); botLog(`${src.n}: ${x.n} kommt aus dem Friedhof ins Spiel`); botEtb(x); } else { BOT.hand.push(x); botLog(`${src.n}: ${x.n} aus dem Friedhof auf die Hand`); } return true; }
+  if(kind === "dmg" && /roll a d20/i.test(l)){ const d = 1 + Math.floor(Math.random() * 20); // Ancient Copper/Gold/Silver Dragon
+    if(/Treasure tokens equal to the result/i.test(l)) botTokens("Treasure", d); else if(/Faerie Dragon creature tokens with flying equal to the result/i.test(l)) botTokens("1/1 blue Faerie Dragon", d, false, "flying"); else if(/Draw cards equal to the result/i.test(l)){ botDraw(Math.min(d, Math.max(0, BOT.library.length - 5))); } else return false;
+    botLog(`${src.n}: würfelt ${d}`); return true; }
+  return false;
+}
+function botTrig(kind, ev = {}){
+  if(claudeOn() || !BOT || !Array.isArray(BOT.bf) || typeof S === "undefined" || !S || !Array.isArray(S.bf) || BOT.life <= 0 || BOT_TRIG_D > 5) return;
+  ev.kind = kind; const key = turnKey(); if(BOT_TRIG_CNT.key !== key){ BOT_TRIG_CNT.key = key; BOT_TRIG_CNT.n = 0; BOT_TRIG_CNT.once = {}; BOT_TRIG_CNT.res = {}; } if(BOT_TRIG_CNT.n > 150) return; // Schleifen abbrechen
+  const srcs = BOT.bf.slice(); (BOT_DEAD || []).forEach(c => { if(!srcs.includes(c)) srcs.push(c); }); if(kind === "die" && ev.c && ev.own && !srcs.includes(ev.c)) srcs.push(ev.c);
+  const fire = [];
+  srcs.forEach(src => {
+    if(kind === "cast" && src === ev.c) return; // die Karte ist beim Wirken noch nicht im Spiel
+    if(kind === "cast" && ev.pid === BOT_ID && !isCreature(ev.c) && isCreature(src) && !src.fd && !src.noAb && kwHas(src, "prowess")) fire.push({src, pro:true});
+    botTrigLines(src).forEach(l0 => { const l = botNorm(src, l0), t = botTrigText(src, l, kind, ev); if(t) fire.push({src, l, l0, t}); });
+  });
+  if(kind === "cast") (BOT.cz || []).forEach(src => { if(src !== ev.c && /^Eminence — /m.test(String(src.o || ""))) noReminder(String(src.o)).split("\n").filter(l => /^Eminence — /.test(l)).forEach(l0 => { const l = botNorm(src, l0.replace(/^Eminence — /, "")), t = botTrigText(src, l, kind, ev); if(t) fire.push({src, l, l0, t}); }); }); // Edgar Markov aus der Kommandozone
+  if(kind === "main1") BOT.bf.filter(c => c.n === "The One Ring" && !c.tap && !c.fd && /Put a burden counter on The One Ring, then draw a card for each burden counter/i.test(c.o || "") && BOT.life > (c.c || 0) + 4).forEach(src => fire.push({src, ring:true}));
+  if(!fire.length) return;
+  BOT_TRIG_D++;
+  try{
+    fire.forEach(f => { BOT_TRIG_CNT.n++; if(BOT_TRIG_CNT.n > 150) return;
+      if(f.ring){ f.src.tap = true; f.src.c = (f.src.c || 0) + 1; f.src.cn = "burden"; botDraw(Math.min(f.src.c, Math.max(0, BOT.library.length - 3))); botLog(`aktiviert ${f.src.n}: ${f.src.c}. Bürdemarke, zieht ${f.src.c}`); return; }
+      if(f.pro){ if(BOT.bf.includes(f.src)){ botPumpEot(f.src, 1, 1); botLog(`${f.src.n}: Prowess (+1/+1)`); } return; }
+      if(/(?:triggers only once each turn|Do this only once each turn)/i.test(f.l)){ const o = `${BOT_ID}|${f.src.u}|${f.l.slice(0, 40)}`; if(BOT_TRIG_CNT.once[o]) return; BOT_TRIG_CNT.once[o] = 1; }
+      const rk = `${BOT_ID}|${f.src.u}|${f.l.slice(0, 60)}`; ev._res = BOT_TRIG_CNT.res[rk] = (BOT_TRIG_CNT.res[rk] || 0) + 1;
+      if(!botTrigSpecial(f.src, f.l0, kind, ev)) botFx(f.src, f.t, ev); });
+    commit();
+  } finally { BOT_TRIG_D--; }
+  botScan();
+}
+/* neue bleibende Karten der KI seit dem letzten Aufruf → «enters»-Auslöser; der erste Aufruf merkt sich nur den Stand */
+function botScan(){
+  if(!BOT || !Array.isArray(BOT.bf)) return; botLifeT();
+  const seen = BOT_SEEN.get(BOT), now = new Set(BOT.bf.map(c => c.u)); BOT_SEEN.set(BOT, now); if(!seen) return;
+  BOT.bf.filter(c => !seen.has(c.u)).forEach(c => { if(BOT.bf.includes(c)) botTrig("enter", {c, pid:BOT_ID}); });
+}
+function botDieAll(list, z = "gy"){ const own = !BOT_DEAD; if(own) BOT_DEAD = []; try{ list.slice().forEach(c => botToZone(c, z)); } finally { if(own) BOT_DEAD = null; } } // gleichzeitig sterbende Kreaturen sehen einander
+function botToZone(c, zone){
+  const was = BOT.bf.includes(c); if(!was || zone !== "gy"){ botToZone0(c, zone); return; }
+  const ev = {c, own:true, pid:BOT_ID, cre:isCreature(c), p:Math.max(0, power(c)), ctr:c.c || 0, eqs:BOT.bf.filter(x => x.eq === c.u)};
+  botToZone0(c, zone); if(BOT.ex.includes(c)) return;
+  if(BOT_DEAD) BOT_DEAD.push(c);
+  if(ev.cre || /\bPlaneswalker\b/.test(c.type || "")) botTrig("die", ev);
+}
+function botHits(hits, victim){ (hits || []).filter(h => h.a && h.amount > 0).forEach((h, i) => botTrig("dmg", {c:h.a, much:h.amount, victim, pid:victim, first:i === 0, atk:(hits || []).map(y => y.a)})); }
 /* KI verbessern (10.12.2026): Sagas der KI – Kunde-Marke beim Eintreten und zu Beginn ihres ersten Hauptsegments, Kapitel mit einfachen Effekten (botSimpleFx), nach dem letzten Kapitel geopfert */
 const SAGA_ROMAN = {I:1, II:2, III:3, IV:4, V:5, VI:6};
 function botSagaChapters(c){
@@ -3173,6 +3463,8 @@ function botCastHeur(c, why, opts = {}){
   if(c._toLib){ delete c._toLib; BOT.library.push(c); BOT.library = shuffle(BOT.library); } // Green Sun's Zenith (KI verbessern 12.12.2026)
   else if(!isPermanentType(c) && fromHand && /^Rebound\b/m.test(noReminder(String(c.o || "")))){ c._rebound = true; BOT.ex.push(c); botLog(`${c.n} geht ins Exil (Rebound)`); } // KI verbessern (13.12.2026)
   else if(!isPermanentType(c)) BOT.gy.push(c);
+  if(isPermanentType(c)) botScan(); // «enters»-Auslöser (KI verbessern 16.12.2026)
+  if(!isPermanentType(c)){}
   else if(!removalOf(c) && !etbRemoval(c) && !isCreature(c) && !isLand(c) && c.o && !/^\{T\}: Add/.test(c.o) && /Planeswalker/.test(c.type) && !botPwAbilities(c).length) botLog(`(${c.n}: Fähigkeiten bitte selbst im Blick behalten)`);
   return true;
 }
@@ -3276,6 +3568,7 @@ function botPlayLand(){
   BOT.hand.splice(BOT.hand.indexOf(l), 1); delete l._imp; const et = botLandTapped(l); if(et.tapped) l.tap = true; if(et.life){ BOT.life -= et.life; } BOT.bf.push(l); BOT.landPlayed = true; botLog(`spielt Land ${l.n}${et.tapped ? " (getappt)" : ""}${et.life ? ` und zahlt ${et.life} Leben` : ""}`);
   botCrackFetch(l);
   if(BOT.bf.includes(l)) botEtb(l); // Surveil-Länder, Bojuka Bog (KI verbessern 15.12.2026)
+  botScan(); // Landfall (KI verbessern 16.12.2026)
   if(!BOT.rites2 && ritesOn()){ BOT.rites2 = true; BOT.landPlayed = false; botPlayLand(); BOT.landPlayed = true; } // Rites of Flourishing (Nacht 29.11.2026)
 }
 /* KI verbessern (01.12.2026): bleibende Karten der KI, die getappt oder mit +1/+1-Marken ins Spiel kommen */
@@ -3312,6 +3605,7 @@ function botCrackFetch(l){
   if(!cand.length) return;
   const have = new Set(BOT.bf.filter(isLand).flatMap(srcColors));
   const pick = cand.sort((a, b) => srcColors(b).filter(x => !have.has(x)).length - srcColors(a).filter(x => !have.has(x)).length || srcColors(b).length - srcColors(a).length)[0];
+  botScan(); // Landfall für das Fetchland selbst (KI verbessern 16.12.2026)
   BOT.bf.splice(BOT.bf.indexOf(l), 1); BOT.gy.push(l); BOT.life -= 1;
   BOT.library.splice(BOT.library.indexOf(pick), 1); pick.tap = false; BOT.bf.push(pick); shuffle(BOT.library);
   botLog(`knackt ${l.n} (1 Leben) und holt ${pick.n}`);
@@ -3482,8 +3776,8 @@ function botWipeResolve(c, w){
   if(w.poison){ S.poison = (S.poison || 0) + w.poison; botLog(`${c.n}: du erhältst eine Giftmarke (${S.poison})`); } // Phyresis Outbreak (KI verbessern 13.12.2026)
   const z = w.kind === "exile" ? "ex" : "gy";
   const mine = wipeMine(w).filter(x => wipeKills(w, x)), own = wipeOwnAll(w).filter(x => wipeKills(w, x));
-  mine.forEach(x => moveCard(x.u, z)); own.forEach(x => botToZone(x, z));
-  if(typeof BOTS !== "undefined") botIds().filter(i => i !== BOT_ID && BOTS[i].active !== false).forEach(i => withBot(i, () => { wipeOwnAll(w).filter(x => wipeKills(w, x)).forEach(x => botToZone(x, z)); botChanged(); }));
+  mine.forEach(x => moveCard(x.u, z)); botDieAll(own, z);
+  if(typeof BOTS !== "undefined") botIds().filter(i => i !== BOT_ID && BOTS[i].active !== false).forEach(i => withBot(i, () => { botDieAll(wipeOwnAll(w).filter(x => wipeKills(w, x)), z); botChanged(); }));
   botLog(`${c.n}: ${mine.length ? mine.map(x => x.n).join(", ") : "keine deiner Kreaturen"} ${z === "ex" ? "verbannt" : "stirbt"}${own.length ? `; eigene: ${own.map(x => x.n).join(", ")}` : ""}`);
   if(w.players){ const v = oppDmgToMe(w.players, c.n); S.life -= v; BOT.life -= w.players; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life}), ${w.players} an sich selbst`); } // Cave-In (KI verbessern 13.12.2026)
   if(w.opps){ const v = oppDmgToMe(w.opps, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); } // End the Festivities (KI verbessern 15.12.2026)
@@ -4823,10 +5117,12 @@ async function botTurn(){
       if(!jail && !auraNoUntap(c)){ c.tap = false; delete c.netLock; } else if(c.tap && auraNoUntap(c)) botLog(`${c.n} bleibt getappt (Aura)`); c.sick = false; delete c.tkwOff; delete c.phased; delete c.pump; });
     { const orbs = S.bf.filter(x => !x.fd && !x.noAb && ORB_RE.test(x.o || "")).length, k = botWasTapped.filter(c => !c.tap && BOT.bf.includes(c)).length * orbs; if(k){ const m2 = BOT.library.splice(0, k); BOT.gy.push(...m2); botLog(`mahlt ${m2.length} (Mesmeric Orb: ${k / orbs} bleibende Karte(n) enttappt)`); } }
     botLog(`beginnt Zug ${BOT.turn}`);
+    botScan(); botTrig("upkeep", {}); // Versorgung (KI verbessern 16.12.2026)
     if(!(BOT.turn === 1 && BOT.onPlay)) { if(!botDraw(1)){ const id0 = BOT_ID; setTimeout(() => { if(TURN.active === id0) advanceTurn(); }, 400); return; } { const fd = fontDraws(); if(fd){ botDraw(fd); botLog(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); } } for(let i = puzzleBoxes(); i > 0; i--){ const n = BOT.hand.length; BOT.library.push(...BOT.hand.splice(0)); botDraw(n); botLog(`Teferi's Puzzle Box: legt ${n} Handkarten unter die Bibliothek und zieht ${n}`); } }
     botRadiation(); // Nacht 06.12.2026
     botRebound(); // KI verbessern (13.12.2026)
     botSagaTurn(); // KI verbessern (10.12.2026)
+    botTrig("main1", {});
     let plan = null;
     if(claudeOn()){
       try { botLog("denkt nach …"); plan = await callClaude(`Es ist dein Zug ${BOT.turn}; du hast bereits gezogen. Plane den ganzen Zug.`, TURN_TOOL); }
@@ -4839,7 +5135,7 @@ async function botTurn(){
       attackers = (plan.attackers || []).map(id => BOT.bf.find(c => c.u === id)).filter(c => c && isCreature(c) && !c.tap && (!c.sick || botHaste(c)) && !kwHas(c, "defender"));
       atkTarget = attackers.length ? botPickTarget(attackers).d.id : me.id;
     } else {
-      botPlayLand(); heurPrecombat(); const pk = botPickTarget(); attackers = pk.atk; atkTarget = pk.d.id;
+      botPlayLand(); heurPrecombat(); if(!BOT.endTurnNow) botTrig("combat", {}); const pk = botPickTarget(); attackers = pk.atk; atkTarget = pk.d.id;
     }
     botChanged();
     if(BOT.endTurnNow) attackers = []; // Ultima beendet den Zug (KI verbessern 13.12.2026)
@@ -4865,7 +5161,7 @@ async function botTurn(){
         if(trk && trk.a.pump){ trk.a.pump = {p:trk.a.pump.p - trk.pu.p, t:trk.a.pump.t - trk.pu.t}; if(!trk.a.pump.p && !trk.a.pump.t) delete trk.a.pump; if(trk.pu.kw.length && Array.isArray(trk.a.tkw)){ const rm = trk.pu.kw.map(k => k[0].toUpperCase() + k.slice(1)); trk.a.tkw = trk.a.tkw.filter(k => { const i = rm.indexOf(k); if(i >= 0){ rm.splice(i, 1); return false; } return true; }); } } // bis Zugende: nach dem Kampf weg
       }
     }
-    if(BOT.endTurnNow) delete BOT.endTurnNow; else if(plan) (plan.postcombat || []).forEach(runAction); else heurMain2(); // Ultima (KI verbessern 13.12.2026)
+    if(BOT.endTurnNow) delete BOT.endTurnNow; else if(plan) (plan.postcombat || []).forEach(runAction); else { heurMain2(); botScan(); botTrig("end", {}); } // Ultima (KI verbessern 13.12.2026); Endsegment (KI verbessern 16.12.2026)
     while(BOT.hand.filter(x => !x._imp).length > 7){ // _imp: Impulse-Karten liegen eigentlich im Exil (KI verbessern 11.12.2026)
       const lands = BOT.bf.filter(isLand).length;
       const pool = lands >= 5 ? BOT.hand.filter(x => isLand(x) && !x._imp) : [];
@@ -4953,7 +5249,7 @@ function resolveCombat(attackers, blocks, attackerIsBot){
     if(r.poison && r.dmg > 0) S.poison = (S.poison || 0) + meCtrPlus(r.poison, "Giftmarken"); // Toxic (Nacht 03.12.2026)
     if(r.dmg > 0) abilEvent({kind:"combatDamageToYou", much:r.dmg, pid:BOT_ID});
     if(r.cmdDmg){ S.cmd[BOT_ID] = (S.cmd[BOT_ID] || 0) + r.cmdDmg; }
-    r.deadA.forEach(c => botToZone(c, "gy"));
+    botHits(r.hits, me.id); botDieAll(r.deadA); // KI verbessern (16.12.2026)
     r.deadB.forEach(c => { if(!umbraSave(c)) moveCard(c.u, "gy"); }); // umbraSave: Nacht 05.12.2026
   } else {
     if(r.to1.length && BOT.life !== 1){ botLog(`${r.to1[0].n}: Leben wird 1 (war ${BOT.life})`); BOT.life = 1; } // Master of Cruelties (Nacht 05.12.2026)
@@ -4961,7 +5257,7 @@ function resolveCombat(attackers, blocks, attackerIsBot){
     BOT.life -= r.dmg; S.life += r.gain;
     if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } // Toxic (Nacht 03.12.2026)
     combatHitEvents(r.hits, BOT_ID);
-    r.deadB.forEach(c => botToZone(c, "gy"));
+    botDieAll(r.deadB);
     r.deadA.forEach(c => { if(!umbraSave(c)) moveCard(c.u, "gy"); });
   }
   botLog(`Kampf: ${r.lines.join("; ")}. ${attackerIsBot ? (me.name || "Du") : botName()} verliert ${r.dmg} Leben.`);
@@ -4986,8 +5282,8 @@ function botVsBotCombat(attackers, defId){
 function botVsBot(attackers, blocks, defId){
   const r = computeCombat(attackers, blocks); applyLinks(r);
   BOT.life += r.gain;
-  r.deadA.forEach(c => botToZone(c, "gy"));
-  withBot(defId, () => { if(r.to1.length) BOT.life = 1; BOT.life -= r.dmg; if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } r.deadB.forEach(c => botToZone(c, "gy")); }); // Toxic (Nacht 03.12.2026)
+  botDieAll(r.deadA);
+  withBot(defId, () => { if(r.to1.length) BOT.life = 1; BOT.life -= r.dmg; if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } botDieAll(r.deadB); }); botHits(r.hits, defId); // Toxic (Nacht 03.12.2026)
   botLog(`Kampf gegen ${displayName(defId)}: ${r.lines.join("; ") || "keine Angreifer"}. ${botName(defId)} verliert ${r.dmg} Leben (Leben ${botOf(defId).life}).`);
   if(botOf(defId).life <= 0) withBot(defId, () => botLog(`verliert das Spiel (Leben ${BOT.life})`));
   if(!botAlive().filter(id => id !== BOT_ID).length && S.life <= 0) botLog("gewinnt das Spiel");
@@ -17787,7 +18083,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.15-9";
+const APP_VERSION = "2026.12.16-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
