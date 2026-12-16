@@ -2300,6 +2300,7 @@ function botDraw(n = 1){
     if(!BOT.library.length){ if(BOT.life > 0 || !BOT.decked){ BOT.decked = true; BOT.life = Math.min(BOT.life, 0); botLog("muss aus der leeren Bibliothek ziehen und verliert das Spiel"); try{ botChanged(); }catch(e){} } return false; }
     BOT.hand.push(BOT.library.shift());
   }
+  if(n > 0 && BOT.bf.some(c => /Whenever you draw a card,/i.test(c.o || ""))) for(let i = 0; i < Math.min(10, n); i++) botTrig("draw", {pid:BOT_ID}); // Sheoldred, the Apocalypse (KI verbessern 16.12.2026)
   return true;
 }
 function botRemove(c){ const i = BOT.bf.indexOf(c); if(i >= 0) BOT.bf.splice(i, 1); }
@@ -2962,9 +2963,9 @@ function tokenSpellOf(c){
 }
 /* KI verbessern (12.12.2026): «Create a token that's a copy of target creature you control(, except the token has flying)(and it isn't legendary)» – Kopie der besten eigenen Kreatur */
 const COPYSPELL_RE = /^Create a token that's a copy of target creature you control(?:, except the token has (flying|haste)(?: and it isn't legendary)?|,? except it isn't legendary)?\.$/i;
-const copySpellOf = c => { if(!c || isPermanentType(c)) return null; const m = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^Rebound\b/i.test(l)).join(" ").match(COPYSPELL_RE); /* Quantum Misalignment mit Rebound (KI verbessern 13.12.2026) */ return m ? {kw:m[1] ? m[1][0].toUpperCase() + m[1].slice(1) : ""} : null; };
-function botCopySpell(reserve = 0){
-  const c = BOT.hand.find(x => copySpellOf(x) && castPlan(x) && !botCastLocked(x)); if(!c) return false;
+const copySpellOf = c => { if(!c || isPermanentType(c)) return null; { const t = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^Flashback\b/.test(l)).join(" "); if(/^Create a token that's a copy of target (?:artifact or )?creature you control, except (?:it has haste and "At the beginning of the end step, sacrifice this token\."|it's an artifact in addition to its other types\. It gains haste until end of turn\. Sacrifice it at the beginning of the next end step\.)$/.test(t)) return {kw:"Haste", eot:true}; } /* Electroduplicate, Molten Duplication (KI verbessern 16.12.2026) */ const m = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^Rebound\b/i.test(l)).join(" ").match(COPYSPELL_RE); /* Quantum Misalignment mit Rebound (KI verbessern 13.12.2026) */ return m ? {kw:m[1] ? m[1][0].toUpperCase() + m[1].slice(1) : ""} : null; };
+function botCopySpell(reserve = 0, early = false){ // early: Kopien mit Eile vor dem Kampf (KI verbessern 16.12.2026)
+  const c = BOT.hand.find(x => copySpellOf(x) && !!copySpellOf(x).eot === early && castPlan(x) && !botCastLocked(x)); if(!c) return false;
   const t = BOT.bf.filter(x => isCreature(x) && !x.tok).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!t || threatScore(t) < 4) return false;
   if(manaUnits().length - (c.cmc || 0) < reserve) return false;
   return botCastHeur(c, `Kopie von ${t.n}`);
@@ -2972,12 +2973,13 @@ function botCopySpell(reserve = 0){
 function botCopyResolve(c, r){
   const t = BOT.bf.filter(x => isCreature(x) && !x.tok).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!t){ botLog(`${c.n}: keine Kreatur`); return; }
   const k = newCard({n:t.n, type:String(t.type || "").replace(/^Legendary /, ""), o:t.o, mc:t.mc, cmc:t.cmc, pw:t.pw, tg:t.tg, kw:[...(t.kw || []), ...(r.kw ? [r.kw] : [])], img:t.img || null, tok:true});
-  k.sick = true; k.tap = false; BOT.bf.push(k); botEnterState(k); botLog(`${c.n}: Token-Kopie von ${t.n}${r.kw ? ` mit ${r.kw}` : ""}`); botEtb(k); botChanged(); commit();
+  k.sick = !r.eot; k.tap = false; if(r.eot) k.eotSac = turnKey(); BOT.bf.push(k); botEnterState(k); botLog(`${c.n}: Token-Kopie von ${t.n}${r.kw ? ` mit ${r.kw}` : ""}`); botEtb(k); botChanged(); commit();
 }
 function heurResolve(c, opts = {}){
   const perm = isPermanentType(c);
   if(perm && animateOf(c) && BOT.bf.includes(c)){ botAnimateResolve(c); return; } // Animate Dead (KI verbessern 15.12.2026)
   { const r = !perm && copySpellOf(c); if(r){ botCopyResolve(c, r); return; } } // KI verbessern (12.12.2026)
+  if(!perm && botDrainNauseamResolve(c)) return; // KI verbessern (16.12.2026)
   if(!perm && PRICE_RE.test(noReminder(xo(c)).trim())){ const me = 2 * nonbasicN(S.bf), own = 2 * nonbasicN(BOT.bf); if(me){ const v = oppDmgToMe(me, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); } if(own){ BOT.life -= own; botLog(`${c.n}: ${own} Schaden an sich selbst`); } botChanged(); return; } // Price of Progress (KI verbessern 13.12.2026)
   { const r = !perm && tokenSpellOf(c); if(r){ r.toks.forEach(t => botTokens(t.desc, t.n, false, t.extra)); if(r.life){ BOT.life += r.life; botLog(`${c.n}: erhält ${r.life} Leben`); } if(r.haste) BOT.bf.filter(x => isCreature(x) && typeMatch(x, r.haste)).forEach(x => { x.sick = false; }); botChanged(); return; } } // KI verbessern (10.12.2026); Eile für den Typ (13.12.2026)
   { const w = !perm && wipeOf(c); if(w){ botWipeResolve(c, w); return; } } // KI verbessern (04.12.2026)
@@ -3035,7 +3037,7 @@ function botDrawExtras(c){
 function botEtb(c){
   const SELF = selfPat(c);
   String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()).forEach(l => {
-    const m = l.match(new RegExp(`^When(?:ever)? (?:this (?:creature|permanent|artifact|enchantment|land)|${SELF}) enters(?: the battlefield)?(?: or (?:dies|attacks))?, (.+?)\\.?$`, "i")); if(!m) return; // «this land», «enters or dies»: Länder der KI (KI verbessern 15.12.2026)
+    const re = new RegExp(`^When(?:ever)? (?:this (?:creature|permanent|artifact|enchantment|land)|${SELF}) enters(?: the battlefield)?(?: or (?:dies|attacks)| and whenever an opponent draws a card except the first one they draw in each of their draw steps)?, (.+?)\\.?$`, "i"), m = l.match(re) || botNorm(c, l).match(re); if(!m) return; // «this land», «enters or dies»: Länder der KI (KI verbessern 15.12.2026)
     const t = m[1]; if(botEtbTarget(c, t)) { botChanged(); commit(); return; } // KI verbessern (15.12.2026)
     { const t1 = botNorm(c, t), e1 = {kind:"self", c, pid:BOT_ID}; if(!claudeOn() && botFx(c, t1, e1, true)){ botFx(c, t1, e1, false); botChanged(); commit(); return; } } // grösserer Wortschatz (KI verbessern 16.12.2026)
     if(/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(t)) return;
@@ -3049,7 +3051,7 @@ function botAtkTriggers(attackers){
   attackers.filter(c => BOT.bf.includes(c) && !c.noAb).forEach(c => {
     const SELF = selfPat(c);
     noReminder(String(c.o || "")).split("\n").map(l => l.trim()).forEach(l => {
-      const m = l.match(new RegExp(`^Whenever (?:this (?:creature|permanent|vehicle)|${SELF}) (?:enters or )?attacks, (.+?)\\.?$`, "i")); if(!m) return;
+      const re = new RegExp(`^Whenever (?:this (?:creature|permanent|vehicle)|${SELF}) (?:enters or )?attacks, (.+?)\\.?$`, "i"), m = l.match(re) || botNorm(c, l).match(re); if(!m) return;
       const t = m[1];
       if(botEtbTarget(c, t)){ botChanged(); commit(); return; }
       { const t1 = botNorm(c, t), e1 = {kind:"self", c, pid:BOT_ID, atk:attackers, victim:me.id}; if(!claudeOn() && botFx(c, t1, e1, true)){ botFx(c, t1, e1, false); botChanged(); commit(); return; } } // KI verbessern (16.12.2026)
@@ -3201,10 +3203,28 @@ function botTrigText(src, l, kind, ev){
       return botDescFits(x, d) ? m[2] : null; }
     return null;
   }
+  if(kind === "attack"){ // ev.atk = alle Angreifer; ev.c = der einzelne (nur bei «a creature you control attacks»)
+    const A = ev.atk || [];
+    if((m = l.match(/^Whenever equipped creature attacks, (.+)$/i))) return ev.c && src.eq === ev.c.u ? m[1] : null;
+    if((m = l.match(/^Whenever an? ([A-Za-z ]+?) you control attacks, (.+)$/i))) return ev.c && !/ with |chosen/i.test(m[1]) && botDescFits(ev.c, m[1]) ? m[2] : null;
+    if(ev.c) return null;
+    if((m = l.match(/^Whenever you attack(?: a player)?, (.+)$/i))) return m[1];
+    if((m = l.match(/^Whenever you attack(?: a player)? with (one|two|three|four|five) or more ([A-Za-z ]+?), (.+)$/i))) return A.filter(x => botDescFits(x, botSing(m[2]))).length >= nWord(m[1]) ? m[3] : null;
+    if((m = l.match(/^Whenever one or more ([A-Za-z ]+?) you control attack(?: a player)?, (.+)$/i))) return A.some(x => botDescFits(x, botSing(m[1]))) ? m[2] : null;
+    return null;
+  }
+  if(kind === "odraw"){
+    if((m = l.match(/^Whenever (?:an opponent|a player) draws a card, (.+)$/i))) return m[1];
+    if((m = l.match(/^Whenever an opponent draws their (second|third) card each turn, (.+)$/i))) return (ev.nths || []).includes(m[1].toLowerCase() === "second" ? 2 : 3) ? m[2] : null;
+    if((m = l.match(/^When(?:ever)? this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, (.+)$/i))) return ev.late > 0 ? m[1] : null; // Orcish Bowmasters
+    return null;
+  }
+  if(kind === "draw") return (m = l.match(/^Whenever you draw a card, (.+)$/i)) ? m[1] : null;
   const at = {upkeep:/^At the beginning of (?:your|each|each player's) upkeep, (.+)$/i, end:/^At the beginning of (?:your|each|the) (?:next )?end step, (.+)$/i, combat:/^At the beginning of (?:combat on your turn|each combat), (.+)$/i, main1:/^At the beginning of your (?:first|precombat) main phase, (.+)$/i}[kind];
   return at && (m = l.match(at)) ? m[1] : null;
 }
 function botWithFits(x, w){ if(!w) return true; let m; if((m = w.match(/^ with power (\d+) or (greater|less)$/i))) return m[2].toLowerCase() === "less" ? power(x) <= +m[1] : power(x) >= +m[1]; return (m = w.match(/^ with (flying|defender|trample|haste|deathtouch)$/i)) ? kwHas(x, m[1].toLowerCase()) : false; }
+const creatureTypesOf = c => (String((c && c.type) || "").split(/\s*[—–]\s*/)[1] || "").split(/\s+/).filter(Boolean);
 const botSing = d => String(d).replace(/\bElves$/, "Elf").replace(/\bAllies$/, "Ally").replace(/\bMercenaries$/, "Mercenary").replace(/s$/, ""); // Mehrzahl → Einzahl
 /* Bedingung «if …, …» am Anfang: null = unbekannt, sonst {ok, rest} */
 function botIf(src, t, ev){
@@ -3269,7 +3289,7 @@ function botDmgAny(src, n){ // «N damage to any target»: tödlich ins Gesicht,
 /* eine Teilwirkung: true = verstanden; dry = nur prüfen */
 function botFx1(src, t, ev, dry){
   let k; const num = w => /^(?:an?|that)$/i.test(w) ? 1 : nWord(w) || +w || 0, N = "(an?|one|two|three|four|five|six|seven|ten|\\d+)", R = s => new RegExp(`^(?:${s.replace(/#/g, N)})$`, "i"), run = f => { if(!dry) f(); return true; };
-  const self = () => BOT.bf.includes(src);
+  const self = () => BOT.bf.includes(src), whoIt = /^(?:it\b|put .+ on it$)/i.test(t) && ev.c && ["attack", "enter"].includes(ev.kind) ? ev.c : src, itOn = () => BOT.bf.includes(whoIt); // «it»: die angreifende/eintretende Kreatur
   if((k = t.match(R("(?:you )?draw # (?:additional )?cards?")))) return run(() => { const n = num(k[1]); botDraw(n); botLog(`${src.n}: zieht ${n}`); });
   if((k = t.match(R("(?:you )?gain # life")))) return run(() => { const n = num(k[1]); BOT.life += n; botLog(`${src.n}: erhält ${n} Leben (Leben ${BOT.life})`); });
   if((k = t.match(R("(?:you )?lose # life")))) return run(() => { const n = num(k[1]); BOT.life -= n; botLog(`${src.n}: verliert ${n} Leben (Leben ${BOT.life})`); });
@@ -3284,11 +3304,26 @@ function botFx1(src, t, ev, dry){
   if(/^create a Food token or a Treasure token$/i.test(t)) return run(() => botTokens("Treasure", 1)); // Tireless Provisioner
   if((k = t.match(R("(?:you )?create # (tapped )?(\\d+\\/\\d+) ([A-Za-z, ]+?) creature tokens?(?: named [A-Z]\\w+)?(?: with ([a-z, ]+?))?( that's tapped and attacking)?(?:(?: and| with)? \"[^\"]+\")?")))){ if(k[6]) return false; return run(() => { botTokens(`${k[3]} ${k[4].replace(/,? and /g, " ").replace(/\b(?:legendary) /i, "")}`, num(k[1]), !!k[2], k[5] || ""); }); }
   if(/^create a token that's a copy of this creature$/i.test(t)) return run(() => { const z = newCard({n:src.n, type:String(src.type || "").replace(/^Legendary /, ""), o:src.o, mc:src.mc, cmc:src.cmc, pw:src.pw, tg:src.tg, kw:[...(src.kw || [])], img:src.img || null, tok:true}); z.sick = true; BOT.bf.push(z); botEnterState(z); botLog(`${src.n}: Token-Kopie von sich`); });
-  if((k = t.match(R("put # \\+1\\/\\+1 counters? on (?:this creature|it)")))) return run(() => { if(self() && isCreature(src)){ botPlus(src, num(k[1])); botLog(`${src.n}: +1/+1-Marke(n) (${src.c})`); } });
+  if((k = t.match(R("put # \\+1\\/\\+1 counters? on (?:this creature|it)")))) return run(() => { if(itOn() && isCreature(whoIt)){ botPlus(whoIt, num(k[1])); botLog(`${src.n}: +1/+1-Marke(n)${whoIt === src ? "" : ` auf ${whoIt.n}`} (${whoIt.c})`); } });
   if((k = t.match(R("put # \\+1\\/\\+1 counters? on (each|target|another target|up to one target) (other |attacking )?([A-Za-z]+?)(?: creature)?(?: you control)?")))) { const each = /^each$/i.test(k[2]), d = k[4]; if(!/^(creature|[A-Z][a-z]+)$/.test(d) || each && !/you control$/i.test(t)) return false;
     return run(() => { const l = BOT.bf.filter(x => isCreature(x) && !x.phased && botDescFits(x, d) && !((/other/i.test(k[3] || "") || /another/i.test(k[2])) && x === src) && !(/attacking/i.test(k[3] || "") && !(ev.atk || []).includes(x))), n = num(k[1]);
       const go = each ? l : l.sort((a, b) => (b.sick ? 0 : 1) - (a.sick ? 0 : 1) || threatScore(b) - threatScore(a)).slice(0, 1); go.forEach(x => botPlus(x, n)); if(go.length) botLog(`${src.n}: +1/+1-Marke(n) auf ${go.map(x => x.n).slice(0, 6).join(", ")}`); }); }
-  if((k = t.match(/^(?:this creature|it) gets \+(\d+)\/\+(\d+)(?: and gains ([a-z ,]+?))? until end of turn$/i))) return run(() => { if(self()){ botPumpEot(src, +k[1], +k[2], (k[3] || "").split(/,\s*(?:and\s+)?|\s+and\s+/).filter(Boolean).map(x => x[0].toUpperCase() + x.slice(1))); botLog(`${src.n}: +${k[1]}/+${k[2]} bis Zugende`); } });
+  if((k = t.match(/^(?:this creature|it) gets \+(\d+)\/\+(\d+)(?: and gains ([a-z ,]+?))? until end of turn$/i))) return run(() => { if(itOn()){ botPumpEot(whoIt, +k[1], +k[2], (k[3] || "").split(/,\s*(?:and\s+)?|\s+and\s+/).filter(Boolean).map(x => x[0].toUpperCase() + x.slice(1))); botLog(`${src.n}: ${whoIt === src ? "" : whoIt.n + " "}+${k[1]}/+${k[2]} bis Zugende`); } });
+  if((k = t.match(/^it gains (flying|double strike|lifelink|trample|deathtouch|menace|indestructible)(?: until end of turn)?$/i))) return run(() => { if(itOn()){ botPumpEot(whoIt, 0, 0, [k[1][0].toUpperCase() + k[1].slice(1).toLowerCase()]); botLog(`${whoIt.n}: ${k[1]} bis Zugende (${src.n})`); } }); // Atarka, World Render
+  if((k = t.match(/^(?:it|this creature) gets \+(\d+)\/\+(\d+) until end of turn for each (other attacking creature that shares a creature type with it|other attacking [A-Z][a-z]+|other [A-Z][a-z]+ you control)$/i))) return run(() => { if(!itOn()) return; const d = k[3], atk = (ev.atk || []).filter(x => x !== whoIt);
+    const n = /shares/i.test(d) ? atk.filter(x => creatureTypesOf(x).some(ty => typeMatch(whoIt, ty))).length : (/attacking/i.test(d) ? atk : BOT.bf.filter(x => x !== whoIt && isCreature(x))).filter(x => typeMatch(x, d.match(/([A-Z][a-z]+)(?: you control)?$/)[1])).length;
+    if(n){ botPumpEot(whoIt, +k[1] * n, +k[2] * n); botLog(`${src.n}: ${whoIt.n} +${+k[1] * n}/+${+k[2] * n} bis Zugende`); } }); // Shared Animosity, Goblin Piledriver, Muxus
+  if(/^double the number of \+1\/\+1 counters on each creature you control$/i.test(t)) return run(() => { const l = BOT.bf.filter(x => isCreature(x) && x.c > 0); l.forEach(x => botPlus(x, x.c)); botLog(`${src.n}: verdoppelt die +1/+1-Marken (${l.map(x => `${x.n} ${x.c}`).join(", ")})`); }); // Kalonian Hydra
+  if((k = t.match(/^create a number of (\d+\/\d+ [A-Za-z ]+?) creature tokens equal to this creature's power$/i))) return run(() => { const n = Math.max(0, power(src)); if(n) botTokens(k[1], Math.min(40, n)); }); // Krenko, Tin Street Kingpin
+  if((k = t.match(/^search your library for (a basic land card|up to two land cards), put (?:it|them) onto the battlefield tapped, then shuffle$/i))) return run(() => { const one = /^a/i.test(k[1]), have = new Set(BOT.bf.filter(isLand).flatMap(srcColors)); // Sword of the Animist, Primeval Titan
+    const l = BOT.library.filter(x => isLand(x) && (!one || /\bBasic\b/.test(x.type || ""))).sort((a, b) => srcColors(b).filter(x => !have.has(x)).length - srcColors(a).filter(x => !have.has(x)).length || srcColors(b).length - srcColors(a).length).slice(0, one ? 1 : 2);
+    l.forEach(x => { BOT.library.splice(BOT.library.indexOf(x), 1); x.tap = true; BOT.bf.push(x); }); BOT.library = shuffle(BOT.library); botLog(`${src.n}: ${l.map(x => x.n).join(", ") || "kein Land"} getappt ins Spiel`); });
+  if((k = t.match(/^exile (?:up to one )?target (creature )?card from a graveyard$/i))) return run(() => { const g = meTargetable() && S.gy.filter(x => !isLand(x) && (!k[1] || isCreature(x))).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(g){ moveCard(g.u, "ex"); botLog(`${src.n}: verbannt ${g.n} aus deinem Friedhof`); } });
+  if((k = t.match(/^(?:you )?gain (\d+) life for each attacking ([A-Z][a-z]+) you control$/i))) return run(() => { const n = +k[1] * (ev.atk || []).filter(x => typeMatch(x, k[2])).length; BOT.life += n; botLog(`${src.n}: erhält ${n} Leben`); }); // Dwynen
+  if((k = t.match(R("each player gets # rad counters?")))) return run(() => { const n = num(k[1]); BOT.rad = (BOT.rad || 0) + n; marksOf().RAD = (marksOf().RAD || 0) + n; botIds().filter(id => id !== BOT_ID).forEach(id => withBot(id, () => { BOT.rad = (BOT.rad || 0) + n; })); botLog(`${src.n}: jeder Spieler erhält ${n} Strahlungsmarken`); });
+  if((k = t.match(/^look at the top (\w+) cards of your library\. You may put an? ([A-Z][a-z]+) creature card from among them onto the battlefield\. Put the rest on the bottom of your library in a random order$/i))) return run(() => { // Ureni
+    const top = BOT.library.splice(0, nWord(k[1]) || 0), g = top.filter(x => /\bCreature\b/.test(x.type || "") && typeMatch(x, k[2])).sort((a, b) => threatScore(b) - threatScore(a))[0]; BOT.library.push(...shuffle(top.filter(x => x !== g)));
+    if(g){ g.sick = true; g.tap = false; BOT.bf.push(g); botEnterState(g); botLog(`${src.n}: ${g.n} kommt ins Spiel`); botEtb(g); } else botLog(`${src.n}: nichts gefunden`); });
   if((k = t.match(/^target (?:attacking )?creature (?:you control )?gets \+(\d+)\/\+(\d+) until end of turn$/i))) return run(() => { const x = BOT.bf.filter(y => isCreature(y) && !y.tap && (!y.sick || botHaste(y))).sort((a, b) => power(b) - power(a))[0]; if(x){ botPumpEot(x, +k[1], +k[2]); botLog(`${src.n}: ${x.n} +${k[1]}/+${k[2]} bis Zugende`); } });
   if(/^get (?:\{E\})+$/i.test(t)) return true; // Energie braucht die KI nicht
   if(/^untap all (?:nonland permanents|creatures) you control$/i.test(t)) return run(() => BOT.bf.filter(x => /creatures/i.test(t) ? isCreature(x) : !isLand(x)).forEach(x => { x.tap = false; }));
@@ -3315,6 +3350,8 @@ function botFx1(src, t, ev, dry){
   if((k = t.match(R("each player draws # cards?")))) return run(() => { const n = num(k[1]); botDraw(n); botFoes().forEach(id => { if(id === me.id) draw(n); else if(isBotId(id)) withBot(id, () => botDraw(n)); }); botLog(`${src.n}: jeder Spieler zieht ${n}`); });
   if((k = t.match(/^(surveil|scry) (\d+)$/i))) return run(() => botSurveil(src, +k[2], /surveil/i.test(k[1])));
   if(/^investigate$/i.test(t)) return run(() => botTokens("Clue", 1));
+  if((k = t.match(R("that player draws # cards?")))) return run(() => { const f = ev.pid, n = num(k[1]); if(f === me.id){ draw(n); botLog(`${src.n}: du ziehst ${n}`); } else if(isBotId(f)) withBot(f, () => botDraw(n)); }); // Forced Fruition
+  if(/^this creature deals damage to that player equal to the number of noncreature spells they've cast this turn$/i.test(t)) return run(() => { if(ev.pid && ev.pid !== BOT_ID) botHurt(ev.pid, ev.nthNc || 0, src); }); // Magebane Lizard
   if(/^untap (?:this creature|it)$/i.test(t)) return run(() => { if(self()) src.tap = false; });
   if(/^untap all lands you control$/i.test(t)) return run(() => BOT.bf.filter(isLand).forEach(x => { x.tap = false; }));
   if(/^discard your hand$/i.test(t)) return run(() => { const l = BOT.hand.filter(x => !x._imp); l.forEach(x => { BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); }); botLog(`${src.n}: wirft die Hand ab (${l.length})`); });
@@ -3347,6 +3384,7 @@ function botFxText(src, t, ev){
   }
   if(/\bthat (?:many|much)\b/i.test(t) && ev.much != null && !/deals that much damage to each creature/i.test(t)) t = t.replace(/\bthat (?:many|much)\b/gi, String(ev.much));
   if(/\bdamage equal to that creature's power to any target$/i.test(t) && ev.c){ const n = Math.max(0, power(ev.c)); if(!n) return ""; t = t.replace(/damage equal to that creature's power/i, `${n} damage`); } // Terror of the Peaks
+  if((m = t.match(/^(?:s?he|it|this creature) deals damage equal to the number of ([A-Za-z]+) you control to any target$/i))){ const n = BOT.bf.filter(x => typeMatch(x, botSing(m[1]))).length; if(!n) return ""; t = `this creature deals ${n} damage to any target`; } // Smaug
   if(/\bdamage equal to that spell's mana value\b/i.test(t) && ev.c){ const n = ev.c.cmc || 0; if(!n) return ""; t = t.replace(/damage equal to that spell's mana value/i, `${n} damage`); } // Thor
   if((m = t.match(/\bgain life equal to (?:that creature's|its) (toughness|power)\b/i)) && ev.c){ const n = Math.max(0, /tough/i.test(m[1]) ? tough(ev.c) : power(ev.c)); if(!n) return ""; t = t.replace(m[0], `gain ${n} life`); } // Righteous Valkyrie
   if((m = t.match(/\bgain (\d+) life for each spell you've cast this turn\b/i))) t = t.replace(m[0], `gain ${+m[1] * Math.max(1, ev.nth || 1)} life`); // Aetherflux Reservoir
@@ -3355,7 +3393,7 @@ function botFxText(src, t, ev){
 }
 function botFxParts(t){
   const out = []; let m0;
-  for(const s of t.split(/(?<=[.!]["”]?)\s+/)){ const q = s.replace(/\.$/, "").replace(/^(?:Then|If you do), /i, "").trim(); if(!q || /^(?:This ability triggers only once each turn|Do this only once each turn|You have no maximum hand size for the rest of the game|Until end of turn, you may (?:cast|play) (?:that card|those cards|it)|It has "[^"]+"?)$/i.test(q)) continue;
+  for(const s of t.split(/(?<=[.!]["”]?)\s+/)){ const q = s.replace(/\.$/, "").replace(/^(?:Then,? |If you do, )/i, "").trim(); if(!q || /^(?:This ability triggers only once each turn|Do this only once each turn|You have no maximum hand size for the rest of the game|Until end of turn, you may (?:cast|play) (?:that card|those cards|it)|It has "[^"]+"?)$/i.test(q)) continue;
     if(/^each player draws a card and loses 1 life$/i.test(q)){ out.push("each player draws a card", "each opponent loses 1 life", "you lose 1 life"); continue; } // Stormfist Crusader
     if((m0 = q.match(/^(this creature gets .+?) and (deals .+)$/i))){ out.push(m0[1], `this creature ${m0[2]}`); continue; } // Gandalf
     if(/^if this is the /i.test(q)){ out.push(q); continue; }
@@ -3371,13 +3409,16 @@ function botFx(src, text, ev, dry){
   else if((m = t.match(/^draw a card\. If you do, discard a card$/i))) t = "draw a card. discard a card"; // Jeskai Ascendancy (Plündern)
   else if((m = t.match(/^discard a card\. If you do, draw (a|two) cards?$/i))){ if(dry) return true; if(!BOT.hand.some(x => !x._imp && (isLand(x) || (x.cmc || 0) > BOT.bf.filter(isLand).length + 2))) return true; t = `discard a card. draw ${m[1]} card${m[1] === "a" ? "" : "s"}`; } // Artist's Talent
   const tx = botFxText(src, t, ev); if(tx === null) return false; if(!tx) return true; t = tx;
+  if((m = t.match(/^draw a card unless that player pays \{(\d+)\}$/i))){ if(dry) return true; botTax(src, ev.pid, +m[1], 1, "die KI zieht eine Karte", () => { botDraw(1); botLog(`${src.n}: zieht 1`); }); return true; } // Rhystic Study, Mystic Remora, Esper Sentinel
   if(/\b(?:may pay|unless|instead|choose|if you do)\b/i.test(t)) return !dry && botEtbTarget(src, t);
+  if(/^look at the top \w+ cards of your library\. /i.test(t)){ if(!botFx1(src, t, ev, true)) return !dry && botEtbTarget(src, t); if(!dry) botFx1(src, t, ev, false); return true; }
   const parts = botFxParts(t);
   if(parts.length && parts.every(p => botFx1(src, p, ev, true))){ if(!dry) parts.forEach(p => botFx1(src, p, ev, false)); return true; }
   return !dry && botEtbTarget(src, t);
 }
 /* Sonderfälle, die nicht in die Satzmuster passen */
 function botTrigSpecial(src, l, kind, ev){
+  if(kind === "odraw"){ const m = l.match(/that player may pay \{(\d+)\}\. If (?:the|that) player doesn't, you create a Treasure token/i); if(m){ botTax(src, ev.pid, +m[1], ev.n, "die KI erhält je ein Treasure", n => { botTokens("Treasure", n); }); return true; } } // Smothering Tithe
   if(kind === "upkeep" && /you lose 1 life for each burden counter on/i.test(l)){ const n = src.c || 0; if(n){ BOT.life -= n; botLog(`${src.n}: verliert ${n} Leben (Leben ${BOT.life})`); } return true; } // The One Ring
   if(kind === "main1" && /choose one or more —/i.test(l) && src.n === "Black Market Connections"){
     const t = noReminder(String(src.o || "")), f = BOT.life; if(!/Sell Contraband/.test(t)) return false;
@@ -3411,7 +3452,8 @@ function botTrig(kind, ev = {}){
       if(f.pro){ if(BOT.bf.includes(f.src)){ botPumpEot(f.src, 1, 1); botLog(`${f.src.n}: Prowess (+1/+1)`); } return; }
       if(/(?:triggers only once each turn|Do this only once each turn)/i.test(f.l)){ const o = `${BOT_ID}|${f.src.u}|${f.l.slice(0, 40)}`; if(BOT_TRIG_CNT.once[o]) return; BOT_TRIG_CNT.once[o] = 1; }
       const rk = `${BOT_ID}|${f.src.u}|${f.l.slice(0, 60)}`; ev._res = BOT_TRIG_CNT.res[rk] = (BOT_TRIG_CNT.res[rk] || 0) + 1;
-      if(!botTrigSpecial(f.src, f.l0, kind, ev)) botFx(f.src, f.t, ev); });
+      if(botTrigSpecial(f.src, f.l0, kind, ev)) return;
+      const rep = kind === "odraw" && !/draws their (?:second|third)/i.test(f.l) && !/only once each turn/i.test(f.l) ? Math.min(10, /except the first one/i.test(f.l) ? ev.late : ev.n) : 1; for(let i = 0; i < rep; i++) botFx(f.src, f.t, ev); });
     commit();
   } finally { BOT_TRIG_D--; }
   botScan();
@@ -3429,6 +3471,42 @@ function botToZone(c, zone){
   botToZone0(c, zone); if(BOT.ex.includes(c)) return;
   if(BOT_DEAD) BOT_DEAD.push(c);
   if(ev.cre || /\bPlaneswalker\b/.test(c.type || "")) botTrig("die", ev);
+}
+/* KI verbessern (16.12.2026, Paket 2): die KI reagiert auf ihre Gegner – ich (oder ein Mitspieler, eine andere KI) wirke einen Zauber, ziehe Karten, eine Kreatur tritt ein oder stirbt.
+   botsWatch sammelt die Ereignisse aus abilEvent und verrechnet sie gleich danach (setTimeout), damit mein laufender Schritt nicht unterbrochen wird; Ziehen wird zusammengefasst. */
+const BOT_WQ = []; let BOT_WT = null; const BOT_WCNT = {key:"", by:{}};
+function botsWatch(ev){
+  if(!ev || typeof S === "undefined" || !S || net.role === "client" || claudeOn() || !botAlive().length) return;
+  const k = ev.kind, own = k === "cast" || k === "youDraw" || ((k === "enter" || k === "die") && !ev.opp);
+  if(!own && !(ev.pid && (k === "oppCast" || k === "oppDraw" || ((k === "enter" || k === "die") && ev.opp)))) return;
+  const pid = own ? me.id : ev.pid, key = turnKey(); if(BOT_WCNT.key !== key){ BOT_WCNT.key = key; BOT_WCNT.by = {}; }
+  const n = BOT_WCNT.by[pid] = BOT_WCNT.by[pid] || {cast:0, nc:0, draw:0}, c = ev.c || null;
+  if(!botAlive().some(id => id !== pid && botOf(id).bf.length)) { if(k === "cast" || k === "oppCast"){ n.cast++; if(c && !/\bCreature\b/.test(c.type || "")) n.nc++; } else if(k === "youDraw" || k === "oppDraw") n.draw++; return; }
+  if(k === "cast" || k === "oppCast"){ if(!c || isLand(c)) return; n.cast++; const nc = !/\bCreature\b/.test(c.type || ""); if(nc) n.nc++; BOT_WQ.push({kind:"cast", c, pid, nth:n.cast, nthNc:nc ? n.nc : 0}); }
+  else if(k === "youDraw" || k === "oppDraw"){ n.draw++; const first = own ? TURN.active === me.id && n.draw === 1 && (TURN.phase || 0) <= 2 : !!ev.first; BOT_WQ.push({kind:"odraw", pid, nth:n.draw, first}); }
+  else { if(!c) return; BOT_WQ.push({kind:k, c, pid, own:false, cre:isCreature(c), p:Math.max(0, power(c))}); }
+  if(!BOT_WT) BOT_WT = setTimeout(botWatchFlush, 0);
+}
+function botWatchFlush(){
+  BOT_WT = null; const q = BOT_WQ.splice(0), draws = {}, list = [];
+  q.forEach(e => { if(e.kind !== "odraw"){ list.push(e); return; } const d = draws[e.pid]; if(d){ d.n++; d.nths.push(e.nth); if(!e.first) d.late++; } else list.push(draws[e.pid] = {kind:"odraw", pid:e.pid, n:1, nths:[e.nth], late:e.first ? 0 : 1}); });
+  list.forEach(e => botAlive().filter(id => id !== e.pid).forEach(id => withBot(id, () => { const b = `${BOT.life}|${BOT.bf.length}|${BOT.hand.length}|${BOT.gy.length}|${BOT_TRIG_CNT.n}`; botTrig(e.kind, {...e}); if(b !== `${BOT.life}|${BOT.bf.length}|${BOT.hand.length}|${BOT.gy.length}|${BOT_TRIG_CNT.n}`) botChanged(); })));
+}
+/* «unless that player pays {N}» / «that player may pay {N}»: ich werde gefragt (nur, wenn das Mana reicht), Mitspieler über eine Anfrage; eine andere KI zahlt nicht. Liefert, wie oft bezahlt wurde */
+async function taxAsk(src, cost, k, what){
+  const card = j => ({n:`${src} (Abgabe)`, mc:`{${cost * j}}`, cmc:0, type:"Ability", o:""}); let max = 0;
+  if(!(cost > 0)) return k;
+  for(let j = Math.min(k, 8); j >= 1; j--) if(LOOK.autoPay === false || playerPayPlan(card(j), 0).ok){ max = j; break; }
+  if(!max) return 0;
+  const j = await abilModal(src, (box, done) => { box.append(Object.assign(document.createElement("p"), {textContent:`${k > 1 ? `${k}-mal: ` : ""}{${cost}} zahlen? Sonst: ${what}.`})); const row = document.createElement("div"); row.className = "row";
+    for(let i = max; i >= 1; i--) if(i === max || i === 1 || max <= 4) row.append(btn(k > 1 ? `${i}-mal zahlen ({${cost * i}})` : `{${cost}} zahlen`, () => done(i), i === max ? "primary" : "small")); row.append(btn("Nicht zahlen", () => done(0), "small")); box.append(row); });
+  if(!j) return 0; if(!(await payFor(card(j)))) return 0; act(`zahlt {${cost * j}} (${src})`); commit(); return j;
+}
+function botTax(src, pid, cost, k, what, fn){
+  const id = BOT_ID, go = paid => { const left = k - (Math.max(0, Math.min(k, +paid || 0))); if(left > 0) withBot(id, () => { if(BOT.life <= 0) return; BOT_TRIG_D++; try{ fn(left); } finally { BOT_TRIG_D--; } botScan(); botChanged(); commit(); }); else withBot(id, () => botLog(`${src.n}: ${displayName(pid)} zahlt`)); };
+  if(pid === me.id) queued(async () => { go(await taxAsk(`${src.n} (${displayName(id)})`, cost, k, what)); });
+  else if(isBotId(pid)) go(0);
+  else requestOpp(pid, {kind:"taxPay", cost, k, what, src:`${src.n} (${displayName(id)})`}, 60000).then(r => go(r && r.paid));
 }
 function botHits(hits, victim){ (hits || []).filter(h => h.a && h.amount > 0).forEach((h, i) => botTrig("dmg", {c:h.a, much:h.amount, victim, pid:victim, first:i === 0, atk:(hits || []).map(y => y.a)})); }
 /* KI verbessern (10.12.2026): Sagas der KI – Kunde-Marke beim Eintreten und zu Beginn ihres ersten Hauptsegments, Kapitel mit einfachen Effekten (botSimpleFx), nach dem letzten Kapitel geopfert */
@@ -3909,6 +3987,22 @@ function botLordKw(c, k){
 }
 /* KI verbessern (30.11.2026): Massen-Pump (Overrun, Craterhoof-Hexereien) nur, wenn der Angriff dadurch tödlich wird */
 const OVERRUN_RE = /^Creatures you control get \+(\d+)\/\+(\d+)(?: and gain ([a-z ,]+?))? until end of turn\.?$/m;
+/* KI verbessern (16.12.2026): Exsanguinate («Each opponent loses X life. You gain life equal to the life lost this way.») – tödlich sofort, sonst ab X = 4 mit allem Mana;
+   Ad Nauseam – ab 14 Leben, deckt auf, bis sie 8 Leben oder 10 Handkarten hat; bei wenig Bibliothek nicht */
+const XDRAIN_RE = /^Each opponent loses X life\. You gain life equal to the life lost this way\.$/, ADNAUS_RE = /^Reveal the top card of your library and put that card into your hand\. You lose life equal to its mana value\. You may repeat this process any number of times\.$/;
+function botDrainNauseam(reserve = 0, lethalOnly = false){
+  const c = BOT.hand.find(x => !isPermanentType(x) && XDRAIN_RE.test(noReminder(String(x.o || "")).trim()) && !botCastLocked(x)), x = c ? botXMax(c) : 0;
+  if(c && x && !S.lifeLock && (x >= S.life || (!lethalOnly && x >= 4 && !reserve))){ c._xWant = x; const ok = botCastHeur(c, `X = ${x}`); delete c._xWant; if(ok) return true; }
+  if(lethalOnly) return false;
+  const a = BOT.hand.find(y => !isPermanentType(y) && ADNAUS_RE.test(noReminder(String(y.o || "")).trim()) && !botCastLocked(y) && castPlan(y)); if(!a || BOT.life < 14 || BOT.library.length < 15 || BOT.hand.length > 5) return false;
+  return botCastHeur(a, "zieht Karten für Leben");
+}
+function botDrainNauseamResolve(c){
+  const o = noReminder(String(c.o || "")).trim();
+  if(XDRAIN_RE.test(o)){ const n = c.lastX || 0; let g = 0; botFoes().forEach(id => { g += botHurt(id, n, c, true); }); BOT.life += g; botLog(`${c.n}: erhält ${g} Leben (Leben ${BOT.life})`); botChanged(); commit(); return true; }
+  if(ADNAUS_RE.test(o)){ let k = 0, l = 0; while(BOT.library.length > 5 && BOT.hand.length < 10 && BOT.life - (BOT.library[0].cmc || 0) >= 8){ const y = BOT.library.shift(); BOT.hand.push(y); BOT.life -= y.cmc || 0; l += y.cmc || 0; k++; if(BOT.life <= 10) break; } botLog(`${c.n}: ${k} Karten auf die Hand, verliert ${l} Leben (Leben ${BOT.life})`); botChanged(); commit(); return true; }
+  return false;
+}
 function botOverrun(){
   const cands = BOT.bf.filter(c => isCreature(c) && !c.tap && (!c.sick || botHaste(c)) && power(c) > 0 && !kwHas(c, "defender") && !auraNoAttack(c));
   if(!cands.length || botAttackLocked()) return false;
@@ -3998,6 +4092,7 @@ function botEmbalm(reserve = 0){
   BOT.bf.push(t); botEnterState(t); botLog(`${x.kind}: ${x.c.n} als Zombie-Token (${x.cost})`); botChanged(); return true;
 }
 function botDashEnd(){
+  BOT.bf.filter(x => x.eotSac).forEach(x => { botToZone(x, "gy"); botLog(`opfert ${x.n} (Kopie bis zum Endsegment)`); }); // Electroduplicate (KI verbessern 16.12.2026)
   (BOT.dashBack || []).forEach(e => { const c = BOT.bf.find(y => y.u === e.u); if(!c) return;
     if(e.kind === "Unearth"){ BOT.bf.splice(BOT.bf.indexOf(c), 1); delete c.dieEx; c.tkw = (c.tkw || []).filter(k => k !== "Haste"); BOT.ex.push(c); botLog(`${c.n} wird verbannt (${e.why || "Unearth"})`); return; }
     if(e.kind === "Dash"){ BOT.bf.splice(BOT.bf.indexOf(c), 1); c.tkw = (c.tkw || []).filter(k => k !== "Haste"); c.tap = false; delete c.pump; BOT.hand.push(c); botLog(`${c.n} kehrt auf die Hand zurück (Dash)`); }
@@ -4475,7 +4570,8 @@ const TUTOR_HAND_RE = /^Search your library for an? (card|artifact card|enchantm
 const TUTOR_TOP_RE = /^Search your library for an? (card|creature card|artifact or enchantment card|instant or sorcery card), (?:reveal it, )?then shuffle and put (?:that card|the card) on top\.(?: You lose (\d+) life\.)?$/;
 function tutorOf(c){
   if(!c || isPermanentType(c)) return null;
-  const lines = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !BOT_ADDL_RE.test(l));
+  const lines = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !BOT_ADDL_RE.test(l) && !/^Bargain$/.test(l));
+  if(lines.length === 1 && /^Search your library for a card, exile it face down, then shuffle\. If this spell was bargained, /.test(lines[0])) return {top:false, loss:0, want:x => !isLand(x)}; // Beseech the Mirror ohne Bargain (KI verbessern 16.12.2026)
   if(lines.length === 2 && /^Search your library for an? ([A-Z][a-z]+) card, reveal it, put it into your hand, then shuffle\.$/.test(lines[0]) && /^Delirium — If there are four or more card types among cards in your graveyard, instead search your library for any card, put it into your hand, then shuffle\.$/.test(lines[1])){ // Demonic Counsel (KI verbessern 13.12.2026)
     const ty = lines[0].match(/for an? ([A-Z][a-z]+) card/)[1], del = typeof BOT !== "undefined" && BOT && Array.isArray(BOT.gy) && new Set(BOT.gy.flatMap(x => cardTypesOf(x))).size >= 4;
     return {top:false, loss:0, want:x => !isLand(x) && (del || typeMatch(x, ty))}; }
@@ -4593,7 +4689,8 @@ function botWheelResolve(c, r){
 }
 /* KI verbessern (12.12.2026): Green Sun's Zenith / Finale of Devastation – grösste lohnende Kreatur mit Manawert ≤ X direkt ins Spiel; X nur so gross wie nötig (c._xWant) */
 function zenithOf(c){
-  if(!c || isPermanentType(c)) return null; const o = noReminder(String(c.o || "")).trim();
+  if(!c || isPermanentType(c)) return null; const o = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^(?:Convoke$|Harmonize )/.test(l)).join("\n");
+  if(/^Search your library for a creature card with mana value X or less, put it onto the battlefield, then shuffle\.$/.test(o)) return {green:false, toLib:false, gy:false}; // Chord of Calling, Nature's Rhythm (KI verbessern 16.12.2026)
   if(/^Search your library for a green creature card with mana value X or less, put it onto the battlefield, then shuffle\. Shuffle [^.]+ into its owner's library\.$/.test(o)) return {green:true, toLib:true, gy:false};
   if(/^Search your library and\/or graveyard for a creature card with mana value X or less and put it onto the battlefield\. If you search your library this way, shuffle\./.test(o)) return {green:false, toLib:false, gy:true};
   return null;
@@ -4667,6 +4764,7 @@ function heurMain2(){
   const myHand = S.hand.length;
   const reserveCards = heldInteraction().filter(c => !isFreeSpell(c));
   const reserve = myHand && reserveCards.length ? Math.min(...reserveCards.map(c => c.cmc || 1)) : 0;
+  if(botDrainNauseam(reserve, true)) return; // KI verbessern (16.12.2026)
   botRamp(reserve); // KI verbessern (04.12.2026)
   botAeRemoval(reserve); // KI verbessern (04.12.2026)
   botEntomb(reserve); // KI verbessern (13.12.2026)
@@ -4679,7 +4777,7 @@ function heurMain2(){
   let guard = 0;
   while(guard++ < 25){
     const avail = manaUnits().length;
-    const options = [...BOT.cz, ...BOT.hand].filter(c => !isLand(c) && !animateOf(c) && (isPermanentType(c) || (!isInstant(c) && (drawCount(c) || digOf(c) || impulseOf(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0) || tokenSpellOf(c))) )); // tokenSpellOf: KI verbessern (10.12.2026); faceOnly: KI verbessern (02.12.2026)
+    const options = [...BOT.cz, ...BOT.hand].filter(c => !isLand(c) && !animateOf(c) && !XDRAIN_RE.test(noReminder(String(c.o || "")).trim()) && (isPermanentType(c) || (!isInstant(c) && (drawCount(c) || digOf(c) || impulseOf(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0) || tokenSpellOf(c))) )); // tokenSpellOf: KI verbessern (10.12.2026); faceOnly: KI verbessern (02.12.2026)
     const cands = options.map(c => ({c, plan: castPlan(c, BOT.cz.includes(c) ? 2 * BOT.cmdCasts : 0)})).filter(x => x.plan && !x.plan.free);
     if(!cands.length) break;
     const noBoard = !BOT.bf.some(isCreature);
@@ -4700,7 +4798,7 @@ function heurMain2(){
   });
   botTutor(reserve); // KI verbessern (04.12.2026)
   botWheel(reserve); // KI verbessern (12.12.2026)
-  botZenith(reserve); botLivingDeath(reserve); botCopySpell(reserve); // KI verbessern (12.12.2026)
+  botZenith(reserve); botLivingDeath(reserve); botCopySpell(reserve); botDrainNauseam(reserve); // KI verbessern (12.12.2026)
   botPlaneswalkers(); // Nacht 29.11.2026
   botActivate(reserve);
   botCycle(reserve); // KI verbessern (01.12.2026)
@@ -5135,7 +5233,7 @@ async function botTurn(){
       attackers = (plan.attackers || []).map(id => BOT.bf.find(c => c.u === id)).filter(c => c && isCreature(c) && !c.tap && (!c.sick || botHaste(c)) && !kwHas(c, "defender"));
       atkTarget = attackers.length ? botPickTarget(attackers).d.id : me.id;
     } else {
-      botPlayLand(); heurPrecombat(); if(!BOT.endTurnNow) botTrig("combat", {}); const pk = botPickTarget(); attackers = pk.atk; atkTarget = pk.d.id;
+      botPlayLand(); heurPrecombat(); if(!BOT.endTurnNow){ botCopySpell(0, true); } if(!BOT.endTurnNow) botTrig("combat", {}); const pk = botPickTarget(); attackers = pk.atk; atkTarget = pk.d.id;
     }
     botChanged();
     if(BOT.endTurnNow) attackers = []; // Ultima beendet den Zug (KI verbessern 13.12.2026)
@@ -5144,7 +5242,8 @@ async function botTurn(){
     if(attackers.length && atkTarget === me.id) attackers = botPrisonTax(attackers); // Ghostly Prison (Nacht 24.11.2026)
     if(attackers.length){
       atkKeywords(attackers, false, atkTarget); // Exalted, Dethrone, Mentor (Nacht 05.12.2026)
-      if(atkTarget === me.id) botAtkTriggers(attackers); // Angriffs-Auslöser der KI (KI verbessern 15.12.2026)
+      botAtkTriggers(attackers); // Angriffs-Auslöser der KI (KI verbessern 15.12.2026; seit 16.12. auch gegen andere KI)
+      botTrig("attack", {atk:attackers, victim:atkTarget}); attackers.slice().forEach(c => botTrig("attack", {c, atk:attackers, victim:atkTarget})); // «Whenever you attack», «a Dragon you control attacks» (KI verbessern 16.12.2026)
       BOT.atkKey = turnKey(); // Angelic Arbiter (Nacht 06.12.2026)
       attackers.forEach(c => { if(!kwHas(c, "vigilance")) c.tap = true; });
       botChanged();
@@ -16282,6 +16381,7 @@ function abilEvent(ev, extraSrc){
   if(ev && ev.kind === "oppCast" && ev.pid && arbiterOn(ARBITER_ATK_RE)) setTimeout(() => arbiterLock(ev.pid, "atk"), 0); // Angelic Arbiter (Nacht 06.12.2026)
   if(ev && ev.kind === "attackedYou" && ev.pid && arbiterOn(ARBITER_CAST_RE)) setTimeout(() => arbiterLock(ev.pid, "cast"), 0); // «no opponent cast a spell since your last turn ended»
   if(ev && (ev.kind === "oppCast" || ev.kind === "oppDraw") && ev.pid && ev.nth == null){ const k = `${ev.kind}|${ev.pid}|${turnKey()}`; OPP_COUNT[k] = (OPP_COUNT[k] || 0) + 1; ev.nth = OPP_COUNT[k]; }
+  botsWatch(ev); // Auslöser der KI auf meine Aktionen (KI verbessern 16.12.2026)
   if(!abilAuto()) return;
   const srcs = S.bf.filter(c => !c.fd);
   if(Array.isArray(S.emblems) && S.emblems.some(e => e.eot && e.eot !== turnKey())) S.emblems = S.emblems.filter(e => !e.eot || e.eot === turnKey());
@@ -17248,6 +17348,7 @@ function receiveReq(m){
     });
     return;
   }
+  if(q.kind === "taxPay"){ const k = Math.max(1, Math.min(20, parseInt(q.k, 10) || 1)), cost = Math.max(1, Math.min(20, parseInt(q.cost, 10) || 1)); queued(async () => { reply({paid:await taxAsk(src, cost, k, String(q.what || "").slice(0, 80))}); }); return; } // Rhystic Study der KI (16.12.2026)
   if(q.kind === "gyBottom"){ const k = S.gy.length; S.library.push(...shuffle(S.gy)); S.gy = []; act(`legt ${k} Karten aus dem Friedhof unter die Bibliothek (${by}: ${src})`); commit(); reply({n:k}); return; }
   if(q.kind === "giveMe"){
     const c = S.bf.find(x => x.u === q.u);
@@ -18083,7 +18184,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.16-1";
+const APP_VERSION = "2026.12.16-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
