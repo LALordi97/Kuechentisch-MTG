@@ -1068,6 +1068,7 @@ function renderOpps(){
       ctl.append(btn("Einstellungen", openClaudeSettings, "small"), btn("KI entfernen", () => removeBot(id), "small"));
       p.querySelector(".phead").after(ctl);
     }
+    (Array.isArray(o.emb) ? o.emb : []).slice(0, 20).forEach(e => { if(!e || typeof e.o !== "string") return; const b = document.createElement("button"); b.className = "small"; b.textContent = "Emblem"; b.title = e.o.slice(0, 400); b.onclick = () => toast(`<b>${esc(String(e.n || "Emblem").slice(0, 80))}:</b> ${esc(e.o.slice(0, 400))}`, 10000); piles.append(b); }); // Embleme der KI (17.12.2026)
     [["gy","Friedhof"],["ex","Exil"],["cz","Kommando"]].forEach(([z,l]) => {
       const n = (o[z]||[]).length;
       const b = document.createElement("button"); b.className="small"; b.textContent = `${l} ${n}`;
@@ -2271,8 +2272,8 @@ const tough0 = c => (c.pumpBase ? c.pumpBase.t : (c.tgO ?? (goyfPT(c) || {}).t ?
 function botLog(text){ sendLog({from:botName(), text, sys:true}); }
 function botSay(text){ if(text && String(text).trim()) sendLog({from:botName(), text:String(text).trim().slice(0, 200), sys:false}); }
 function botPub(){
-  const strip = c => ({u:c.u, n:c.n, img:c.img, back:c.back, type:c.type, tap:c.tap, flip:false, c:c.c, tok:c.tok, x:c.x, y:c.y, void:!!c.void, valga: typeof c.valga === "string" ? c.valga : undefined, pw:c.pwO ?? c.pw, tg:c.tgO ?? c.tg, kw:[...(c.kw || []), ...(c.tkw || [])].slice(0, 10), mc:c.mc, cmc:c.cmc, cmdr: c.cmdr ? true : undefined});
-  return {name: botName() + (BOT.deckName ? " · " + BOT.deckName : "") + (claudeOn() ? " (Claude)" : ""), initiative: !!BOT.initiative, monarch: !!BOT.monarch, life:BOT.life, poison:BOT.poison, turn:BOT.turn,
+  const strip = c => ({u:c.u, n:c.n, img:c.img, back:c.back, type:c.type, tap:c.tap, flip:false, c:c.c, tok:c.tok, x:c.x, y:c.y, void:!!c.void, valga: typeof c.valga === "string" ? c.valga : undefined, pw:c.pwO ?? c.pw, tg:c.tgO ?? c.tg, kw:[...(c.kw || []), ...(c.tkw || [])].slice(0, 10), mc:c.mc, cmc:c.cmc, cmdr: c.cmdr ? true : undefined, chosen: typeof c.chosen === "string" ? c.chosen.slice(0, 60) : undefined});
+  return {emb:(BOT.emb || []).slice(0, 20).map(e => ({n:e.n, o:e.o})), name: botName() + (BOT.deckName ? " · " + BOT.deckName : "") + (claudeOn() ? " (Claude)" : ""), initiative: !!BOT.initiative, monarch: !!BOT.monarch, life:BOT.life, poison:BOT.poison, turn:BOT.turn,
     handN:BOT.hand.length, libN:BOT.library.length, bf:BOT.bf.map(strip), gy:BOT.gy.map(strip), ex:BOT.ex.map(strip), cz:BOT.cz.map(strip)};
 }
 function injectBot(){
@@ -4318,6 +4319,7 @@ function botPlayLand(){
 }
 /* KI verbessern (01.12.2026): bleibende Karten der KI, die getappt oder mit +1/+1-Marken ins Spiel kommen */
 function botEnterState(c){
+  if(!c.chosen && !claudeOn() && /^As [^,\n]+ enters, choose a card name\.?$|^As [^,\n]+ enters, (?:look at an opponent's hand, then )?choose (?:any|a nonland) card name\.?$/m.test(String(c.o || ""))) botChooseName(c); // Pithing Needle, Disruptor Flute (KI verbessern 17.12.2026)
   if(/^As [^,\n]+ enters, choose a creature type\.?$/m.test(String(c.o || "")) && !c.chosen){ const ty = botBestType(c); if(ty){ c.chosen = ty; botLog(`${c.n}: Kreaturentyp ${ty}`); } } // KI verbessern (17.12.2026)
   botSpeedStart(c); // KI-Geschwindigkeit (06.12.2026)
   botSagaEnter(c); // KI verbessern (10.12.2026)
@@ -4987,6 +4989,12 @@ function botRebound(){
 /* KI verbessern (13.12.2026): Second Harvest (ab drei eigenen Token), Pact of the Serpent (auf sich selbst, häufigster Kreaturentyp, X ≥ 2) */
 const HARVEST_RE = /^For each token you control, create a token that's a copy of that permanent\.$/;
 const PACT_SERPENT_RE = /^Choose a creature type\. Target player draws X cards and loses X life, where X is the number of creatures they control of the chosen type\.$/;
+/* Kartenname für Pithing Needle, Disruptor Flute: meine beste offen liegende Karte mit aktivierter Fähigkeit (ohne Manafähigkeiten), sonst mein Commander */
+function botChooseName(c){
+  const act = x => isPwOnly(x) || noReminder(String(x.o || "")).split("\n").some(l => /^[^"•]{1,60}: /.test(l) && !/: Add /.test(l) && !/^(?:Equip|Crew|Choose|When|At )/.test(l));
+  const l = S.bf.filter(x => !x.fd && !x.tok && act(x)).sort((a, b) => threatScore(b) - threatScore(a)), t = l[0] || (S.cz || []).find(x => act(x)) || (S.cz || [])[0]; if(!t){ botLog(`${c.n}: nennt keine Karte von dir`); return; }
+  c.chosen = t.n; botLog(`${c.n}: nennt ${t.n}`);
+}
 /* häufigster Kreaturentyp im ganzen Deck der KI (Herald's Horn, Vanquisher's Banner, Kindred Discovery …) */
 function botBestType(src){
   const n = {}; [BOT.bf, BOT.hand, BOT.library, BOT.gy, BOT.cz].forEach((z, i) => (z || []).forEach(x => { if(x === src || x.tok || !/\bCreature\b/.test(x.type || "")) return; new Set(creatureTypesOf(x)).forEach(t => { if(/^[A-Z]/.test(t)) n[t] = (n[t] || 0) + (i < 2 ? 1.5 : 1); }); }));
@@ -17363,7 +17371,7 @@ async function payAbilityCost(c, cost0, opts = {}){
 async function activateAbility(c, ab){
   if(maxSpeedLine(c, ab.line || ab.text) && !maxSpeed()){ toast(`<b>${esc(c.n)}:</b> diese Fähigkeit gilt erst bei Max speed (Geschwindigkeit ${S.speed || 0} von 4).`); return; } // Nacht 05.12.2026
   const red = String(ab.text || "").match(/This ability costs \{(\d+)\} less to activate for each ([^.]+)/i);
-  { const fl = [S, ...Object.values(others)].flatMap(o => Array.isArray(o && o.bf) ? o.bf : []).find(x => x && !x.fd && x.chosen && (x.n === "Disruptor Flute" || /Activated abilities of sources with the chosen name can't be activated/i.test(x.o || "")) && x.chosen.toLowerCase() === String(c.n).toLowerCase());
+  { const fl = [S, ...Object.values(others)].flatMap(o => Array.isArray(o && o.bf) ? o.bf : []).find(x => x && !x.fd && x.chosen && (x.n === "Disruptor Flute" || x.n === "Pithing Needle" || /Activated abilities of sources with the chosen name can't be activated/i.test(x.o || "")) && x.chosen.toLowerCase() === String(c.n).toLowerCase());
     if(fl){ toast(`<b>${esc(fl.n)}:</b> Fähigkeiten von ${esc(c.n)} können nicht aktiviert werden (ausser Mana-Fähigkeiten).`); return; } }
   { const lk = S.bf.includes(c) ? actLockBy(c) : null; if(lk){ toast(`<b>${esc(lk)}:</b> aktivierte Fähigkeiten von ${esc(c.n)} sind gesperrt.`); return; } }
   if(c.detainBy){ toast(`<b>${esc(c.n)}</b> ist festgehalten (Detain): keine aktivierten Fähigkeiten bis zum nächsten Zug von ${esc(oppByPid(c.detainBy))}.`); return; }
@@ -18905,7 +18913,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.17-3";
+const APP_VERSION = "2026.12.17-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
