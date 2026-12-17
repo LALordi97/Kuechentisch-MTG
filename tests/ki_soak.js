@@ -1,4 +1,5 @@
 // Belastungstest: 3 KI mit echten Top-Decks (Text aus oracle_decks.json), ich passe nur. Sucht Abstürze.
+// (LOG=1 zeigt das ganze Protokoll)
 // Aufruf: cd tests && node ki_soak.js ../index.html <Format, z. B. cEDH|Modern|"Bracket 4"> <Runden> <Seed>  (dauert einige Minuten; meldet «KEINE FEHLER» oder die Fehler mit Anzahl)
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 const [,, file, fmt = 'cEDH', rounds = '12', seed = '1'] = process.argv;
@@ -40,7 +41,7 @@ let s = +seed; const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; re
   }
   console.log('Runden:', myTurns, '| Leben:', ev('botIds().map(id => BOTS[id].life).join("/")'), '| Länder:', ev('botIds().map(id => BOTS[id].bf.filter(isLand).length).join("/")'), '| bleibende Karten:', ev('botIds().map(id => BOTS[id].bf.length).join("/")'));
   console.log('Dialoge:', [...TT].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => n + '× ' + k).join(' | ')); console.log('Iterationen-Ende, TURN:', ev('JSON.stringify(TURN)'));
-  console.log('Log:\n  ' + [...d.querySelectorAll('#log > div')].slice(-14).map(x => x.textContent).join('\n  '));
+  console.log('Log:\n  ' + [...d.querySelectorAll('#log > div')].slice(process.env.LOG ? 0 : -14).map(x => x.textContent).join('\n  '));
   console.log('Status:', ev('JSON.stringify({botBusy: typeof botBusy !== "undefined" ? botBusy : null, q: typeof BOTQ_N !== "undefined" ? BOTQ_N : null, modal: !document.querySelector("#modal").hidden})'));
   if(!errs.size) console.log('KEINE FEHLER'); else for(const [k, n] of errs) console.log(`${n}× ${k}`);
   process.exit(0);

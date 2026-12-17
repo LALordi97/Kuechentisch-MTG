@@ -1,0 +1,32 @@
+// Zeigt, welche ausgelösten Fähigkeiten (Zeilen «When/Whenever/At …» und Saga-Kapitel) der Karten in oracle_decks.json die KI nicht versteht, nach Häufigkeit in den Decks (decks/*.txt).
+// Aufruf: node ki_cover.js [Anzahl] [act]   («act»: aktivierte Fähigkeiten, Planeswalker und Saga-Kapitel statt Auslöser)   (KI verbessern, 17.12.2026)
+const {JSDOM} = require('jsdom'); const fs = require('fs'), path = require('path');
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
+const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
+const w = dom.window, d = w.document, ev = c => w.eval(c), wait = ms => new Promise(r => setTimeout(r, ms));
+const cards = JSON.parse(fs.readFileSync(path.join(__dirname, 'oracle_decks.json'), 'utf8')), freq = {};
+const dir = path.join(__dirname, '..', 'decks'); fs.readdirSync(dir).filter(f => /\.txt$/.test(f)).forEach(f => { let seen = new Set(); const flush = () => { seen.forEach(n => { freq[n] = (freq[n] || 0) + 1; }); seen = new Set(); }; fs.readFileSync(path.join(dir, f), 'utf8').split('\n').forEach(l => { if(/^###/.test(l)) flush(); const m = l.trim().match(/^(?:SB:\s*)?\d+x?\s+(.+)$/); if(m) seen.add(m[1].trim().toLowerCase()); }); flush(); });
+(async () => {
+  d.querySelector('#lName').value = 'Test'; d.querySelector('#lSolo').click(); await wait(30); ev('closeModal()');
+  ev('startBot("Test", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})))'); ev('injectBot(); commit()'); await wait(30);
+  // hört die KI diesen Auslöser überhaupt? (botTrigText mit nachsichtigen Beschreibungen)
+  w.eval(`window.__heard = function(c, l){ const f0 = botDescFits, f1 = botWithFits; botDescFits = () => true; botWithFits = () => true; try{ const y = newCard({n:"X", type:"Token Creature — Elf", o:"", pw:2, tg:2, img:null}); y.tok = true; c.eq = y.u; const A = [y, y, y, y, y]; c.chosen = "Elf"; y.cmc = 3;
+    const evs = []; ["bot", me.id].forEach(pid => [1, 2, 3].forEach(nth => [c, y].forEach(x => evs.push({c:x, pid, nth, nthNc:nth, own:pid === "bot", cre:true, eqs:[c], first:true, atk:A, nths:[nth], late:1, n:1, much:1}, {c:x, pid, own:pid === "bot", up:nth === 1, lib:true, phase:["upkeep", "draw", "end"][nth - 1], n:1, much:1}, {pid, nth, nthNc:nth, own:pid === "bot", atk:A, nths:[nth], late:1, n:1, much:1}))));
+    const kinds = window.__KINDS || ["cast", "enter", "die", "dmg", "attack", "odraw", "draw", "upkeep", "end", "combat", "main1", "life", "disc", "sac", "leave", "gyin", "gyout", "ophase", "ctr", "prolif", "crime", "main2"];
+    return kinds.some(k => evs.some(e => { y.tap = true; if(k === "enter" && e.own && !BOT.bf.includes(y)) BOT.bf.push(y); if(!e.own) BOT.bf = BOT.bf.filter(z => z !== y); try{ return !!botTrigText(c, l, k, {...e, kind:k}); }catch(x){ return false; } })); } finally { botDescFits = f0; botWithFits = f1; } };`);
+  w.eval(`window.__cov = function(c){ const out = []; withBot("bot", () => { BOT.bf = [c]; botTrigLines(c).forEach(l0 => { const l = botNorm(c, l0); let t = null;
+    const kinds = ["cast", "enter", "die", "dmg", "attack", "odraw", "draw", "upkeep", "end", "combat", "main1"];
+    const m = l.match(/^(?:When|Whenever) this creature (?:enters|enters or (?:attacks|dies)|attacks|dies|leaves the battlefield|enters and whenever [^,]+)(?: the battlefield)?, (.+)$/i); if(m) t = m[1];
+    if(!t){ const i = l.indexOf(", "); t = null; for(let j = i; j > 0 && !t; j = l.indexOf(", ", j + 1)) { const r = l.slice(j + 2); if(botFx(c, r, {kind:"x", c, pid:"bot", much:1}, true)) t = r; } if(!t){ out.push(l0); return; } if(!window.__heard(c, l)) out.push("UNGEHÖRT " + l0); return; }
+    if(!botFx(c, t, {kind:"self", c, pid:"bot", much:1}, true) && !(/enters/.test(l) && etbRemoval(c))){ let y = false; try{ y = botEtbTarget(c, t.replace(/\\.$/, "")); }catch(e){} if(!y) out.push(l0); } }); }); return out; }`);
+  w.eval(`window.__act = function(c){ const out = []; withBot("bot", () => { BOT.bf = [c]; const dry = t => { const n = botNorm(c, t.replace(/ ?Activate only as a sorcery\\.?$/i, "").replace(/\\.$/, "")); try{ return !!botFx(c, n, {kind:"act", c, pid:"bot"}, true); }catch(e){ return false; } };
+    if(/Planeswalker/.test(c.type || "")){ botPwAbilities(c).forEach(a => { const f = botPwEffect(c, a); if(!removalOf({n:c.n, o:a.text}) && !f.dr && !f.bf && !f.tk && !dry(a.text)) out.push(a.line); }); return; }
+    if(/Saga/.test(c.type || "")){ const {ch} = botSagaChapters(c); Object.entries(ch).forEach(([n, t]) => { if(!dry(t) && !t.replace(/\\.$/, "").split(/\\.\\s+/).every(x => botSimpleTest(x))) out.push(n + " — " + t); }); return; }
+    const ok = new Set(); botActAbilities(c).forEach(a => { const f = botPwEffect(c, a); if(removalOf({n:c.n, o:a.text}) || f.dr || f.bf || f.tk || (BOT_ACT_RE.test(a.text) && dry(a.text))) ok.add(a.text.trim()); });
+    noReminder(String(c.o || "")).split("\\n").forEach(l => { const m = l.trim().match(/^((?:\\{[^}]+\\}|Sacrifice|Pay|Discard|Tap|Exile|Remove|Return|Mill)[^:"•]*): (.+)$/); if(!m || /^Add\\b/.test(m[2]) || /^(?:Equip|Crew)/.test(l) || ok.has(m[2].trim())) return;
+      if(/^(?:\\{[^}]+\\}(?:, )?)*(?:Discard a card, )?Sacrifice this (artifact|token|land|enchantment)$/i.test(m[1]) && (dry(m[2]) || /nonbasic land|graveyard|next turn's upkeep/.test(m[2]))) return; if(/Pay 1 life, Sacrifice this land|Sacrifice this land$/.test(m[1]) && /Search your library/.test(m[2])) return;
+      out.push(l.trim()); }); }); return out; }`);
+  const known = new Set(); const src = html; let n = 0, all = 0; const rows = [];
+  for(const [nm, type, o, mc, cmc] of cards){ const f = freq[nm.toLowerCase()] || freq[nm.split(' // ')[0].toLowerCase()] || 0; w.__c = ev('newCard')({n:nm, type, o, mc, cmc, pw:2, tg:2, img:null}); let r = []; try{ r = ev(process.argv[3] === 'act' ? 'window.__act(window.__c)' : 'window.__cov(window.__c)'); }catch(e){ console.log('ERR', nm, e.message); } if(r.length){ n++; rows.push([f, nm, type, r]); } all++; }
+  rows.sort((a, b) => b[0] - a[0]); rows.slice(0, +process.argv[2] || 60).forEach(r => console.log(`${r[0]} ${r[1]}${src.includes(r[1].split(',')[0]) ? ' *' : ''}: ${r[3].join(' | ').slice(0, 330)}`)); console.log(`${n} von ${all} Karten mit unverstandenen Auslösern (* = Name kommt in index.html vor, vielleicht Sonderfall)`); process.exit(0);
+})();
