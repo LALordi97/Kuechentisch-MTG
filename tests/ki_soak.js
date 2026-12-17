@@ -30,7 +30,9 @@ let s = +seed; const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; re
   ev('useBot("bot"); saveBot(); TURN.active = null; botChanged(); applyTurn({active:me.id, n:1, starter:me.id})'); await wait(100);
   console.log('Decks:', ev('botIds().map(id => BOTS[id].deckName + " (" + (BOTS[id].library.length + BOTS[id].hand.length + BOTS[id].cz.length) + ")").join(", ")'));
   let myTurns = 0; const TT = new Map();
+  let lastT = '', lastAt = Date.now();
   for(let i = 0; i < 4000 && myTurns < +rounds; i++){
+    { const t = ev('JSON.stringify(TURN) + document.querySelectorAll("#log > div").length'); if(t !== lastT){ lastT = t; lastAt = Date.now(); } else if(Date.now() - lastAt > 5000 && /gewinnt das Spiel, Lukas|Lukas hat -?\d+ Leben und verliert/.test([...d.querySelectorAll('#log > div')].slice(-60).map(x => x.textContent).join('\n'))){ console.log('Ich bin ausgeschieden – Partie zu Ende'); break; } else if(Date.now() - lastAt > 40000){ note('STILLSTAND: 40 Sekunden ohne Änderung, ' + ev('JSON.stringify(TURN)') + ' Leben ' + ev('[S.life, ...botIds().map(id => id + ":" + BOTS[id].life)].join("/")') + ' busy ' + ev('botBusy') + ' modal ' + (($('#modalBox h2') || {}).textContent || '-')); break; } } // Spiel steht (17.12.2026)
     ev('if(S.life < 500) S.life = 999');
     if(!$('#modal').hidden){ const bs = [...d.querySelectorAll('#modalBox button')]; const b = bs.find(b => /Blocker bestätigen|Nicht blocken|Keine Blocker|^Später$|^OK$|^Nein|^Abbrechen|^Erledigt|^Weiter|^Fertig|^Kein|^Überspringen|nicht zahlen|^Bestätigen/.test(b.textContent.trim())) || bs[bs.length - 1];
       const h = (d.querySelector('#modalBox h2') || {}).textContent || '?'; const kk = h.slice(0, 60) + ' → ' + (b ? b.textContent.trim().slice(0, 30) : '-'); TT.set(kk, (TT.get(kk) || 0) + 1);
