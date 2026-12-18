@@ -70,6 +70,17 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   { const a = mine('Bär', 2, 2), f = mine('Vogel', 1, 1, {kwc:['flying']}); w.__p = pl('Celestine Reef');
     check(!ev('attackEligible()').includes(a) && ev('attackEligible()').includes(f), 'Celestine Reef: Bär greift nicht an, Vogel mit Fliegen schon'); }
 
+  // Stairs to Infinity: kein Handkartenlimit, Wurf → ziehen, Chaos → oberste Karte des Ebenen-Decks ansehen, Phänomen unter das Deck
+  { w.__p = pl('Stairs to Infinity'); check(ev('planeAuto(window.__p)'), 'Stairs to Infinity automatisch');
+    start([pl('Stairs to Infinity'), pl('Mutual Epiphany'), pl('Krosa')]);
+    ev('BOT.hand = Array(9).fill(0).map(() => newCard({n:"Island", type:"Basic Land — Island", o:""})); botDiscard7()'); check(ev('BOT.hand.length') === 9, `Stairs: die KI behält 9 Handkarten (${ev('BOT.hand.length')})`);
+    ev('S.hand = Array(9).fill(0).map(() => newCard({n:"Swamp", type:"Basic Land — Swamp", o:""}))'); const pr = ev('handSizeCleanup()'); await wait(100); check(!open(), 'Stairs: ich muss nicht abwerfen'); await pr;
+    ev('S.hand = []; PC.peek = top => !!top.phen; PC.roll = () => 0'); const pr2 = ev('planarRoll()'); await wait(300); await drain(); await pr2; await wait(200); await drain();
+    check(S().hand.length === 1, `Stairs: Wurf → ich ziehe eine Karte (${S().hand.length})`);
+    check(ev('S.pc.deck.map(p => p.n).join()') === 'Krosa,Mutual Epiphany', `Stairs: Chaos → Phänomen oben kommt unter das Deck (${ev('S.pc.deck.map(p => p.n).join()')})`);
+    ev('TURN.active = BOT_ID; S.pc.rolls = 0; S.pc.rollKey = null; S.pc.deck = [S.pc.deck[1], S.pc.deck[0]]'); await ev('botPlanarRoll()'); await wait(100);
+    check(ev('S.pc.deck.map(p => p.n).join()') === 'Krosa,Mutual Epiphany', `Stairs: auch die KI legt das Phänomen unter das Deck (${ev('S.pc.deck.map(p => p.n).join()')})`); ev('TURN.active = me.id; delete PC.peek'); }
+
   // die KI würfelt: Chaos auf The Fourth Sphere → die KI erhält den Zombie, ich nicht
   start([pl('The Fourth Sphere'), pl('Spectrox Mines'), pl('Krosa')]);
   { ev('TURN.active = BOT_ID; PC.roll = () => 0'); const r = await ev('botPlanarRoll()'); await wait(100); await drain();
