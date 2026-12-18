@@ -5969,6 +5969,7 @@ async function botTurn(){
     }
     botChanged();
     if(BOT.endTurnNow) attackers = []; // Ultima beendet den Zug (KI verbessern 13.12.2026)
+    if(attackers.length > 1 && planeOneAtk()){ attackers = [attackers.slice().sort((x, y) => atkDmg(y) - atkDmg(x))[0]]; botLog(`greift nur mit ${attackers[0].n} an (Astral Arena)`); } // Planechase (Zweig nacht/2026-12-18)
     { const lk = attackers.length && botAttackLocked(); if(lk){ botLog(`darf nicht angreifen (${lk.src})`); attackers = []; } }
     if(attackers.length && atkTarget === me.id && attackers.some(c => c.vow && c.vowBy === me.id)){ const v = attackers.filter(c => c.vow && c.vowBy === me.id); attackers = attackers.filter(c => !v.includes(c)); botLog(`${v.map(c => c.n).join(", ")} greift nicht an (Gelöbnismarke)`); } // Promise of Loyalty (Nacht 28.11.2026)
     if(attackers.length && atkTarget === me.id) attackers = botPrisonTax(attackers); // Ghostly Prison (Nacht 24.11.2026)
@@ -6259,6 +6260,7 @@ function nextBlock(){
       used.add(s.value);
       const b = S.bf.find(c => c.u === s.value); if(b) blocks.set(s.dataset.a, b);
     }
+    if(used.size > 1 && planeOneBlk()){ err.textContent = "Astral Arena: Höchstens eine Kreatur kann blocken."; return; } // Planechase (Zweig nacht/2026-12-18)
     closeModal(); blockOpen = false;
     if(job.keepIf) attackers.splice(0, attackers.length, ...attackers.filter(job.keepIf));
     const shield = natureShields(attackers, blocks);
@@ -6315,6 +6317,7 @@ function openAttackDialog(preTarget){
 /* Angriff ausführen (aus dem Dialog oder per Mindslaver-Befehl) */
 async function declareAttack(chosen, def){
   const attackers = S.bf.filter(c => chosen.has(c.u)); if(!attackers.length) return;
+  if(attackers.length > 1 && planeOneAtk()){ toast("Astral Arena: Höchstens eine Kreatur kann angreifen."); return; } // Planechase (Zweig nacht/2026-12-18)
   { const al = attackers.length > 1 && attackers.find(c => !c.noAb && ALONE_RE.test(noReminder(c.o || ""))); if(al){ toast(`<b>${esc(al.n)}</b> kann nur allein angreifen.`); return; } } // Master of Cruelties (Nacht 05.12.2026)
   attackers.forEach(c => { if(!kwHas(c, "vigilance")){ c.tap = true; tapEvent(c); } });
   closeModal();
@@ -6542,6 +6545,7 @@ function botChooseBlocks(attackers){
     if(!pick && ((remaining >= BOT.life && !infA(a)) || ((BOT.poison || 0) + remPoison >= 10 && (toxicN(a) > 0 || infA(a))))) pick = [...opts].sort((x, y) => (saved(y) - saved(x)) || (threatScore(x) - threatScore(y)))[0];
     if(pick){ blocks.set(a.u, pick); free.splice(free.indexOf(pick), 1); if(infA(a)) remPoison -= saved(pick); else remaining -= saved(pick); if(!kwHas(a, "trample")) remPoison -= toxicN(a); }
   });
+  if(blocks.size > 1 && planeOneBlk()){ const best = [...blocks.keys()].map(u => attackers.find(a => a.u === u)).filter(Boolean).sort((x, y) => atkDmg(y) - atkDmg(x))[0]; const keep = best && blocks.get(best.u); blocks.clear(); if(keep) blocks.set(best.u, keep); } // Astral Arena (Zweig nacht/2026-12-18)
   return blocks;
 }
 /* --- Reaktion auf Zauber (Gegenzauber) --- */
@@ -7374,6 +7378,9 @@ const PLANE_ALL_PT_RE = /^All creatures get \+(\d+)\/\+(\d+)(?: and have ([a-z ,
 const PLANE_LESS_RE = /^((?:white|blue|black|red|green|colorless|creature|artifact|enchantment|instant|sorcery|planeswalker|legendary)(?: (?:creature|artifact|enchantment))?) spells cost \{(\d+)\} less to cast\.?$/i;
 function planeNoBlock(c){ if(!c) return false; return planeAll().some(x => { const o = noReminder(x.o || ""); let m; return /^Creatures can't block\.?$/im.test(o) || ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]); }); }
 function planeNoAttack(c){ if(!c) return false; return planeAll().some(x => { const o = noReminder(x.o || ""); let m; return ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]) || (/^Creatures without flying or islandwalk can't attack\.?$/im.test(o) && !kwHas(c, "flying") && !kwHas(c, "islandwalk") && !/\bislandwalk\b/i.test(c.o || "")); }); }
+/* Astral Arena: «No more than one creature can attack/block each combat» (Zweig nacht/2026-12-18) */
+function planeOneAtk(){ return planeAll().some(x => /^No more than one creature can attack each combat\.?$/im.test(noReminder(x.o || ""))); }
+function planeOneBlk(){ return planeAll().some(x => /^No more than one creature can block each combat\.?$/im.test(noReminder(x.o || ""))); }
 function planeAllBoost(c){
   const r = {p:0, t:0}; if(!c || !isCreature(c)) return r;
   planeAll().forEach(x => { const o = noReminder(x.o || ""); let m;
@@ -7402,7 +7409,7 @@ async function planeFetch(onProg){
 function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
-const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
+const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^No more than one creature can (?:attack|block) each combat\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */

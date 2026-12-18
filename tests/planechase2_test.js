@@ -25,7 +25,7 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
 
   // Prüfung: Ebenen mit bekannten Dauereffekten gelten jetzt als automatisch, Tazeem («Creatures can't block») weiterhin nicht
   for(const n of ['Krosa', 'Gavony', 'Onakke Catacomb', 'Megaflora Jungle']){ w.__p = pl(n); check(ev('planeAuto(window.__p)'), `${n} automatisch`); }
-  w.__p = pl('Astral Arena'); check(!ev('planeAuto(window.__p)'), 'Astral Arena («No more than one creature can attack each combat») nicht automatisch');
+  w.__p = pl('Kessig'); check(!ev('planeAuto(window.__p)'), 'Kessig («Prevent all combat damage …») nicht automatisch');
   w.__p = pl('The Fourth Sphere'); check(ev('planeAuto(window.__p)'), 'The Fourth Sphere weiterhin automatisch');
 
   // Krosa: alle Kreaturen +2/+2 – meine und die der KI
