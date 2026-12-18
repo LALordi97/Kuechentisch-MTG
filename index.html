@@ -2248,7 +2248,7 @@ const isPermanentType = c => /\b(Creature|Artifact|Enchantment|Planeswalker|Batt
 const isInstant = c => /\bInstant\b/.test(c.type || "") || /\bFlash\b/i.test((c.o || "").split("\n")[0]);
 const kwHas = (c, k) => !(c.tkwOff && c.tkwOff.includes(k)) && !(k === "flying" && typeof hammerLoses === "function" && hammerLoses(c)) && kwHas0(c, k);
 const attachKw = (c, k) => typeof S !== "undefined" && S && Array.isArray(S.bf) && !!c && !!c.u && attachPool().some(x => x.eq === c.u && x !== c && (() => { const m = String(x.o || "").match(/(?:Enchanted|Equipped) creature (?:gets [+-]\d+\/[+-]\d+(?: for each \+1\/\+1 counter on this Aura)? and )?has ([a-z ,]+?)(?: and ward \{\d+\})?(?:\.|$)/im); return !!m && m[1].split(/,\s*(?:and\s+)?|\s+and\s+/).map(s => s.trim().toLowerCase()).includes(k); })());
-const kwHas0 = (c, k) => (c.kwc || []).includes(k) || (c.ntkw || []).includes(k) || tribalKw(c, k) || (typeof nightKw === "function" && nightKw(c, k)) || (typeof night21Kw === "function" && night21Kw(c, k)) || (typeof night22Kw === "function" && night22Kw(c, k)) || (typeof night23Kw === "function" && night23Kw(c, k)) || (typeof night24Kw === "function" && night24Kw(c, k)) || (typeof night26Kw === "function" && night26Kw(c, k)) || (typeof night27Kw === "function" && night27Kw(c, k)) || (typeof night28Kw === "function" && night28Kw(c, k)) || (typeof night30Kw === "function" && night30Kw(c, k)) || (typeof night01Kw === "function" && night01Kw(c, k)) || (typeof night02Kw === "function" && night02Kw(c, k)) || (typeof night03Kw === "function" && night03Kw(c, k)) || (typeof night04Kw === "function" && night04Kw(c, k)) || (typeof night09Kw === "function" && night09Kw(c, k)) || (typeof botLordKw === "function" && botLordKw(c, k)) || (typeof speedKw === "function" && speedKw(c, k)) || (typeof botSpeedKw === "function" && botSpeedKw(c, k)) ||
+const kwHas0 = (c, k) => (c.kwc || []).includes(k) || (c.ntkw || []).includes(k) || tribalKw(c, k) || (typeof planeAllKw === "function" && planeAllKw(c, k)) || (typeof nightKw === "function" && nightKw(c, k)) || (typeof night21Kw === "function" && night21Kw(c, k)) || (typeof night22Kw === "function" && night22Kw(c, k)) || (typeof night23Kw === "function" && night23Kw(c, k)) || (typeof night24Kw === "function" && night24Kw(c, k)) || (typeof night26Kw === "function" && night26Kw(c, k)) || (typeof night27Kw === "function" && night27Kw(c, k)) || (typeof night28Kw === "function" && night28Kw(c, k)) || (typeof night30Kw === "function" && night30Kw(c, k)) || (typeof night01Kw === "function" && night01Kw(c, k)) || (typeof night02Kw === "function" && night02Kw(c, k)) || (typeof night03Kw === "function" && night03Kw(c, k)) || (typeof night04Kw === "function" && night04Kw(c, k)) || (typeof night09Kw === "function" && night09Kw(c, k)) || (typeof botLordKw === "function" && botLordKw(c, k)) || (typeof speedKw === "function" && speedKw(c, k)) || (typeof botSpeedKw === "function" && botSpeedKw(c, k)) ||
   (k === "first strike" && (/^During your turn, (?:this creature|[^,]+?) has first strike/im.test(c.o || "") || /^(?:This creature|[^.\n]+?) has first strike during your turn/im.test(c.o || "")) && typeof TURN !== "undefined" && TURN.active === me.id) ||
   chosenKwFor(c, k) ||
   (/As long as a creature card with flying is in a graveyard, (?:this creature|[^,]+?) has flying\. The same is true for/i.test(c.o || "") && new RegExp(`\\b${k}\\b`, "i").test(c.o.split("The same is true for")[1] || "") && gyKw(k)) ||
@@ -2591,6 +2591,7 @@ function botBoardLess(c){
     if(![m[1], m[2]].filter(y => y != null).some(y => botDescFits(c, y.replace(/ and /g, " or ")))) return; n += +m[6] * (/for each/i.test(l) ? Math.max(0, x.c || 0) : 1); };
   BOT.bf.forEach(x => { if(x === c || x.fd || x.noAb || x.phased || !/less to cast/.test(x.o || "")) return; noReminder(x.o).split("\n").forEach(l => one(x, l.trim().replace(/^Eminence — As long as [^,]+, other /, ""))); });
   (BOT.cz || []).forEach(x => { if(x !== c && /^Eminence — As long as .*less to cast/m.test(x.o || "")) noReminder(x.o).split("\n").filter(l => /^Eminence/.test(l)).forEach(l => one(x, l.trim())); });
+  planeActive().forEach(x => noReminder(x.o || "").split("\n").forEach(l => { const m = l.trim().match(PLANE_LESS_RE); if(m && botDescFits(c, m[1])) n += +m[2]; })); // Planechase Etappe 2 (Nacht 18.12.2026)
   return n;
 }
 /* Verteuerungen: Thalia, Sphere of Resistance, God-Pharaoh's Statue, Defense Grid, Damping Sphere, Disruptor Flute – von mir, Mitspielern und anderen KI (und eigene, die alle treffen) */
@@ -3008,7 +3009,7 @@ function attachPool(){
 }
 /* Nacht 29.11.2026: «Enchanted creature can't attack or block» (Pacifism, Arrest …) gilt auf beiden Seiten */
 function lockPool(){ const out = attachPool(); Object.entries(typeof others !== "undefined" ? others : {}).forEach(([id, o]) => { if(id !== (me && me.id) && o && Array.isArray(o.bf)) o.bf.forEach(x => { if(x && x.eq) out.push(x); }); }); return out; }
-function auraNoAttack(c){ return (typeof landsLocked === "function" && landsLocked(c)) || !!c && !!c.u && lockPool().some(x => x.eq === c.u && x !== c && !x.fd && /^Enchanted creature (?:loses all abilities and )?can't attack(?: or block)?(?:[.,]| and|$)/im.test(x.o || "")); }
+function auraNoAttack(c){ return (typeof landsLocked === "function" && landsLocked(c)) || (typeof planeNoAttack === "function" && planeNoAttack(c)) || !!c && !!c.u && lockPool().some(x => x.eq === c.u && x !== c && !x.fd && /^Enchanted creature (?:loses all abilities and )?can't attack(?: or block)?(?:[.,]| and|$)/im.test(x.o || "")); }
 function auraNoUntap(c){ return b2bNoUntap(c) || !!c && !!c.u && lockPool().some(x => x.eq === c.u && x !== c && !x.fd && /^Enchanted (?:creature|permanent|land|artifact) doesn't untap during its controller's untap step/im.test(x.o || "")); }
 function auraNoBlock(c){ return (typeof landsLocked === "function" && landsLocked(c)) || !!c && !!c.u && lockPool().some(x => x.eq === c.u && x !== c && !x.fd && /^Enchanted creature (?:loses all abilities and )?can't (?:attack or )?block(?:[.,]| and|$)/im.test(x.o || "")); }
 const AURA_BAD_RE = /Enchanted creature (?:gets -|can't attack|can't block|doesn't untap|loses all abilities)|Enchanted creature's controller/i;
@@ -4040,7 +4041,7 @@ function botTrig(kind, ev = {}){
   if(claudeOn() || !BOT || !Array.isArray(BOT.bf) || typeof S === "undefined" || !S || !Array.isArray(S.bf) || BOT.life <= 0 || BOT_TRIG_D > 5) return;
   if(kind === "enter" && ev.c && botEtbOff(ev.c)) return; // Torpor Orb (KI verbessern 17.12.2026)
   ev.kind = kind; const key = turnKey(); if(BOT_TRIG_CNT.key !== key){ BOT_TRIG_CNT.key = key; BOT_TRIG_CNT.n = 0; BOT_TRIG_CNT.once = {}; BOT_TRIG_CNT.res = {}; } if(BOT_TRIG_CNT.n > (kind === "life" ? 600 : 150)) return; // Schleifen abbrechen
-  const srcs = [...BOT.bf, ...(BOT.emb || [])]; (BOT_DEAD || []).forEach(c => { if(!srcs.includes(c)) srcs.push(c); }); if((kind === "die" || kind === "leave") && ev.c && ev.own && !srcs.includes(ev.c)) srcs.push(ev.c);
+  const srcs = [...BOT.bf, ...(BOT.emb || []), ...planeBot(BOT_ID)]; (BOT_DEAD || []).forEach(c => { if(!srcs.includes(c)) srcs.push(c); }); if((kind === "die" || kind === "leave") && ev.c && ev.own && !srcs.includes(ev.c)) srcs.push(ev.c);
   if(kind === "enter" && ev.c && isLand(ev.c) && BOT.bf.includes(ev.c)) (BOT.gy || []).filter(c => /^Whenever a land you control enters, you may return this card from your graveyard to the battlefield\.?$/m.test(noReminder(c.o || "").replace(/^Landfall — /m, ""))).forEach(c => botPutBf(c, c, BOT.gy)); // Bloodghast (KI verbessern 17.12.2026)
   if(kind === "die" && ev.cre && ev.own || kind === "crime") (BOT.gy || []).filter(c => c !== ev.c && (kind === "die" ? /^Whenever another creature is put into your graveyard from the battlefield, you may pay \{B\}\. If you do, return this card from your graveyard to the battlefield\.?$/m : /^Whenever you commit a crime, you may pay \{B\}\. If you do, return this card from your graveyard to the battlefield\.?/m).test(noReminder(c.o || ""))).forEach(c => { const p = planPayment("{B}"); if(p && BOT.gy.includes(c)){ payPlan(p); botPutBf(c, c, BOT.gy, kind === "crime" && /battlefield tapped/i.test(c.o)); } }); // Nether Traitor, Forsaken Miner (KI verbessern 17.12.2026)
   const fire = [];
@@ -4641,7 +4642,7 @@ function botEotPlays(){
 /* KI verbessern (30.11.2026): Herren und Hymnen der KI wirken auf ihre eigenen Kreaturen (bisher zählte lordBoost nur meine Seite) */
 function botLordBoost(c){
   const r = {p:0, t:0}; const id = botIds().find(i => BOTS[i].bf.includes(c)); if(!id) return r;
-  for(const x of [...BOTS[id].bf, ...(BOTS[id].emb || [])]){
+  for(const x of [...BOTS[id].bf, ...(BOTS[id].emb || []), ...planeBot(id)]){
     if(!x || x.fd || !x.o || x.noAb) continue; const o = noReminder(x.o); let m;
     if((m = o.match(/^As long as this enchantment has (\w+) or more quest counters on it, creatures you control get \+(\d+)\/\+(\d+)\.?$/im)) && (x.c || 0) >= (nWord(m[1]) || 99)){ r.p += +m[2]; r.t += +m[3]; } // Beastmaster Ascension (KI verbessern 17.12.2026)
     if(x.chosen && (m = o.match(CHOSEN_LORD_RE)) && typeMatch(c, x.chosen)){ r.p += +m[1]; r.t += +m[2]; } // Vanquisher's Banner
@@ -4680,7 +4681,7 @@ function botSelfBoost(c, b){
 function botLordKw(c, k){
   if(!c || typeof BOTS === "undefined" || typeof S === "undefined" || !S || (Array.isArray(S.bf) && S.bf.includes(c)) || !isCreature(c)) return false;
   const id = botIds().find(i => BOTS[i].bf.includes(c)); if(!id) return false;
-  for(const x of [...BOTS[id].bf, ...(BOTS[id].emb || [])]){
+  for(const x of [...BOTS[id].bf, ...(BOTS[id].emb || []), ...planeBot(id)]){
     if(!x || x.fd || !x.o || x.noAb) continue; const o = noReminder(x.o); let m;
     if((m = o.match(/^(Other )?creatures you control have ([a-z ,]+?)\.?$/im)) && (!m[1] || x !== c) && kwListHas(m[2], k)) return true;
     if((m = o.match(KW_ANTHEM_RE)) && kwListHas(m[3], k)) return true;
@@ -5531,6 +5532,7 @@ function delneyFor(c){
   return Object.values(others).some(o => (Array.isArray(o && o.bf) ? o.bf : []).some(x => x && x.n === "Delney, Streetwise Lookout" && (o.bf || []).some(y => y && y.u === c.u)));
 }
 function canBlock(blocker, attacker){
+  if(planeNoBlock(blocker)) return false; // Planechase Etappe 2: Tazeem, Hedron Fields of Agadeem (Nacht 18.12.2026)
   if(attacker.ringB && !(S && Array.isArray(S.bf) && S.bf.includes(attacker)) && power(blocker) > power(attacker)) return false; // Ring-Träger der KI (17.12.2026)
   if(attacker.ubAll && attacker.ubAll === turnKey()) return false; // Kappa Cannoneer der KI (17.12.2026)
   if(auraNoBlock(blocker)) return false; // Pacifism u. ä. (Nacht 29.11.2026)
@@ -5947,6 +5949,7 @@ async function botTurn(){
     botRebound(); // KI verbessern (13.12.2026)
     botSagaTurn(); // KI verbessern (10.12.2026)
     botTrig("main1", {}); if(BOT.life <= 0 && !claudeOn()) return; // in der Versorgung gestorben
+    if(pcOn() && !claudeOn() && !(BOT.slaved && BOT.slaved.turn === BOT.turn)){ await botPlanarRoll(); if(BOT.life <= 0) return; } // Planechase Etappe 2 (Nacht 18.12.2026)
     // Mindslaver Etappe 3: ich steuere diesen Zug der KI selbst
     if(BOT.slaved && BOT.slaved.turn === BOT.turn){ const sl = BOT.slaved; delete BOT.slaved; if(sl.by === me.id){ await slaveBotTurn(); if(BOT.life > 0){ botScan(); botLaterRun(); botTrig("end", {}); botQ({kind:"ophase", phase:"end", pid:BOT_ID}); botDiscard7(); } botClearEot(); botDashEnd(); botImpEnd(); botLog("beendet den Zug (Mindslaver)."); return; } }
     let plan = null;
@@ -7340,10 +7343,31 @@ function openArchDialog(){
    Ebenen-Deck aus Ebenen und Phänomenen von Scryfall (zuerst die, welche die App ganz automatisch ausführen kann), die oberste Ebene liegt offen.
    Planar-Würfel in deinem Zug (Kosten {N} = Würfe, die du diesen Zug schon gemacht hast): ✺ Chaos löst «Whenever chaos ensues» der Ebene aus,
    ⟴ Planeswalk legt die Ebene unter das Deck und deckt die nächste auf («When you planeswalk to/away from …»). Phänomene: «When you encounter …»,
-   danach wird sofort weitergewechselt. Die Ebene wirkt für dich wie ein Emblem (Auslöser, Hymnen). Noch nicht: die KI würfelt nicht, Mitspieler am Tisch. */
+   danach wird sofort weitergewechselt. Die Ebene wirkt für dich wie ein Emblem (Auslöser, Hymnen). Etappe 2 (18.12.2026): die KI würfelt, Dauereffekte «All creatures …». Noch nicht: Mitspieler am Tisch. */
 const PC = {cache:null, roll:null};
 function pcOn(){ return !!(S && S.pc && S.pc.on); }
 function planeActive(){ return pcOn() && S.pc.cur ? [S.pc.cur] : []; }
+/* Planechase Etappe 2 (Nacht 18.12.2026): «you» auf der Ebene ist der Spieler am Zug. Im Zug einer KI gehören ihr die Auslöser und «you control»-Effekte
+   der Ebene, sonst mir (auch im Zug eines Mitspielers, da die Ebene nur an meinem Tisch liegt). «All creatures …» gilt für alle Kreaturen. */
+function planeCtrlBot(){ return pcOn() && typeof BOTS !== "undefined" && typeof TURN !== "undefined" && TURN && TURN.active && TURN.active !== me.id && botIds().includes(TURN.active) ? TURN.active : null; }
+function planeMine(){ return pcOn() && !planeCtrlBot() ? planeActive() : []; }
+function planeBot(id){ return pcOn() && planeCtrlBot() === id ? planeActive() : []; }
+const PLANE_ALL_PT_RE = /^All creatures get \+(\d+)\/\+(\d+)(?: and have ([a-z ,]+?))?\.?$/im, PLANE_ALL_KW_RE = /^All creatures (?:are (?:white|blue|black|red|green) and )?have ([a-z ,]+?)\.?$/im, PLANE_MV_RE = /^Each creature with mana value (\d+) or less gets \+(\d+)\/\+(\d+)\.?$/im;
+const PLANE_LESS_RE = /^((?:white|blue|black|red|green|colorless|creature|artifact|enchantment|instant|sorcery|planeswalker|legendary)(?: (?:creature|artifact|enchantment))?) spells cost \{(\d+)\} less to cast\.?$/i;
+function planeNoBlock(c){ if(!pcOn() || !c) return false; return planeActive().some(x => { const o = noReminder(x.o || ""); let m; return /^Creatures can't block\.?$/im.test(o) || ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]); }); }
+function planeNoAttack(c){ if(!pcOn() || !c) return false; return planeActive().some(x => { const o = noReminder(x.o || ""); let m; return ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]) || (/^Creatures without flying or islandwalk can't attack\.?$/im.test(o) && !kwHas(c, "flying") && !kwHas(c, "islandwalk") && !/\bislandwalk\b/i.test(c.o || "")); }); }
+function planeAllBoost(c){
+  const r = {p:0, t:0}; if(!c || !pcOn() || !isCreature(c)) return r;
+  planeActive().forEach(x => { const o = noReminder(x.o || ""); let m;
+    if((m = o.match(PLANE_ALL_PT_RE))){ r.p += +m[1]; r.t += +m[2]; }
+    if((m = o.match(PLANE_MV_RE)) && (c.cmc || 0) <= +m[1]){ r.p += +m[2]; r.t += +m[3]; } });
+  return r;
+}
+function planeAllKw(c, k){
+  if(!c || !pcOn() || !isCreature(c)) return false;
+  return planeActive().some(x => { const o = noReminder(x.o || ""); let m;
+    return ((m = o.match(PLANE_ALL_PT_RE)) && m[3] && kwListHas(m[3], k)) || ((m = o.match(PLANE_ALL_KW_RE)) && kwListHas(m[1], k)); });
+}
 async function planeFetch(onProg){
   if(PC.cache) return PC.cache;
   const out = []; let url = API + "/cards/search?" + new URLSearchParams({q:"(t:plane or t:phenomenon) -t:planeswalker -is:funny", unique:"cards", order:"name"}).toString();
@@ -7359,7 +7383,10 @@ async function planeFetch(onProg){
 }
 function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
-function planeAuto(p){ try{ return cardCheck({n:p.n, type:p.type || "Plane", o:p.o}).status === "auto" && noReminder(p.o).split("\n").map(l => l.trim().replace(/^[^—]{1,40} — /, "")).filter(Boolean).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)); }catch(e){ return false; } }
+// Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
+const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
+function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
+  return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
 async function planeDeckBuild(onProg){
   const all = await planeFetch(onProg);
@@ -7390,9 +7417,12 @@ async function planarRoll(){
 }
 async function planeswalk(depth = 0){
   if(!pcOn() || !S.pc.deck.length || depth > 10) return;
-  const old = S.pc.cur;
-  if(old){ abilEvent({kind:"planeswalkAway", c:old}, [old]); S.pc.deck.push(old._p || {n:old.n, o:old.o, type:old.type, img:old.img}); }
+  const old = S.pc.cur, bot = planeCtrlBot(); // im Zug einer KI gehören ihr die Auslöser (Etappe 2)
+  if(old){ if(bot) planeBotEvent({kind:"planeswalkAway", c:old}); else abilEvent({kind:"planeswalkAway", c:old}, [old]); S.pc.deck.push(old._p || {n:old.n, o:old.o, type:old.type, img:old.img}); }
   const p = S.pc.deck.shift(); const card = planeCard(p); S.pc.cur = card; S.pc.walks = (S.pc.walks || 0) + 1;
+  if(bot){ botLog(`${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} ${p.n}`); commit(); if(!PC.quiet) toast(`${botName()} ${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} ${p.n}`);
+    if(p.phen){ planeBotEvent({kind:"encounter", c:card}); await planeswalk(depth + 1); return; }
+    planeBotEvent({kind:"planeswalkTo", c:card}); return; }
   act(`${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} ${p.n}`); commit();
   if(!PC.quiet) await abilModal(`${p.phen ? "Phänomen" : "Ebene"}: ${p.n}`, (box, done) => {
     if(okImg(p.img)){ const im = document.createElement("img"); im.src = p.img; im.alt = p.n; im.style.cssText = "width:min(480px,100%);border-radius:12px;display:block"; box.append(im); }
@@ -7401,6 +7431,25 @@ async function planeswalk(depth = 0){
   });
   if(p.phen){ abilEvent({kind:"encounter", c:card}); queued(() => planeswalk(depth + 1)); return; }
   abilEvent({kind:"planeswalkTo", c:card});
+}
+/* Planechase Etappe 2 (Nacht 18.12.2026): die KI würfelt den Planar-Würfel einmal gratis zu Beginn ihres ersten Hauptsegments.
+   Die Auslöser der Ebene («chaos ensues», «planeswalk to/away», «encounter», «roll the planar die») führt sie mit dem Wortschatz von botFx aus;
+   was botFx nicht versteht, steht im KI-Protokoll zum Ausführen von Hand. */
+function planeBotEvent(ev){
+  const card = ev.c || (S.pc && S.pc.cur); if(!card || typeof BOT === "undefined" || !BOT) return 0; let n = 0;
+  noReminder(String(card.o || "")).split("\n").forEach(l0 => { const l = l0.trim().replace(/^[^—]{1,40} — /, ""), m = l.match(/^(?:When|Whenever) (.+?), (.+)$/i); if(!m || pcTrig(m[1], card, ev) !== true) return;
+    let ok = false; try{ ok = botFx(card, m[2].trim(), {kind:ev.kind, pid:BOT_ID}); }catch(e){ console.error(e); }
+    if(ok){ n++; botLog(`${card.n}: ${m[2].trim().slice(0, 90)}`); } else botLog(`${card.n}: «${m[2].trim()}» bitte von Hand ausführen`); });
+  commit(); return n;
+}
+async function botPlanarRoll(){
+  if(!pcOn() || !S.pc.cur || planeCtrlBot() !== BOT_ID) return null;
+  const k = turnKey(); if(S.pc.rollKey !== k){ S.pc.rollKey = k; S.pc.rolls = 0; } if(S.pc.rolls) return null; S.pc.rolls++;
+  const f = PC.roll ? PC.roll() : Math.floor(Math.random() * 6);
+  planeBotEvent({kind:"planarRoll", c:S.pc.cur});
+  if(f === 0){ botLog("würfelt den Planar-Würfel: ✺ Chaos"); commit(); planeBotEvent({kind:"chaos", c:S.pc.cur}); return "chaos"; }
+  if(f === 1){ botLog("würfelt den Planar-Würfel: Planeswalk"); commit(); await planeswalk(); return "walk"; }
+  botLog("würfelt den Planar-Würfel: leer"); commit(); return "blank";
 }
 /* Auslöser der Ebenen: «chaos ensues», «you planeswalk to/away from …» («here»), «you encounter …», auch verbunden mit «and/or (whenever) chaos ensues» */
 function pcTrig(cond, src, ev){
@@ -7419,7 +7468,7 @@ function openPlaneDialog(){
   modalState = {kind:"ask"}; $("#modal").hidden = false;
   const box = $("#modalBox"); box.innerHTML = ""; box.append(head("Planechase: Ebene"));
   const cur = S.pc.cur, cost = pcRollCost();
-  box.insertAdjacentHTML("beforeend", `<p class="muted" style="margin:0">Ebenen-Deck: ${S.pc.deck.length} Karten · Ebenenwechsel bisher: ${S.pc.walks || 0}. In deinem Zug kannst du den Planar-Würfel werfen: der erste Wurf im Zug ist gratis, jeder weitere kostet {1} mehr. ✺ Chaos löst die Chaos-Fähigkeit der Ebene aus, ⟴ wechselt die Ebene.</p>`);
+  box.insertAdjacentHTML("beforeend", `<p class="muted" style="margin:0">Ebenen-Deck: ${S.pc.deck.length} Karten · Ebenenwechsel bisher: ${S.pc.walks || 0}. In deinem Zug kannst du den Planar-Würfel werfen: der erste Wurf im Zug ist gratis, jeder weitere kostet {1} mehr. ✺ Chaos löst die Chaos-Fähigkeit der Ebene aus, ⟴ wechselt die Ebene. Im Zug einer KI würfelt sie selbst einmal; dann gehören ihr die Auslöser und «you control»-Effekte der Ebene. «All creatures …» gilt für alle.</p>`);
   if(cur){ box.append(Object.assign(document.createElement("h3"), {textContent:cur.n})); if(okImg(cur.img)){ const im = document.createElement("img"); im.src = cur.img; im.alt = cur.n; im.style.cssText = "width:min(420px,100%);border-radius:12px;display:block"; box.append(im); } box.append(Object.assign(document.createElement("p"), {textContent:cur.o})); }
   const row = document.createElement("div"); row.className = "row";
   row.append(btn(`Planar-Würfel werfen${cost ? ` ({${cost}})` : " (gratis)"}`, () => { closeModal(); queued(() => planarRoll()); }, "primary"),
@@ -9088,6 +9137,7 @@ function costMods(spell){
   const own = String(spell.o || "").match(/This spell costs \{(X|\d+)\} less to cast(?:, where X is ([^.]+)|(?: for each ([^.]+)))?/i);
   if(SHADOW_MORT_RE.test(spell.o || "")){ const v = Math.max(0, (S.startLife || ((S.cz || []).length || String(S.cmdText || "").trim() || S.bf.some(c => c.cmdr) ? 40 : 20)) - S.life); if(v){ less += v; why.push(`${spell.n} −${v}`); } } // Shadow of Mortality (Nacht 30.11.2026)
   if(own){ const v = own[1] === "X" ? (xExpr(own[2] || "", spell) || 0) : (+own[1]) * (own[3] ? (/^card exiled this way$/i.test(own[3]) ? (spell.marchN || 0) : (xExpr(own[3], spell) || 0)) : 1); if(v){ less += v; why.push(`${spell.n} −${v}`); } }
+  planeActive().forEach(c => noReminder(c.o || "").split("\n").forEach(line => { const m = line.trim().match(PLANE_LESS_RE); if(m && m[1].split(/\s+/).every(isType)){ less += +m[2]; why.push(`${c.n} −${m[2]}`); } })); // Planechase Etappe 2: «Creature spells cost {1} less to cast» gilt für alle (Nacht 18.12.2026)
   [...S.bf.filter(c => !c.fd), ...archActive()].forEach(c => String(c.o || "").split("\n").forEach(line => {
     // Alisaie Leveilleur (Dualcast): der zweite Zauber pro Zug kostet weniger
     { const d = line.match(/^(?:Dualcast — )?The second spell you cast each turn costs \{(\d+)\} less to cast\.?$/i); if(d){ if(spellsThisTurn() === 1){ less += +d[1]; why.push(`${c.n} −${d[1]}`); } return; } }
@@ -11470,6 +11520,7 @@ function colorLord(c){ const r = {p:0, t:0}; const col = colorsOfMc(c.mc); const
 function lordBoost(c){
   const b = lordBoost0(c);
   if(!c || typeof S === "undefined" || !S || !isCreature(c)) return b;
+  { const pb = planeAllBoost(c); b.p += pb.p; b.t += pb.t; } // Planechase Etappe 2: «All creatures get +2/+2» (Nacht 18.12.2026)
   { const cl = colorLord(c); b.p += cl.p; b.t += cl.t; }
   { const all = allBfCards(), coats = all.filter(x => x && !x.fd && COAT_RE.test(x.o || "")).length; if(coats){ const n = all.filter(x => x && x !== c && x.u !== c.u && !x.fd && isCreature(x) && shareCrType(x, c)).length; b.p += coats * n; b.t += coats * n; } } // Coat of Arms (Nacht 30.11.2026)
   if(Array.isArray(S.bf) && S.bf.includes(c)) oppBfCards().forEach(x => { const d = OPP_DEBUFF[x.n]; if(d){ b.p += d[0]; b.t += d[1]; } });
@@ -11480,7 +11531,7 @@ function lordBoost(c){
 function lordBoost0(c){
   if(!c || typeof S === "undefined" || !S.bf || !S.bf.includes(c) || !isCreature(c)) return {p:0, t:0};
   let p = 0, t = 0;
-  for(const x of S.bf){
+  for(const x of [...S.bf, ...planeMine()]){
     if(x.fd || !x.o) continue;
     const m = x.o.match(/^(Other )?([A-Z][a-z]+?)(?:ves|es|s)? you control get \+(\d+)\/\+(\d+)\.?$/m);
     if(m && /^Creature$/i.test(m[2]) && (!m[1] || x !== c)){ p += +m[3]; t += +m[4]; }
@@ -11499,7 +11550,7 @@ function lordBoost0(c){
     if(l && x !== c && typeMatch(c, x.chosen)){ p += +l[1]; t += +l[2]; }
   }
   // «Creatures you control get +2/+2 and have trample» (auch von laufenden Komplotten)
-  for(const x of [...S.bf, ...archActive(), ...planeActive()]){ if(x.fd || !x.o) continue; const g = noReminder(x.o).match(KW_ANTHEM_RE); if(g){ p += +g[1]; t += +g[2]; } }
+  for(const x of [...S.bf, ...archActive(), ...planeMine()]){ if(x.fd || !x.o) continue; const g = noReminder(x.o).match(KW_ANTHEM_RE); if(g){ p += +g[1]; t += +g[2]; } }
   if(/As long as you have an enduring story, [^,]+? gets \+(\d+)\/\+(\d+)/i.test(c.o || "") && enduringStory()){ const m = c.o.match(/enduring story, [^,]+? gets \+(\d+)\/\+(\d+)/i); p += +m[1]; t += +m[2]; }
   { const nb = nightBoost(c); p += nb.p; t += nb.t; }
   { const nb = night22Boost(c); p += nb.p; t += nb.t; }
@@ -11932,8 +11983,8 @@ const noReminder = o => String(o || "").replace(/ *\([^()\n]*\)/g, "");
 const KW_ANTHEM_RE = /^Creatures you control get \+(\d+)\/\+(\d+) and have ((?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance|fear)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance|fear))*)\.?$/im;
 function tribalKw(c, k){
   if(!c || typeof S === "undefined" || !S || !Array.isArray(S.bf) || !S.bf.includes(c) || !isCreature(c)) return false;
-  for(const x of [...S.bf, ...archActive()]){ if(x.fd || !x.o) continue; const g = noReminder(x.o).match(KW_ANTHEM_RE); if(g && g[3].split(/,\s*(?:and\s+)?|\s+and\s+/).map(z => z.trim().toLowerCase()).includes(k)) return true; }
-  for(const x of S.bf){
+  for(const x of [...S.bf, ...archActive(), ...planeMine()]){ if(x.fd || !x.o) continue; const g = noReminder(x.o).match(KW_ANTHEM_RE); if(g && g[3].split(/,\s*(?:and\s+)?|\s+and\s+/).map(z => z.trim().toLowerCase()).includes(k)) return true; }
+  for(const x of [...S.bf, ...planeMine()]){
     if(x.fd || !x.o) continue;
     if(/^Each creature you control has vigilance if it's white, hexproof if it's blue, lifelink if it's black, first strike if it's red, and trample if it's green/im.test(x.o)){ const col = {vigilance:"W", hexproof:"U", lifelink:"B", "first strike":"R", trample:"G"}[k]; if(col && colorsOfMc(c.mc).includes(col)) return true; }
     const re = /^(?:Other )?([A-Z][a-z]+?)(?: creatures)?s? (?:you|your team) controls? have ([a-z ,]+?)\.?$/gm; let m;
@@ -17601,7 +17652,7 @@ function abilEvent(ev, extraSrc){
   if(Array.isArray(S.emblems) && S.emblems.some(e => e.eot && e.eot !== turnKey())) S.emblems = S.emblems.filter(e => !e.eot || e.eot === turnKey());
   (Array.isArray(S.emblems) ? S.emblems : []).forEach(e => srcs.push(e));
   archActive().forEach(e => srcs.push(e));
-  planeActive().forEach(e => { if(!srcs.includes(e)) srcs.push(e); }); // Planechase (Zweig nacht/2026-12-05)
+  planeMine().forEach(e => { if(!srcs.includes(e)) srcs.push(e); }); // Planechase (Zweig nacht/2026-12-05); im Zug einer KI gehört die Ebene ihr (18.12.2026)
   (extraSrc || []).forEach(c => { if(c && !srcs.includes(c)) srcs.push(c); });
   const fire = [];
   srcs.forEach(src => parseAbilities(src).forEach(ab => {
@@ -19402,7 +19453,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.17-6";
+const APP_VERSION = "2026.12.18-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
