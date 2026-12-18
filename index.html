@@ -2470,7 +2470,7 @@ function botRuleLocked(c){
 }
 /* Ensnaring Bridge: Stärke grösser als die Handkarten des Bridge-Besitzers greift nicht an */
 function botBridged(c){ return sidesBf().some(([id, bf]) => (bf || []).some(x => x && !x.fd && !x.noAb && (/^Creatures with power greater than the number of cards in your hand can't attack/m.test(x.o || "") || !x.o && x.n === "Ensnaring Bridge") && power(c) > (id === me.id ? S.hand.length : isBotId(id) ? botOf(id).hand.length : Number((others[id] || {}).handN) || 0))); }
-const botNoHandMax = () => BOT.bf.some(x => !x.fd && !x.noAb && /^You have no maximum hand size\.?$/m.test(noReminder(x.o || "")));
+const botNoHandMax = () => BOT.bf.some(x => !x.fd && !x.noAb && /^You have no maximum hand size\.?$/m.test(noReminder(x.o || ""))) || planeActive().some(x => /^Players have no maximum hand size\.?$/m.test(noReminder(x.o || ""))); // Stairs to Infinity (Planechase, 18.12.2026)
 /* Schaden der KI an mich: Twinflame Tyrant, Gisela (doppelt), Bloodletter of Aclazotz (Lebensverlust in ihrem Zug doppelt) */
 function botDmgMul(){ const b = typeof BOTS !== "undefined" && BOT; if(!b || !Array.isArray(b.bf) || claudeOn()) return 1; return 2 ** b.bf.filter(x => !x.fd && !x.noAb && (GISELA_RE.test(x.o || "") || TWINFLAME_RE.test(x.o || "") || TURN.active === BOT_ID && /^If an opponent would lose life during your turn, they lose twice that much life instead/m.test(x.o || ""))).length; }
 /* Zauber und Länder aus dem Friedhof: Crucible-Effekte, Gravecrawler, Muldrotha */
@@ -7356,6 +7356,19 @@ const PLANE_ALL_PT_RE = /^All creatures get \+(\d+)\/\+(\d+)(?: and have ([a-z ,
 const PLANE_LESS_RE = /^((?:white|blue|black|red|green|colorless|creature|artifact|enchantment|instant|sorcery|planeswalker|legendary)(?: (?:creature|artifact|enchantment))?) spells cost \{(\d+)\} less to cast\.?$/i;
 function planeNoBlock(c){ if(!pcOn() || !c) return false; return planeActive().some(x => { const o = noReminder(x.o || ""); let m; return /^Creatures can't block\.?$/im.test(o) || ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]); }); }
 function planeNoAttack(c){ if(!pcOn() || !c) return false; return planeActive().some(x => { const o = noReminder(x.o || ""); let m; return ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]) || (/^Creatures without flying or islandwalk can't attack\.?$/im.test(o) && !kwHas(c, "flying") && !kwHas(c, "islandwalk") && !/\bislandwalk\b/i.test(c.o || "")); }); }
+/* Stairs to Infinity: «Whenever chaos ensues, reveal the top card of your planar deck. You may put it on the bottom of your planar deck.» (18.12.2026) */
+const PLANE_PEEK_RE = /^Whenever chaos ensues, reveal the top card of your planar deck\. You may put it on the bottom of your planar deck\.$/i;
+async function planePeek(bot){
+  const top = S.pc && S.pc.deck[0]; if(!top) return;
+  if(bot){ const under = !!top.phen; if(under) S.pc.deck.push(S.pc.deck.shift()); botLog(`${S.pc.cur.n}: deckt ${top.n} auf${under ? " und legt es unter das Ebenen-Deck" : ", bleibt oben"}`); commit(); return; }
+  const under = PC.quiet ? (PC.peek ? PC.peek(top) : false) : await abilModal(`${S.pc.cur.n}: oberste Karte des Ebenen-Decks`, (box, done) => {
+    if(okImg(top.img)){ const im = document.createElement("img"); im.src = top.img; im.alt = top.n; im.style.cssText = "width:min(420px,100%);border-radius:12px;display:block"; box.append(im); }
+    box.append(Object.assign(document.createElement("h3"), {textContent:top.n}), Object.assign(document.createElement("p"), {textContent:top.o}));
+    const row = document.createElement("div"); row.className = "row"; row.append(btn("Unter das Ebenen-Deck", () => done(true), "primary"), btn("Oben lassen", () => done(false), "small")); box.append(row); });
+  if(under && S.pc.deck[0] === top) S.pc.deck.push(S.pc.deck.shift());
+  act(`${S.pc.cur.n}: deckt ${top.n} auf${under ? " und legt es unter das Ebenen-Deck" : ", bleibt oben"}`); commit();
+}
+const planePeekOn = () => pcOn() && !!S.pc.cur && noReminder(S.pc.cur.o || "").split("\n").some(l => PLANE_PEEK_RE.test(l.trim()));
 function planeAllBoost(c){
   const r = {p:0, t:0}; if(!c || !pcOn() || !isCreature(c)) return r;
   planeActive().forEach(x => { const o = noReminder(x.o || ""); let m;
@@ -7384,7 +7397,7 @@ async function planeFetch(onProg){
 function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
-const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
+const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -7411,7 +7424,7 @@ async function planarRoll(){
   const k = turnKey(); if(S.pc.rollKey !== k){ S.pc.rollKey = k; S.pc.rolls = 0; } S.pc.rolls++;
   const f = PC.roll ? PC.roll() : Math.floor(Math.random() * 6); // 0 = Chaos, 1 = Planeswalk, 2–5 leer
   abilEvent({kind:"planarRoll", c:S.pc.cur}); // «Whenever you roll the planar die»
-  if(f === 0){ act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:S.pc.cur}); return "chaos"; }
+  if(f === 0){ act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:S.pc.cur}); if(planePeekOn()) await planePeek(false); return "chaos"; }
   if(f === 1){ act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: Planeswalk`); commit(); await planeswalk(); return "walk"; }
   act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: leer`); commit(); return "blank";
 }
@@ -7437,7 +7450,7 @@ async function planeswalk(depth = 0){
    was botFx nicht versteht, steht im KI-Protokoll zum Ausführen von Hand. */
 function planeBotEvent(ev){
   const card = ev.c || (S.pc && S.pc.cur); if(!card || typeof BOT === "undefined" || !BOT) return 0; let n = 0;
-  noReminder(String(card.o || "")).split("\n").forEach(l0 => { const l = l0.trim().replace(/^[^—]{1,40} — /, ""), m = l.match(/^(?:When|Whenever) (.+?), (.+)$/i); if(!m || pcTrig(m[1], card, ev) !== true) return;
+  noReminder(String(card.o || "")).split("\n").forEach(l0 => { const l = l0.trim().replace(/^[^—]{1,40} — /, ""), m = l.match(/^(?:When|Whenever) (.+?), (.+)$/i); if(!m || PLANE_PEEK_RE.test(l) || pcTrig(m[1], card, ev) !== true) return;
     let ok = false; try{ ok = botFx(card, m[2].trim(), {kind:ev.kind, pid:BOT_ID}); }catch(e){ console.error(e); }
     if(ok){ n++; botLog(`${card.n}: ${m[2].trim().slice(0, 90)}`); } else botLog(`${card.n}: «${m[2].trim()}» bitte von Hand ausführen`); });
   commit(); return n;
@@ -7447,7 +7460,7 @@ async function botPlanarRoll(){
   const k = turnKey(); if(S.pc.rollKey !== k){ S.pc.rollKey = k; S.pc.rolls = 0; } if(S.pc.rolls) return null; S.pc.rolls++;
   const f = PC.roll ? PC.roll() : Math.floor(Math.random() * 6);
   planeBotEvent({kind:"planarRoll", c:S.pc.cur});
-  if(f === 0){ botLog("würfelt den Planar-Würfel: ✺ Chaos"); commit(); planeBotEvent({kind:"chaos", c:S.pc.cur}); return "chaos"; }
+  if(f === 0){ botLog("würfelt den Planar-Würfel: ✺ Chaos"); commit(); planeBotEvent({kind:"chaos", c:S.pc.cur}); if(planePeekOn()) await planePeek(true); return "chaos"; }
   if(f === 1){ botLog("würfelt den Planar-Würfel: Planeswalk"); commit(); await planeswalk(); return "walk"; }
   botLog("würfelt den Planar-Würfel: leer"); commit(); return "blank";
 }
@@ -17177,6 +17190,7 @@ function trigMatches(ab, src, ev){
   const cond = ab.cond; let m0;
   if(ev.kind === "oppTapMana") return /^an opponent taps an artifact for mana$/i.test(cond); // Treasure Nabber (Nacht 09.12.2026)
   if(ev.kind === "crime") return /^an opponent commits a crime$/i.test(cond);
+  if(ev.kind === "chaos" && PLANE_PEEK_RE.test(String(ab.line || "").trim())) return false; // Stairs to Infinity: eigener Ablauf (planePeek)
   { const pr = pcTrig(cond, src, ev); if(pr !== null) return pr; } // Planechase (Zweig nacht/2026-12-05)
   if(["chaos", "planeswalkTo", "planeswalkAway", "encounter", "planarRoll"].includes(ev.kind)) return false;
   if(/^this creature attacks a player and isn't blocked$/i.test(cond) && MASTER_RE.test(noReminder(src.o || ""))) return false; // Master of Cruelties: läuft in computeCombat
@@ -17408,7 +17422,7 @@ function runDelayed(kind, myTurn){
 }
 /* Aufräumen: maximal 7 Karten (Necrodominance: 5; Reliquary Tower: keine Grenze) */
 async function handSizeCleanup(){
-  if(S.bf.some(c => !c.fd && /You have no maximum hand size/i.test(c.o || "")) || allBfCards().some(c => c && !c.fd && /^Players have no maximum hand size/im.test(c.o || ""))) return;
+  if(S.bf.some(c => !c.fd && /You have no maximum hand size/i.test(c.o || "")) || [...allBfCards(), ...planeActive()].some(c => c && !c.fd && /^Players have no maximum hand size/im.test(c.o || ""))) return; // Stairs to Infinity (Planechase, 18.12.2026)
   let max = 7;
   S.bf.forEach(c => { const m = String(c.o || "").match(/Your maximum hand size is (\w+)/i); if(m) max = Math.min(max, nWord(m[1]) ?? 7); });
   const over = S.hand.length - max;
@@ -19453,7 +19467,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.18-1";
+const APP_VERSION = "2026.12.18-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
