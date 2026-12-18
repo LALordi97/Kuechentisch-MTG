@@ -488,7 +488,7 @@ function kaitoSync(){
     if(on && !c._kaitoO){ c._kaitoO = {type:c.type, pw:c.pw, tg:c.tg, kw:c.kw, o:c.o}; c.type = `${c.type.split("—")[0].trim()} Creature — ${g[2]}`; c.pw = +g[0]; c.tg = +g[1]; c.kw = [...(c.kw || []), g[3][0].toUpperCase() + g[3].slice(1)]; delete c._ab; }
     else if(!on && c._kaitoO){ Object.assign(c, c._kaitoO); delete c._kaitoO; delete c._ab; } });
 }
-function commit(){ try{ gyTrack(); }catch(e){} try{ dressSync(); }catch(e){ console.error(e); } try{ kaitoSync(); if(!S.blessing && S.bf && S.bf.filter(x => !x.fd).length >= 10 && S.bf.some(x => !x.fd && /^Ascend\b/m.test(x.o || ""))){ S.blessing = true; act("erhält den Segen der Stadt (Ascend)"); } mycoSync(); (S.bf || []).forEach(c => { if(c._stO != null || /^\d+\+ \| /m.test(c.o || "")) stationApply(c); }); }catch(e){} try{ loopCheck(); }catch(e){ console.error(e); } try{ lostCheck(); }catch(e){} try{ const ba = $("#bArch"); if(ba){ ba.hidden = !archOn(); if(archOn()) ba.textContent = `Komplotte (${S.arch.deck.length})`; } }catch(e){} try{ const bp = $("#bPlane"); if(bp){ bp.hidden = !pcOn(); if(pcOn()) bp.textContent = `Ebene: ${(S.pc.cur && S.pc.cur.n) || "–"}`; } }catch(e){} save(); undoNote(); renderAll(); schedulePush(); }
+function commit(){ try{ gyTrack(); }catch(e){} try{ dressSync(); }catch(e){ console.error(e); } try{ kaitoSync(); if(!S.blessing && S.bf && S.bf.filter(x => !x.fd).length >= 10 && S.bf.some(x => !x.fd && /^Ascend\b/m.test(x.o || ""))){ S.blessing = true; act("erhält den Segen der Stadt (Ascend)"); } mycoSync(); (S.bf || []).forEach(c => { if(c._stO != null || /^\d+\+ \| /m.test(c.o || "")) stationApply(c); }); }catch(e){} try{ loopCheck(); }catch(e){ console.error(e); } try{ lostCheck(); }catch(e){} try{ const ba = $("#bArch"); if(ba){ ba.hidden = !archOn(); if(archOn()) ba.textContent = `Komplotte (${S.arch.deck.length})`; } }catch(e){} try{ pcButton(); }catch(e){} save(); undoNote(); renderAll(); schedulePush(); }
 /* ---------- Rückgängig ---------- */
 // Vor jeder Aktion wird der eigene Spielstand gemerkt. Änderungen, die kurz hintereinander passieren, zählen als eine Aktion.
 const UNDO = {stack:[], last:null, lastT:0, restoring:false};
@@ -1658,7 +1658,7 @@ function pub(){
   const m = S.match || {w:0, l:0};
   return {name: me.name, life:S.life, poison:S.poison, turn:S.turn, handN:S.hand.length, libN:S.library.length,
     initiative: !!S.initiative, monarch: !!S.monarch, taxNext: !!S.taxNext, bf:S.bf.map(strip), gy:S.gy.map(strip), ex:S.ex.map(strip), cz:S.cz.map(strip), match: (m.w || m.l) ? `${m.w}–${m.l}` : "",
-    pool: poolStr(poolOf()), marks: marksPub(), protect: !!(S.protect), arch: archPub(), locks: (Array.isArray(S.locks) ? S.locks : []).filter(l => l && (l.key === turnKey() || l.untilNext)).slice(0, 5).map(l => ({key:l.untilNext ? turnKey() : l.key, noncreature:!!l.noncreature, creature:!!l.creature, noAttack:!!l.noAttack, noBlockNoFly:!!l.noBlockNoFly, noBlockCol: typeof l.noBlockCol === "string" ? l.noBlockCol.slice(0, 5) : null, pid: typeof l.pid === "string" ? l.pid.slice(0, 40) : null, src:String(l.src || "").slice(0, 60)})), companion: S.companion ? String(S.companion.n).slice(0, 80) : "", mat: LOOK.mat, sleeve: okColor(LOOK.sleeve) ? LOOK.sleeve : "", avatar: okImg(LOOK.avatar) ? LOOK.avatar : "", deckName: String(S.deckName || "").slice(0, 40)};
+    pool: poolStr(poolOf()), marks: marksPub(), protect: !!(S.protect), arch: archPub(), pc: pcPub(), locks: (Array.isArray(S.locks) ? S.locks : []).filter(l => l && (l.key === turnKey() || l.untilNext)).slice(0, 5).map(l => ({key:l.untilNext ? turnKey() : l.key, noncreature:!!l.noncreature, creature:!!l.creature, noAttack:!!l.noAttack, noBlockNoFly:!!l.noBlockNoFly, noBlockCol: typeof l.noBlockCol === "string" ? l.noBlockCol.slice(0, 5) : null, pid: typeof l.pid === "string" ? l.pid.slice(0, 40) : null, src:String(l.src || "").slice(0, 60)})), companion: S.companion ? String(S.companion.n).slice(0, 80) : "", mat: LOOK.mat, sleeve: okColor(LOOK.sleeve) ? LOOK.sleeve : "", avatar: okImg(LOOK.avatar) ? LOOK.avatar : "", deckName: String(S.deckName || "").slice(0, 40)};
 }
 let pushTimer = null;
 function schedulePush(){ clearTimeout(pushTimer); pushTimer = setTimeout(pushState, 120); }
@@ -1691,6 +1691,7 @@ function applyAll(msg){
   STACK.forEach(x => { if(typeof x.u === "string" && !/\bLand\b/.test(String(x.type || ""))) noteSpellSeen(x.u); });
   injectBot();
   if(msg.turn && typeof msg.turn === "object") setTurn(msg.turn);
+  try{ pcButton(); }catch(e){} // Planechase: Ebene eines Mitspielers (Zweig nacht/2026-12-18)
   renderAll();
 }
 /* Nachrichten an einen Spieler: über den Host weitergeleitet */
@@ -2591,7 +2592,7 @@ function botBoardLess(c){
     if(![m[1], m[2]].filter(y => y != null).some(y => botDescFits(c, y.replace(/ and /g, " or ")))) return; n += +m[6] * (/for each/i.test(l) ? Math.max(0, x.c || 0) : 1); };
   BOT.bf.forEach(x => { if(x === c || x.fd || x.noAb || x.phased || !/less to cast/.test(x.o || "")) return; noReminder(x.o).split("\n").forEach(l => one(x, l.trim().replace(/^Eminence — As long as [^,]+, other /, ""))); });
   (BOT.cz || []).forEach(x => { if(x !== c && /^Eminence — As long as .*less to cast/m.test(x.o || "")) noReminder(x.o).split("\n").filter(l => /^Eminence/.test(l)).forEach(l => one(x, l.trim())); });
-  planeActive().forEach(x => noReminder(x.o || "").split("\n").forEach(l => { const m = l.trim().match(PLANE_LESS_RE); if(m && botDescFits(c, m[1])) n += +m[2]; })); // Planechase Etappe 2 (Nacht 18.12.2026)
+  planeAll().forEach(x => noReminder(x.o || "").split("\n").forEach(l => { const m = l.trim().match(PLANE_LESS_RE); if(m && botDescFits(c, m[1])) n += +m[2]; })); // Planechase Etappe 2 (Nacht 18.12.2026)
   return n;
 }
 /* Verteuerungen: Thalia, Sphere of Resistance, God-Pharaoh's Statue, Defense Grid, Damping Sphere, Disruptor Flute – von mir, Mitspielern und anderen KI (und eigene, die alle treffen) */
@@ -7350,22 +7351,39 @@ function planeActive(){ return pcOn() && S.pc.cur ? [S.pc.cur] : []; }
 /* Planechase Etappe 2 (Nacht 18.12.2026): «you» auf der Ebene ist der Spieler am Zug. Im Zug einer KI gehören ihr die Auslöser und «you control»-Effekte
    der Ebene, sonst mir (auch im Zug eines Mitspielers, da die Ebene nur an meinem Tisch liegt). «All creatures …» gilt für alle Kreaturen. */
 function planeCtrlBot(){ return pcOn() && typeof BOTS !== "undefined" && typeof TURN !== "undefined" && TURN && TURN.active && TURN.active !== me.id && botIds().includes(TURN.active) ? TURN.active : null; }
-function planeMine(){ return pcOn() && !planeCtrlBot() ? planeActive() : []; }
+function planeMine(){ if(!pcOn()) return planeTurnMine() ? othersPlane() : []; return !planeCtrlBot() && !planeCtrlRemote() ? planeActive() : []; }
+/* Planechase Etappe 3 (Zweig nacht/2026-12-18): Mitspieler am Tisch. Wer Planechase spielt, zeigt die Ebene im öffentlichen Spielstand (`pc`).
+   Bei den anderen gilt sie für «All creatures …», Sperren und Kosten; im eigenen Zug gehören ihnen die «you»-Effekte und Auslöser wie «At the beginning of your upkeep».
+   Den Planar-Würfel wirft ein Mitspieler über seinen Knopf «Ebene»; der Wurf läuft beim Spieler mit dem Ebenen-Deck (Nachricht `pcRoll`), Chaos führt der Mitspieler selbst aus. */
+function planeTurnMine(){ return typeof TURN === "undefined" || !TURN || !TURN.active || TURN.active === me.id; }
+function planeCtrlRemote(){ return pcOn() && typeof TURN !== "undefined" && TURN && TURN.active && TURN.active !== me.id && !(typeof isBotId === "function" && isBotId(TURN.active)) && typeof others !== "undefined" && others[TURN.active] ? TURN.active : null; }
+function pcPub(){ if(!pcOn() || !S.pc.cur) return null; const c = S.pc.cur; return {n:String(c.n || "").slice(0, 80), o:String(c.o || "").slice(0, 900), type:String(c.type || "Plane").slice(0, 60), img:okImg(c.img) ? c.img : null, w:S.pc.walks || 0}; }
+const PC_REMOTE = {ref:null, list:[], cards:{}};
+function othersPlane(){
+  if(pcOn() || typeof others === "undefined" || !others) return [];
+  if(PC_REMOTE.ref === others) return PC_REMOTE.list;
+  const list = []; Object.entries(others).forEach(([id, o]) => { if(list.length || id === me.id || !o || o.off || !o.pc || typeof o.pc !== "object" || typeof o.pc.n !== "string") return;
+    const k = `${id}|${o.pc.n}|${o.pc.w || 0}`; let c = PC_REMOTE.cards[k];
+    if(!c){ c = newCard({n:o.pc.n, type:String(o.pc.type || "Plane"), o:String(o.pc.o || ""), mc:"", cmc:0, img:okImg(o.pc.img) ? o.pc.img : null}); c._remote = id; PC_REMOTE.cards = {[k]:c}; }
+    list.push(c); });
+  PC_REMOTE.ref = others; PC_REMOTE.list = list; return list;
+}
+function planeAll(){ return pcOn() ? planeActive() : othersPlane(); }
 function planeBot(id){ return pcOn() && planeCtrlBot() === id ? planeActive() : []; }
 const PLANE_ALL_PT_RE = /^All creatures get \+(\d+)\/\+(\d+)(?: and have ([a-z ,]+?))?\.?$/im, PLANE_ALL_KW_RE = /^All creatures (?:are (?:white|blue|black|red|green) and )?have ([a-z ,]+?)\.?$/im, PLANE_MV_RE = /^Each creature with mana value (\d+) or less gets \+(\d+)\/\+(\d+)\.?$/im;
 const PLANE_LESS_RE = /^((?:white|blue|black|red|green|colorless|creature|artifact|enchantment|instant|sorcery|planeswalker|legendary)(?: (?:creature|artifact|enchantment))?) spells cost \{(\d+)\} less to cast\.?$/i;
-function planeNoBlock(c){ if(!pcOn() || !c) return false; return planeActive().some(x => { const o = noReminder(x.o || ""); let m; return /^Creatures can't block\.?$/im.test(o) || ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]); }); }
-function planeNoAttack(c){ if(!pcOn() || !c) return false; return planeActive().some(x => { const o = noReminder(x.o || ""); let m; return ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]) || (/^Creatures without flying or islandwalk can't attack\.?$/im.test(o) && !kwHas(c, "flying") && !kwHas(c, "islandwalk") && !/\bislandwalk\b/i.test(c.o || "")); }); }
+function planeNoBlock(c){ if(!c) return false; return planeAll().some(x => { const o = noReminder(x.o || ""); let m; return /^Creatures can't block\.?$/im.test(o) || ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]); }); }
+function planeNoAttack(c){ if(!c) return false; return planeAll().some(x => { const o = noReminder(x.o || ""); let m; return ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]) || (/^Creatures without flying or islandwalk can't attack\.?$/im.test(o) && !kwHas(c, "flying") && !kwHas(c, "islandwalk") && !/\bislandwalk\b/i.test(c.o || "")); }); }
 function planeAllBoost(c){
-  const r = {p:0, t:0}; if(!c || !pcOn() || !isCreature(c)) return r;
-  planeActive().forEach(x => { const o = noReminder(x.o || ""); let m;
+  const r = {p:0, t:0}; if(!c || !isCreature(c)) return r;
+  planeAll().forEach(x => { const o = noReminder(x.o || ""); let m;
     if((m = o.match(PLANE_ALL_PT_RE))){ r.p += +m[1]; r.t += +m[2]; }
     if((m = o.match(PLANE_MV_RE)) && (c.cmc || 0) <= +m[1]){ r.p += +m[2]; r.t += +m[3]; } });
   return r;
 }
 function planeAllKw(c, k){
-  if(!c || !pcOn() || !isCreature(c)) return false;
-  return planeActive().some(x => { const o = noReminder(x.o || ""); let m;
+  if(!c || !isCreature(c)) return false;
+  return planeAll().some(x => { const o = noReminder(x.o || ""); let m;
     return ((m = o.match(PLANE_ALL_PT_RE)) && m[3] && kwListHas(m[3], k)) || ((m = o.match(PLANE_ALL_KW_RE)) && kwListHas(m[1], k)); });
 }
 async function planeFetch(onProg){
@@ -7417,9 +7435,13 @@ async function planarRoll(){
 }
 async function planeswalk(depth = 0){
   if(!pcOn() || !S.pc.deck.length || depth > 10) return;
-  const old = S.pc.cur, bot = planeCtrlBot(); // im Zug einer KI gehören ihr die Auslöser (Etappe 2)
-  if(old){ if(bot) planeBotEvent({kind:"planeswalkAway", c:old}); else abilEvent({kind:"planeswalkAway", c:old}, [old]); S.pc.deck.push(old._p || {n:old.n, o:old.o, type:old.type, img:old.img}); }
+  const old = S.pc.cur, bot = planeCtrlBot(), rem = planeCtrlRemote(); // im Zug einer KI gehören ihr die Auslöser (Etappe 2), im Zug eines Mitspielers ihm (Etappe 3)
+  const pp = x => ({n:String(x.n || ""), o:String(x.o || "").slice(0, 900), type:String(x.type || "Plane")});
+  if(old){ if(rem){ if(PC.evs) PC.evs.push({kind:"planeswalkAway", p:pp(old)}); } else if(bot) planeBotEvent({kind:"planeswalkAway", c:old}); else abilEvent({kind:"planeswalkAway", c:old}, [old]); S.pc.deck.push(old._p || {n:old.n, o:old.o, type:old.type, img:old.img}); }
   const p = S.pc.deck.shift(); const card = planeCard(p); S.pc.cur = card; S.pc.walks = (S.pc.walks || 0) + 1;
+  if(rem){ const nm = String((others[rem] || {}).name || "Mitspieler").slice(0, 24); act(`${p.phen ? "Phänomen" : "Ebene"} für ${nm}: ${p.n}`); commit(); if(!PC.quiet) toast(`${esc(nm)} ${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} <b>${esc(p.n)}</b>`);
+    if(PC.evs) PC.evs.push({kind:p.phen ? "encounter" : "planeswalkTo", p:pp(p)});
+    if(p.phen){ await planeswalk(depth + 1); } return; }
   if(bot){ botLog(`${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} ${p.n}`); commit(); if(!PC.quiet) toast(`${botName()} ${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} ${p.n}`);
     if(p.phen){ planeBotEvent({kind:"encounter", c:card}); await planeswalk(depth + 1); return; }
     planeBotEvent({kind:"planeswalkTo", c:card}); return; }
@@ -7463,7 +7485,44 @@ function pcTrig(cond, src, ev){
   }
   return known ? hit : null;
 }
+function pcButton(){ const bp = $("#bPlane"); if(!bp) return; const p = planeAll()[0]; bp.hidden = !p; if(p) bp.textContent = `Ebene: ${p.n || "–"}`; }
+/* beim Spieler mit dem Ebenen-Deck: ein Mitspieler würfelt in seinem Zug; Ergebnis und Ebenenwechsel gehen zurück, die Auslöser führt er selbst aus */
+async function pcRemoteRoll(pid){
+  if(!pcOn() || !S.pc.cur) return {err:"kein Planechase"};
+  if(planeCtrlRemote() !== pid) return {err:"nicht am Zug"};
+  const nm = String((others[pid] || {}).name || "Mitspieler").slice(0, 24), f = PC.roll ? PC.roll() : Math.floor(Math.random() * 6), out = {f, ev:[]};
+  if(f === 0){ act(`${nm} würfelt den Planar-Würfel: ✺ Chaos (${S.pc.cur.n})`); commit(); return out; }
+  if(f === 1){ act(`${nm} würfelt den Planar-Würfel: Planeswalk`); PC.evs = out.ev; try{ await planeswalk(); } finally { delete PC.evs; } commit(); return out; }
+  act(`${nm} würfelt den Planar-Würfel: leer`); commit(); return out;
+}
+/* beim Mitspieler: Wurf über den Knopf «Ebene» (Kosten wie beim Besitzer: der erste Wurf im Zug gratis, jeder weitere {1} mehr) */
+async function planarRollRemote(){
+  const rp = othersPlane()[0]; if(!rp) return;
+  if(!planeTurnMine()){ toast("Den Planar-Würfel wirfst du in deinem Zug."); return; }
+  const k = turnKey(); if(!S.pcR || S.pcR.key !== k) S.pcR = {key:k, n:0}; const cost = S.pcR.n;
+  if(cost > 0 && !(await payFor({n:"Planar-Würfel", mc:`{${cost}}`, cmc:cost, type:"Ability", o:""}))) return;
+  const r = await requestOpp(rp._remote, {kind:"pcRoll", src:"Planar-Würfel"}, 20000);
+  if(!r || typeof r !== "object" || r.err || ![0, 1, 2, 3, 4, 5].includes(r.f)){ toast(`Der Planar-Würfel konnte nicht geworfen werden${r && r.err ? ` (${esc(String(r.err).slice(0, 40))})` : ""}.`); return; }
+  S.pcR.n++;
+  abilEvent({kind:"planarRoll", c:rp}); // «Whenever you roll the planar die»
+  if(r.f === 0){ act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:rp}); return "chaos"; }
+  if(r.f === 1){ act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: Planeswalk`); commit();
+    (Array.isArray(r.ev) ? r.ev : []).slice(0, 12).forEach(e => { if(!e || !e.p || typeof e.p.n !== "string" || !/^(planeswalkAway|planeswalkTo|encounter)$/.test(e.kind)) return;
+      const c = newCard({n:e.p.n.slice(0, 80), type:String(e.p.type || "Plane").slice(0, 60), o:String(e.p.o || "").slice(0, 900), mc:"", cmc:0, img:null}); abilEvent({kind:e.kind, c}, [c]); });
+    return "walk"; }
+  act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: leer`); commit(); return "blank";
+}
 function openPlaneDialog(){
+  if(!pcOn() && othersPlane().length){ // Ebene eines Mitspielers
+    const rp = othersPlane()[0], k = turnKey(), cost = S.pcR && S.pcR.key === k ? S.pcR.n : 0, own = String((others[rp._remote] || {}).name || "Mitspieler").slice(0, 24);
+    modalState = {kind:"ask"}; $("#modal").hidden = false;
+    const box = $("#modalBox"); box.innerHTML = ""; box.append(head("Planechase: Ebene"));
+    box.insertAdjacentHTML("beforeend", `<p class="muted" style="margin:0">Das Ebenen-Deck hat ${esc(own)}. In deinem Zug kannst du den Planar-Würfel werfen: der erste Wurf im Zug ist gratis, jeder weitere kostet {1} mehr. ✺ Chaos löst die Chaos-Fähigkeit der Ebene für dich aus, ⟴ wechselt die Ebene.</p>`);
+    box.append(Object.assign(document.createElement("h3"), {textContent:rp.n})); if(okImg(rp.img)){ const im = document.createElement("img"); im.src = rp.img; im.alt = rp.n; im.style.cssText = "width:min(420px,100%);border-radius:12px;display:block"; box.append(im); } box.append(Object.assign(document.createElement("p"), {textContent:rp.o}));
+    const row = document.createElement("div"); row.className = "row";
+    if(planeTurnMine()) row.append(btn(`Planar-Würfel werfen${cost ? ` ({${cost}})` : " (gratis)"}`, () => { closeModal(); queued(() => planarRollRemote()); }, "primary"));
+    row.append(btn("Schliessen", () => closeModal(), "small")); box.append(row); return;
+  }
   if(!pcOn()) return;
   modalState = {kind:"ask"}; $("#modal").hidden = false;
   const box = $("#modalBox"); box.innerHTML = ""; box.append(head("Planechase: Ebene"));
@@ -9137,7 +9196,7 @@ function costMods(spell){
   const own = String(spell.o || "").match(/This spell costs \{(X|\d+)\} less to cast(?:, where X is ([^.]+)|(?: for each ([^.]+)))?/i);
   if(SHADOW_MORT_RE.test(spell.o || "")){ const v = Math.max(0, (S.startLife || ((S.cz || []).length || String(S.cmdText || "").trim() || S.bf.some(c => c.cmdr) ? 40 : 20)) - S.life); if(v){ less += v; why.push(`${spell.n} −${v}`); } } // Shadow of Mortality (Nacht 30.11.2026)
   if(own){ const v = own[1] === "X" ? (xExpr(own[2] || "", spell) || 0) : (+own[1]) * (own[3] ? (/^card exiled this way$/i.test(own[3]) ? (spell.marchN || 0) : (xExpr(own[3], spell) || 0)) : 1); if(v){ less += v; why.push(`${spell.n} −${v}`); } }
-  planeActive().forEach(c => noReminder(c.o || "").split("\n").forEach(line => { const m = line.trim().match(PLANE_LESS_RE); if(m && m[1].split(/\s+/).every(isType)){ less += +m[2]; why.push(`${c.n} −${m[2]}`); } })); // Planechase Etappe 2: «Creature spells cost {1} less to cast» gilt für alle (Nacht 18.12.2026)
+  planeAll().forEach(c => noReminder(c.o || "").split("\n").forEach(line => { const m = line.trim().match(PLANE_LESS_RE); if(m && m[1].split(/\s+/).every(isType)){ less += +m[2]; why.push(`${c.n} −${m[2]}`); } })); // Planechase Etappe 2: «Creature spells cost {1} less to cast» gilt für alle (Nacht 18.12.2026)
   [...S.bf.filter(c => !c.fd), ...archActive()].forEach(c => String(c.o || "").split("\n").forEach(line => {
     // Alisaie Leveilleur (Dualcast): der zweite Zauber pro Zug kostet weniger
     { const d = line.match(/^(?:Dualcast — )?The second spell you cast each turn costs \{(\d+)\} less to cast\.?$/i); if(d){ if(spellsThisTurn() === 1){ less += +d[1]; why.push(`${c.n} −${d[1]}`); } return; } }
@@ -18489,6 +18548,7 @@ function receiveResp(m){ const r = REQS[m.id]; if(!r) return; delete REQS[m.id];
 function receiveReq(m){
   const q = (m && m.req) || {}; const by = String(m.by || "Gegner").slice(0, 24), src = String(q.src || "").slice(0, 80);
   const reply = data => sendTo(m.from, {t:"resp", id:m.id, data});
+  if(q.kind === "pcRoll"){ pcRemoteRoll(m.from).then(reply, () => reply({err:"Fehler"})); return; } // Planechase: Mitspieler würfelt (Zweig nacht/2026-12-18)
   if(q.kind === "hand"){
     act(`zeigt ${by} die Hand (${src})`); toast(`<b>${esc(by)}</b> sieht deine Hand (${esc(src)}).`);
     reply({hand:S.hand.map(pubCard)}); return;
