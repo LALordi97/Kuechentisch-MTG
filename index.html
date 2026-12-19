@@ -6508,7 +6508,7 @@ function receiveCombatResult(m){
   (Array.isArray(m.dead) && !fogAll ? m.dead : []).forEach(u => { const c = S.bf.find(x => x.u === u); if(c && !umbraSave(c)) moveCard(u, "gy"); });
   if(emissaryType() === "Creature" && dmg > 0){ act(`${dmg} Kampfschaden verhindert (Serra's Emissary: Schutz vor Kreaturen)`); m.dmg = 0; }
   let dmg2 = emissaryType() === "Creature" ? 0 : dmg;
-  if(dmg2 > 0 && S.molten && !m.md){ act(`Approach My Molten Realm: Kampfschaden verdoppelt (${dmg2} → ${dmg2 * 2})`); dmg2 *= 2; }
+  if(dmg2 > 0 && (S.molten || planeFurnace()) && !m.md){ act(`${S.molten ? "Approach My Molten Realm" : "Stronghold Furnace"}: Kampfschaden verdoppelt (${dmg2} → ${dmg2 * 2})`); dmg2 *= 2; }
   if(dmg2 > 0 && fogMe()){ act(`${dmg2} Kampfschaden an dich verhindert`); dmg2 = 0; } // Ultimate Magic: Holy (Nacht 02.12.2026)
   if(dmg2 > 0 && archActive().some(x => NCSMN_RE.test(x.o || ""))){ const hn = Math.max(1, parseInt(m.hn, 10) || 1); const v = Math.max(0, dmg2 - hn * (dmg2 - oppDmgPrevent(dmg2))); act(`Nothing Can Stop Me Now: ${dmg2 - v} Kampfschaden verhindert`); dmg2 = v; }
   noteDmgToMe(dmg2);
@@ -7374,7 +7374,10 @@ function archPub(){
 const BASK_RE = /^Each opponent can't cast more than one spell each turn/im, BOW_RE = /^Creatures the chosen player controls can't attack you/im, IMPRISON_RE = /^Permanents the chosen player controls don't untap during their untap step/im;
 /* Komplotte der anderen Spieler (nur Mitspieler, nicht ich selbst) */
 function othersArch(){ return typeof others === "undefined" ? [] : Object.entries(others).filter(([id, o]) => id !== me.id && o && !o.off && o.arch && typeof o.arch === "object").map(([id, o]) => ({id, name:o.name || "Erzfeind", ...o.arch})); }
-function moltenOn(){ return !!(typeof S !== "undefined" && S && S.molten) || othersArch().some(x => x.molten === true); }
+function moltenOn(){ return !!(typeof S !== "undefined" && S && S.molten) || othersArch().some(x => x.molten === true) || planeFurnace(); }
+/* Planechase (19.12.2026): Stronghold Furnace – doppelter Schaden für jede Quelle, über dieselben Wege wie Approach My Molten Realm (archDmg, Fern-Kampf mit md) */
+const FURNACE_RE = /^If a source would deal damage to a permanent or player, it deals double that damage instead\.?$/m;
+function planeFurnace(){ try{ return typeof S !== "undefined" && !!S && planeAll().some(p => p && FURNACE_RE.test(noReminder(String(p.o || "")))); }catch(e){ return false; } }
 // Delight in the Hunt: Schaden an meinen Kreaturen wird diesen Zug verhindert
 function myCreaturesShielded(c){ return !!S && (S.shieldKey === turnKey() || (!!c && c.shieldKey === turnKey())); } // c: einzelne Karte (Mutational Advantage, Nacht 06.12.2026)
 function oppDmgToMe(n, srcN, raw = true){ if(raw) n = archDmg(n, false); if(n > 0 && srcN && fogsNow().some(f => f.col) && fogged(fogSrc(srcN), false)){ act(`${n} Schaden von ${srcN} verhindert`); return 0; } const v = oppDmgPrevent(n); if(v < n) act(`Nothing Can Stop Me Now: ${n - v} Schaden${srcN ? ` von ${srcN}` : ""} verhindert`); noteDmgToMe(v); return v; }
@@ -7499,7 +7502,7 @@ async function planeFetch(onProg){
 function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
-const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^No more than one creature can (?:attack|block) each combat\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
+const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^No more than one creature can (?:attack|block) each combat\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, FURNACE_RE];
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
