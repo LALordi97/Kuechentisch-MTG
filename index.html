@@ -2374,7 +2374,7 @@ function botImprint(c){ return BOT.hand.filter(x => x !== c && !x._imp && !isLan
 function castPlanLite(x){ return (x.cmc || 0) <= BOT.bf.filter(isLand).length + 1; }
 function botNoCast(c){
   const o = String(c.o || ""); if(MOXDIA_RE.test(o)) return !BOT.hand.some(x => isLand(x) && !x._imp); if(CHROME_RE.test(o)) return BOT.hand.filter(x => x !== c && !isLand(x)).length < 2 || !botImprint(c);
-  if(/^At the beginning of the end step, sacrifice this enchantment\.?$/m.test(noReminder(o))) return true;
+  if(/^At the beginning of the end step, sacrifice this enchantment\.?$/m.test(noReminder(o))) return !(BREACH_RE.test(noReminder(o)) && botBreachWorth(c)); // Underworld Breach nur mit Nutzen (KI verbessern 19.12.2026)
   if(!isLand(c) && !/\{X\}/.test(c.mc || "") && typeof sidesBf === "function" && chaliceHit(c.cmc || 0)) return true; // würde neutralisiert
   return false;
 }
@@ -2602,6 +2602,8 @@ const isFreeSpell = c => /rather than pay this spell's mana cost/i.test(c.o || "
 function freePlan(c){
   if(!isFreeSpell(c)) return null;
   if(/^If it's not your turn, you may exile/im.test(c.o || "") && typeof TURN !== "undefined" && TURN.active === BOT_ID) return null; // Force of Vigor/Negation nur im fremden Zug (KI verbessern 12.12.2026)
+  { const p2 = (String(c.o || "").match(/exile two (white|blue|black|red|green) cards from your hand rather than pay/i) || [])[1]; // Commandeer (KI verbessern 19.12.2026)
+    if(p2){ const sym = {white:"W", blue:"U", black:"B", red:"R", green:"G"}[p2.toLowerCase()], two = BOT.hand.filter(x => x !== c && colorsOfMc(x.mc).includes(sym)).sort((a, b) => threatScore(a) - threatScore(b)).slice(0, 2); return two.length === 2 ? {srcs:[], life:0, free:true, pitch:two[0], pitch2:two[1]} : null; } }
   const pc = (String(c.o || "").match(/exile an? (white|blue|black|red|green) card from your hand/i) || [])[1];
   if(pc){ const sym = {white:"W", blue:"U", black:"B", red:"R", green:"G"}[pc.toLowerCase()];
     const pitch = BOT.hand.find(x => x !== c && colorsOfMc(x.mc).includes(sym));
@@ -2775,6 +2777,7 @@ function payPlan(p){
     if(a.discard && BOT.hand.includes(a.discard)){ BOT.hand.splice(BOT.hand.indexOf(a.discard), 1); BOT.gy.push(a.discard); botLog(`wirft ${a.discard.n} als Zusatzkosten ab`); } }
   BOT.life -= p.life || 0;
   if(p.pitch){ BOT.hand.splice(BOT.hand.indexOf(p.pitch), 1); BOT.ex.push(p.pitch); botLog(`verbannt ${p.pitch.n} für die alternative Bezahlung`); }
+  if(p.pitch2 && BOT.hand.includes(p.pitch2)){ BOT.hand.splice(BOT.hand.indexOf(p.pitch2), 1); BOT.ex.push(p.pitch2); botLog(`verbannt ${p.pitch2.n} für die alternative Bezahlung`); } // Commandeer (KI verbessern 19.12.2026)
   if(p.convoke){ p.convoke.forEach(x => { x.tap = true; }); botLog(`Convoke: tappt ${p.convoke.map(x => x.n).join(", ")}`); } // KI verbessern (10.12.2026)
   if(p.delve){ const isIS = x => /\b(Instant|Sorcery)\b/.test(x.type || "") ? 1 : 0, murk = p.card && /for each instant and sorcery card exiled with it/i.test(p.card.o || ""); // Murktide Regent: Spontanzauber/Hexereien zuerst
     const order = BOT.gy.filter(x => x !== p.card).sort((a, b) => murk ? isIS(b) - isIS(a) : isIS(a) - isIS(b)).slice(0, p.delve); if(murk) p.card._delveIS = order.filter(isIS).length; order.forEach(x => { BOT.gy.splice(BOT.gy.indexOf(x), 1); BOT.ex.push(x); }); botLog(`Delve: verbannt ${order.map(x => x.n).join(", ")} aus dem Friedhof`); } // KI verbessern (10.12.2026)
@@ -2782,7 +2785,9 @@ function payPlan(p){
 function describeMana(){ return manaUnits().map(u => `${u.c.n}:${u.cols.join("")}`).join(", ") || "keine"; }
 
 /* --- Karten verstehen (Heuristik) --- */
+const COMMANDEER_RE = /^Gain control of target noncreature spell\. You may choose new targets for it\.?$/m; // Commandeer (KI verbessern 19.12.2026)
 function counterMatch(counter, spell){
+  if(COMMANDEER_RE.test(noReminder(String(counter.o || "")))) return !!spell && !isCreature(spell) && !isLand(spell) && !isPermanentType(spell); // nur Spontanzauber/Hexereien: die KI verrechnet sie selbst
   const m = (counter.o || "").match(/counter target ([^.]*?)spell/i);
   if(!m) return false;
   const q = m[1].toLowerCase();
@@ -4891,16 +4896,24 @@ function botFbCast(reserve = 0){ // Flashback, Past in Flames aus der Hand, wenn
   }
   return false;
 }
+/* KI verbessern (19.12.2026): Underworld Breach der KI – Escape für Spontanzauber/Hexereien aus dem Friedhof (Manakosten + drei andere Friedhofskarten verbannen), nur wenn sich das lohnt */
+const BREACH_RE = /^Each nonland card in your graveyard has escape\. The escape cost is equal to the card's mana cost plus exile three other cards from your graveyard\.?$/m;
+function botBreachOn(){ return BOT.bf.some(x => !x.fd && !x.noAb && !x.phased && BREACH_RE.test(noReminder(x.o || ""))); }
+function botBreachWorth(c){ if(TURN.active !== BOT_ID || BOT.gy.length < 4) return false; return BOT.gy.some(x => botFbUseful(x) && !!planPayment(costOf(c), costUnits(x.mc || ""))); }
+function botEscapeFodder(not){ return BOT.gy.filter(x => x !== not).sort((a, b) => (isLand(b) ? 1 : 0) - (isLand(a) ? 1 : 0) || (botFbUseful(a) ? 1 : 0) - (botFbUseful(b) ? 1 : 0) || threatScore(a) - threatScore(b)).slice(0, 3); }
 function botFlashback(reserve = 0){
   if(TURN.active !== BOT_ID) return false; let done = false;
   for(let guard = 0; guard < 4; guard++){
-    const opts = BOT.gy.filter(c => !isPermanentType(c) && (FLASHBACK_MANA_RE.test(noReminder(c.o || "")) || botFbGranted(c)) && (drawCount(c) || digOf(c) || impulseOf(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0) || (botFbGranted(c) && tokenSpellOf(c))))
-      .map(c => { const fm = noReminder(c.o).match(FLASHBACK_MANA_RE), cost = fm ? fm[1] : (c.mc || ""); return {c, cost, plan:planPayment(cost, 0)}; }).filter(x => x.plan && manaUnits().length - costUnits(x.cost) >= reserve); // verliehenes Flashback (19.12.2026)
+    const breach = botBreachOn() && BOT.gy.length >= 4;
+    const opts = BOT.gy.filter(c => !isPermanentType(c) && (FLASHBACK_MANA_RE.test(noReminder(c.o || "")) || botFbGranted(c) || (breach && botFbUseful(c))) && (drawCount(c) || digOf(c) || impulseOf(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0) || (botFbGranted(c) && tokenSpellOf(c))))
+      .map(c => { const fm = noReminder(c.o).match(FLASHBACK_MANA_RE), esc = !fm && !botFbGranted(c), cost = fm ? fm[1] : (c.mc || ""); return {c, cost, esc, plan:planPayment(cost, 0)}; }).filter(x => x.plan && manaUnits().length - costUnits(x.cost) >= reserve); // verliehenes Flashback (19.12.2026)
     if(!opts.length) break;
     opts.sort((a, b) => (removalOf(b.c) ? 1 : 0) - (removalOf(a.c) ? 1 : 0) || costUnits(b.cost) - costUnits(a.cost)); const x = opts[0];
     BOT.gy.splice(BOT.gy.indexOf(x.c), 1); BOT.hand.push(x.c); x.c.payMc = x.cost;
-    const ok = botCastHeur(x.c, `mit Flashback (${x.cost})`); delete x.c.payMc;
+    const fod = x.esc ? botEscapeFodder(x.c) : []; if(x.esc && fod.length < 3){ BOT.hand.splice(BOT.hand.indexOf(x.c), 1); BOT.gy.push(x.c); delete x.c.payMc; break; }
+    const ok = botCastHeur(x.c, x.esc ? `mit Escape (Underworld Breach, ${x.cost})` : `mit Flashback (${x.cost})`); delete x.c.payMc;
     if(!ok){ const i = BOT.hand.indexOf(x.c); if(i >= 0){ BOT.hand.splice(i, 1); BOT.gy.push(x.c); } break; }
+    if(x.esc){ fod.forEach(y => { const i = BOT.gy.indexOf(y); if(i >= 0){ BOT.gy.splice(i, 1); BOT.ex.push(y); } }); botLog(`verbannt ${fod.map(y => y.n).join(", ")} aus dem Friedhof (Escape)`); done = true; continue; } // Escape: der Zauber bleibt im Friedhof
     const g = BOT.gy.indexOf(x.c); if(g >= 0){ BOT.gy.splice(g, 1); BOT.ex.push(x.c); } done = true;
   }
   if(done) botChanged(); return done;
@@ -6760,6 +6773,9 @@ async function botRespond(card){
   payPlan(plan); BOT.hand.splice(BOT.hand.indexOf(pick), 1); BOT.gy.push(pick);
   { const un = String(pick.o || "").match(/counter target [^.]*?spell[^.]*? unless its controller pays ((?:\{[^}]+\})+)/i);
     if(un){ botLog(`wirkt ${pick.n} gegen ${card.n} – kontert, wenn du nicht ${un[1]} zahlst`); botChanged(); BOT_UNLESS.cost = un[1]; BOT_UNLESS.n = pick.n; return true; } }
+  if(COMMANDEER_RE.test(noReminder(String(pick.o || "")))){ // KI verbessern (19.12.2026): Commandeer – mein Zauber wirkt für die KI, die Karte geht danach in meinen Friedhof
+    botLog(`übernimmt ${card.n} mit ${pick.n}`); const st = newCard({n:card.n, type:card.type, o:card.o, mc:card.mc, cmc:card.cmc, img:null}); st.u = card.u + "_cmd";
+    try{ heurResolve(st); } catch(e){ console.error(e); } botChanged(); return true; }
   botLog(`kontert ${card.n} mit ${pick.n}`);
   botChanged();
   return true;
@@ -19626,7 +19642,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.19-5";
+const APP_VERSION = "2026.12.19-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
