@@ -3295,6 +3295,7 @@ function heurResolve(c, opts = {}){
   if(!perm && surgicalOf(c)){ botSurgicalResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && [PEER_RE, FLICKER2_RE, SULTAI_WILL_RE].some(r => r.test(peerTxt(c)))){ botPeerFlickerWillResolve(c); return; } // KI verbessern (14.12.2026)
   if(!perm && showTellOf(c)){ botShowTellResolve(c); return; } // KI verbessern (15.12.2026)
+  if(!perm && extraTurnOf(c)){ BOT.extraT = (BOT.extraT || 0) + 1; botLog(`${c.n}: nimmt nach diesem Zug einen Zusatzzug`); if(/\bExile [^.\n]+\./.test(noReminder(c.o || ""))) c._exileSelf = true; commit(); return; } // Zusatzzüge (KI verbessern 19.12.2026)
   if(!perm && silenceOf(c)){ S.castLock = {key:turnKey(), src:c.n, all:true}; botLog(`${c.n}: du kannst diesen Zug keine Zauber wirken`); commit(); return; } // KI verbessern (19.12.2026)
   if(!perm && orimOf(c)){ botOrimResolve(c); return; } if(!perm && breakIceOf(c)){ botBreakIceResolve(c); return; } // KI verbessern (14.12.2026)
   { const n = !perm && lifeSpellOf(c); if(n){ BOT.life += n; botLog(`${c.n}: erhält ${n} Leben (Leben ${BOT.life})`); botChanged(); return; } } // KI verbessern (13.12.2026)
@@ -3889,6 +3890,7 @@ function botTransform(c){ if(!c.n2 && !c._front) return false; const f = c.n; de
 function botWhole(src, t, ev, dry){
   let k; const run = f => { if(!dry) f(); return true; }, on = () => BOT.bf.includes(src), nm = /^this creature$/i;
   if(/^you take the initiative$/i.test(t)) return run(() => botTakeInit(src)); // KI verbessern (19.12.2026)
+  if(/^take an extra turn after this one$/i.test(t)) return run(() => { BOT.extraT = (BOT.extraT || 0) + 1; botLog(`${src.n}: nimmt nach diesem Zug einen Zusatzzug`); }); // Emrakul, the Aeons Torn (KI verbessern 19.12.2026)
   if((k = t.match(new RegExp(`^add ((?:\\{[WUBRGC]\\})+)${FLOAT_KEEP}$`, "i")))) return run(() => { const cs = k[1].match(/[WUBRGC]/g); cs.forEach(x => botFloatAdd(src, [x])); botLog(`${src.n}: ${k[1]} (Mana für diesen Zug)`); }); // KI verbessern (19.12.2026)
   if((k = t.match(new RegExp(`^add (one|two|three) mana of any (?:one )?color${FLOAT_KEEP}$`, "i")))) return run(() => { const n = nWord(k[1]) || 1; botFloatAdd(src, [...COLORS], n); botLog(`${src.n}: ${n} Mana beliebiger Farbe`); });
   if(/^add X mana in any combination of colors, where X is the total power of attacking creatures(?:\. Spend this mana only to cast spells)?(?:\. Until end of turn, you don't lose this mana as steps and phases end)?$/i.test(t)) return run(() => { const n = (ev.atk || []).filter(x => BOT.bf.includes(x)).reduce((s, x) => s + Math.max(0, power(x)), 0); if(n){ botFloatAdd(src, [...COLORS], n); botLog(`${src.n}: ${n} Mana beliebiger Farbe`); } }); // Klauth
@@ -4228,6 +4230,7 @@ function botCastHeur(c, why, opts = {}){
   if(cascadeN(c)) botCascade(c); // KI verbessern (05.12.2026)
   heurResolve(c, opts);
   if(c._toLib){ delete c._toLib; BOT.library.push(c); BOT.library = shuffle(BOT.library); } // Green Sun's Zenith (KI verbessern 12.12.2026)
+  else if(c._exileSelf){ delete c._exileSelf; BOT.ex.push(c); } // Temporal Mastery (KI verbessern 19.12.2026)
   else if(!isPermanentType(c) && fromHand && /^Rebound\b/m.test(noReminder(String(c.o || "")))){ c._rebound = true; BOT.ex.push(c); botLog(`${c.n} geht ins Exil (Rebound)`); } // KI verbessern (13.12.2026)
   else if(!isPermanentType(c)) BOT.gy.push(c);
   if(isPermanentType(c)) botScan(); // «enters»-Auslöser (KI verbessern 16.12.2026)
@@ -5555,8 +5558,21 @@ function botTutorResolve(c, r){
   if(r.rnd && BOT.hand.length){ const x = BOT.hand[Math.floor(Math.random() * BOT.hand.length)]; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botLog(`${c.n}: wirft zufällig ${x === t ? "die gesuchte Karte" : x.n} ab`); } // Gamble
   botChanged(); commit();
 }
+/* KI verbessern (19.12.2026, Zweig): Zusatzzüge der KI – «Take an extra turn after this one.» (Temporal Mastery, Temporal Trespass, Time Warp …; nicht mit «you lose the game») und Emrakul, the Aeons Torn beim Wirken;
+   BOT.extraT zählt die Zusatzzüge, am Ende ihres Zuges nimmt sie einen (takeExtraTurn) statt weiterzugeben */
+function extraTurnOf(c){
+  if(!c || isPermanentType(c)) return false;
+  const t = noReminder(String(c.o || "")).split("\n").map(l => l.trim()).filter(l => l && !/^(Delve|Miracle|Flashback|Overload|Kicker)\b/.test(l)).join(" ");
+  return /^Take an extra turn after this one\.(?: Exile [^.]+\.)?$/.test(t);
+}
+function botExtraTurn(){
+  if(TURN.active !== BOT_ID) return false;
+  const c = BOT.hand.find(x => extraTurnOf(x) && !botCastLocked(x) && castPlan(x)); if(!c) return false;
+  return botCastHeur(c, "Zusatzzug");
+}
 function heurMain2(){
   if(botLethalBurn()) return; // KI verbessern (02.12.2026): auch nach dem Kampf
+  botExtraTurn(); // KI verbessern (19.12.2026)
   const myHand = S.hand.length;
   const reserveCards = heldInteraction().filter(c => !isFreeSpell(c));
   const reserve = myHand && reserveCards.length ? Math.min(...reserveCards.map(c => c.cmc || 1)) : 0;
@@ -6079,7 +6095,7 @@ async function botTurn(){
     botLog("beendet den Zug.");
   } finally {
     botBusy = false; commit(); botChanged();
-    const me2 = BOT_ID; if(TURN.active === me2 && BOT.active && BOT.life > 0 && S.life > 0) setTimeout(() => { if(TURN.active === me2) advanceTurn(); }, 500);
+    const me2 = BOT_ID; if(TURN.active === me2 && BOT.active && BOT.life > 0 && S.life > 0) setTimeout(() => { if(TURN.active !== me2) return; const b = botOf(me2); if(b.extraT > 0 && b.life > 0){ b.extraT--; takeExtraTurn(); } else advanceTurn(); }, 500); // Zusatzzüge (KI verbessern 19.12.2026)
     else if(TURN.active === me2 && BOT.active && BOT.life <= 0 && S.life > 0 && turnIds().filter(id => id !== me2).length > 1){ botLog(`verliert das Spiel (Leben ${BOT.life})`); setTimeout(() => { if(TURN.active === me2) advanceTurn(); }, 500); } // im eigenen Zug gestorben (Bitterblossom, Schmerzländer): die anderen spielen weiter (vorher blieb das Spiel stehen; 17.12.2026)
   }
 }
