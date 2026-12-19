@@ -1,4 +1,4 @@
-// KI verbessern (19.12.2026, Paket 7): modale Eintritts-Auslöser der KI (Dawnbringer Cleric, Plundering Barbarian, Shambling Ghast beim Sterben). Kartentext aus oracle_decks.json (Scryfall).
+// KI verbessern (19.12.2026, Paket 7): modale Eintritts-Auslöser der KI (Dawnbringer Cleric, Plundering Barbarian, Shambling Ghast beim Sterben); Psychic Frog vor dem Angriff. Kartentext aus oracle_decks.json (Scryfall).
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -31,6 +31,14 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   // Shambling Ghast stirbt: -1/-1 auf meine 1/1, sonst Treasure
   reset(); mine('Elfe', 'Creature — Elf', '', '{G}', 1, 1, 1); const g = kr('Shambling Ghast');
   reset(); kr('Shambling Ghast'); W('botScan()'); W('botToZone(window.__k, "gy")'); await wait(50); check(ev('BOT.bf.some(c => /Treasure/.test(c.n + c.type))'), 'ohne Ziel: Treasure');
+
+  // Psychic Frog
+  reset(); lands(5, 'Basic Land — Island'); const fr = kr('Psychic Frog'); fr.sick = false; for(let i = 0; i < 3; i++){ w.__l = ev('newCard')({n:'Sumpf' + i, type:'Basic Land — Swamp', o:'', img:null}); ev('BOT.hand.push(window.__l)'); }
+  for(let i = 0; i < 4; i++){ w.__g = ev('newCard')({n:'Alt' + i, type:'Instant', o:'Scry 1.', mc:'{U}', cmc:1, img:null}); ev('BOT.gy.push(window.__g)'); }
+  mine('Wächter', 'Creature — Human', '', '{1}{W}', 2, 2, 3); W('botPreAttack()');
+  check(fr.c === 2 && ev('BOT.hand.filter(c => isLand(c)).length') === 1, `Psychic Frog: zwei Länder abgeworfen, zwei Marken (${fr.c})`);
+  w.__f = fr; check(W('kwHas(window.__f, "flying")') && ev('BOT.ex.length') === 3, 'Fliegen gegen Bodenblocker, drei Karten verbannt');
+  W('botClearEot()'); check(!W('kwHas(window.__f, "flying")'), 'am Zugende kein Fliegen mehr');
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

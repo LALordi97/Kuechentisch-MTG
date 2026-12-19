@@ -3181,6 +3181,13 @@ function botPreAttack(){
   for(const c of BOT.bf.filter(x => isLand(x) && !x.tap && !x.sick && !x.noAb)){ const o = noReminder(String(c.o || "")), m = o.match(/^((?:\{[^}]+\})+): (?:Until end of turn, )?this land becomes an? (\d+)\/(\d+) ((?:[a-z]+ )*(?:[A-Z][a-z]+ )?)creature(?: with ([a-z ]+?))?(?: until end of turn)?\. It's still a land\.?$/m); if(!m || !idle()) continue;
     const kw = (m[5] || "").match(/flying|deathtouch|trample|vigilance|haste|first strike|menace|reach/gi) || [], fly = kw.some(k => /flying/i.test(k)); if(blk.some(y => !fly || kwHas(y, "flying") || kwHas(y, "reach"))) continue; c.tap = true; const p = planPayment(m[1]); c.tap = false; if(!p) continue;
     payPlan(p); c.landO = {type:c.type, pw:c.pw, tg:c.tg, kw:c.kw}; c.type = "Creature " + c.type; c.pw = +m[2]; c.tg = +m[3]; c.kw = [...(c.kw || []), ...kw.map(k => k[0].toUpperCase() + k.slice(1).toLowerCase())]; botLog(`aktiviert ${c.n}: wird bis Zugende eine ${m[2]}/${m[3]}-Kreatur`); }
+  // Psychic Frog (KI verbessern 19.12.2026): überzählige Länder abwerfen für +1/+1-Marken; drei Friedhofskarten verbannen für Fliegen, wenn nur Bodenblocker da sind
+  for(const f of BOT.bf.filter(x => isCreature(x) && !x.fd && !x.noAb && !x.phased && !x.tap && (!x.sick || botHaste(x)) && !abilLocked(x) && !botAbilOff(x) && /^Discard a card: Put a \+1\/\+1 counter on this creature\.?$/m.test(noReminder(x.o || "")))){
+    let n = 0; while(n < 3){ const ls = BOT.hand.filter(y => isLand(y) && !y._imp); if(ls.length < 2 || BOT.bf.filter(isLand).length < 4) break; const y = ls[0]; BOT.hand.splice(BOT.hand.indexOf(y), 1); BOT.gy.push(y); botPlus(f, 1); n++; }
+    if(n) botLog(`${f.n}: wirft ${n} Land/Länder ab für +1/+1-Marken`);
+    if(/^Exile three cards from your graveyard: This creature gains flying until end of turn\.?$/m.test(noReminder(f.o || "")) && !kwHas(f, "flying") && BOT.gy.length >= 3 && blk.some(y => canBlock(y, f)) && !blk.some(y => kwHas(y, "flying") || kwHas(y, "reach"))){
+      const ex = BOT.gy.slice().sort((a, b) => (isLand(b) ? 1 : 0) - (isLand(a) ? 1 : 0) || threatScore(a) - threatScore(b)).slice(0, 3); ex.forEach(y => { BOT.gy.splice(BOT.gy.indexOf(y), 1); BOT.ex.push(y); }); botPumpEot(f, 0, 0, ["Flying"]); botLog(`${f.n}: verbannt ${ex.map(y => y.n).join(", ")} – Fliegen bis Zugende`); }
+  }
 }
 function botLandBack(c){ if(c && c.landO){ Object.assign(c, c.landO); delete c.landO; } }
 /* Opfer-Fähigkeiten von Artefakten und Ländern: Clue, Food, Expedition Map, Mind Stone, Bauble, Tormod's Crypt, Wasteland; dazu Karakas */
@@ -19657,7 +19664,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.19-7";
+const APP_VERSION = "2026.12.19-8";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
