@@ -3359,13 +3359,27 @@ function botEtb0(c){
   const SELF = selfPat(c);
   String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()).forEach(l => {
     const re = new RegExp(`^When(?:ever)? (?:this (?:creature|permanent|artifact|enchantment|land)|${SELF}) enter(?:s${c.tap ? "" : "(?: untapped)?"})?(?: the battlefield)?(?: or (?:dies|attacks|leaves the battlefield|is put into a graveyard from the battlefield)| and whenever an opponent draws a card except the first one they draw in each of their draw steps)?, (.+?)\\.?$`, "i"), m = l.match(re) || botNorm(c, l).match(re); if(!m) return; // «this land», «enters or dies»: Länder der KI (KI verbessern 15.12.2026)
-    const t = m[1]; if(botEtbTarget(c, t)) { botChanged(); commit(); return; } // KI verbessern (15.12.2026)
+    const t = m[1]; if(/^choose one —$/i.test(t)){ botEtbModal(c); return; } // modale Eintritts-Auslöser (KI verbessern 19.12.2026)
+    if(botEtbTarget(c, t)) { botChanged(); commit(); return; } // KI verbessern (15.12.2026)
     { const t1 = botNorm(c, t), e1 = {kind:"self", c, pid:BOT_ID}; if(!claudeOn() && botFx(c, t1, e1, true)){ botFx(c, t1, e1, false); botChanged(); commit(); return; } } // grösserer Wortschatz (KI verbessern 16.12.2026)
     if(/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(t)) return;
     if(/\. /.test(t)){ const parts = t.split(/\.\s+/); if(parts.every(x => botSimpleTest(x.trim()))){ parts.forEach(x => botSimpleFx(c, x.trim())); botChanged(); commit(); } return; } // mehrere einfache Sätze (Voldaren Epicure; KI verbessern 15.12.2026)
     if(!botSimpleFx(c, t)) return;
     botChanged(); commit();
   });
+}
+/* KI verbessern (19.12.2026): «When this creature enters, choose one —» (Dawnbringer Cleric, Plundering Barbarian, Shambling Ghast …) – die KI bewertet die Modi wie bei modalen Zaubern (botModeVal), Treasure/Leben/Surveil zählen wenig */
+function botEtbModal(c){
+  const L = noReminder(String(c.o || "")).split("\n").map(x => x.trim()), i = L.findIndex(x => /, choose one —$/.test(x)); if(i < 0) return;
+  const modes = L.slice(i + 1).filter(x => /^•\s*/.test(x)).map(x => x.replace(/^•\s*/, "").replace(/^[A-Z][A-Za-z' !]{1,30} — (?=[A-Z])/, "").replace(/\.$/, ""));
+  const e = {kind:"self", c, pid:BOT_ID}, ok = t => { try{ return botFx(c, botNorm(c, t), e, true) || /^(?:destroy|exile) target /i.test(t); }catch(x){ return false; } };
+  const aeV = t => { const k = t.match(/^(?:destroy|exile) target (artifact|enchantment|artifact or enchantment)$/i); if(!k) return 0; const l = S.bf.filter(x => !x.fd && myTargetable(x, c) && k[1].split(" or ").some(ty => new RegExp(`\\b${ty}\\b`, "i").test(x.type || ""))); return l.length ? Math.max(...l.map(aeScore)) : 0; };
+  const shV = t => { const k = t.match(/^target creature(?: an opponent controls| you don't control)? gets -(\d+)\/-(\d+) until end of turn$/i); if(!k) return 0; const l = myCreatures().filter(x => myTargetable(x, c) && tough(x) <= +k[2]); return l.length ? Math.max(...l.map(threatScore)) : 0; };
+  const val = t => { const v = Math.max(botModeVal(c, t + "."), aeV(t), shV(t)); return v + (v > 0 && /^(?:destroy|exile) target|gets -\d+\/-\d+/i.test(t) ? 1 : 0); }, val0 = val, val1 = t => val0(t) + (/Treasure token/i.test(t) ? 1 : 0) + (/^(?:surveil|scry) \d/i.test(t) ? 0.3 : 0);
+  const best = modes.filter(ok).map(t => ({t, v:val1(t)})).sort((a, b) => b.v - a.v)[0]; if(!best){ botLog(`${c.n}: Modus bitte von Hand wählen`); return; }
+  botLog(`${c.n}: Modus «${best.t}»`);
+  if(!botEtbTarget(c, best.t)){ const t1 = botNorm(c, best.t); if(botFx(c, t1, e, true)) botFx(c, t1, e, false); }
+  botChanged(); commit();
 }
 /* KI verbessern (15.12.2026): Angriffs-Auslöser der KI («Whenever this creature attacks, …», «enters or attacks») mit denselben Wirkungen wie botEtb – nur, wenn sie mich angreift */
 function botAtkTriggers(attackers){
@@ -4086,6 +4100,7 @@ function botFx(src, text, ev, dry){
 }
 /* Sonderfälle, die nicht in die Satzmuster passen */
 function botTrigSpecial(src, l, kind, ev){
+  if(kind === "die" && ev.c === src && /^When this creature dies, choose one —$/i.test(l)){ botEtbModal(src); return true; } // Shambling Ghast (KI verbessern 19.12.2026)
   if(kind === "odraw" && /^Whenever an opponent draws a card, if it isn't that player's turn, create a tapped Treasure token\./i.test(l)){ if(TURN.active !== ev.pid){ botTokens("Treasure", 1, true); botLog(`${src.n}: ein getapptes Treasure`); } return true; } // Tataru Taru (KI verbessern 19.12.2026)
   if(kind === "main1" && /^At the beginning of each of your main phases, if you haven't added mana with this ability this turn, you may add X mana of any one color, where X is the number of Islands target opponent controls\.?$/i.test(l)){ // Carpet of Flowers (KI verbessern 19.12.2026)
     const n = Math.max(0, ...botFoes().map(id => (id === me.id ? S.bf : isBotId(id) ? botOf(id).bf : ((others[id] || {}).bf || [])).filter(x => x && typeMatch(x, "Island")).length)); if(n){ const col = botFloatCol(); botFloatAdd(src, [col], n); botLog(`${src.n}: ${n} {${col}}`); } return true; }
@@ -19642,7 +19657,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.19-6";
+const APP_VERSION = "2026.12.19-7";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
