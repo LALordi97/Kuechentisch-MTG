@@ -2319,7 +2319,8 @@ function botDraw(n = 1){
   return true;
 }
 function botRemove(c){ const i = BOT.bf.indexOf(c); if(i >= 0) BOT.bf.splice(i, 1); }
-function botToZone0(c, zone){ if(c && c.animU && BOT.bf.includes(c) && zone !== "bf"){ const au = c.animU; delete c.animU; const x = BOT.bf.find(y => y.u === au); if(x) setTimeout(() => withBot(Object.keys(BOTS).find(id => BOTS[id].bf.includes(x)) || "bot", () => { if(BOT.bf.includes(x)){ botSac(x); botLog(`opfert ${x.n} (${c.n} hat das Spiel verlassen)`); botChanged(); } }), 0); } if(c && c.landO) botLandBack(c); if(c) delete c.ringB; if(c && c._front && zone !== "bf") faceSwap(c, false); // verwandelte Karte zeigt ausserhalb des Spiels die Vorderseite (KI verbessern 17.12.2026)
+function botToZone0(c, zone){ if(c && c._orig && zone !== "bf" && BOT.bf.includes(c)){ Object.assign(c, c._orig); delete c._orig; delete c._ab; delete c._abO; delete c._copyEot; } // Klon der KI wird ausserhalb des Spiels wieder er selbst (KI verbessern 19.12.2026)
+  if(c && c.animU && BOT.bf.includes(c) && zone !== "bf"){ const au = c.animU; delete c.animU; const x = BOT.bf.find(y => y.u === au); if(x) setTimeout(() => withBot(Object.keys(BOTS).find(id => BOTS[id].bf.includes(x)) || "bot", () => { if(BOT.bf.includes(x)){ botSac(x); botLog(`opfert ${x.n} (${c.n} hat das Spiel verlassen)`); botChanged(); } }), 0); } if(c && c.landO) botLandBack(c); if(c) delete c.ringB; if(c && c._front && zone !== "bf") faceSwap(c, false); // verwandelte Karte zeigt ausserhalb des Spiels die Vorderseite (KI verbessern 17.12.2026)
   // aufgerufen über botToZone (Auslöser «… dies», KI verbessern 16.12.2026)
   if(zone === "bf" && (BOT.gy.includes(c) || BOT.library.includes(c)) && !isLand(c) && isPermanentType(c) && typeof runestoneOn === "function" && runestoneOn()){ botLog(`${c.n} kann nicht ins Spiel kommen (Weathered Runestone)`); return; } if(BOT.bf.includes(c)){ BOT.bf.filter(x => x !== c && x.eq === c.u).forEach(x => { delete x.eq; if(/\bAura\b/.test(x.type || "")){ botToZone(x, "gy"); botLog(`${x.n} kommt in den Friedhof (nichts mehr verzaubert)`); } }); delete c.eq; } if(zone === "gy" && c.dieEx && typeof turnKey === "function" && c.dieEx === turnKey()){ zone = "ex"; delete c.dieEx; } if(zone === "gy" && /\bCreature\b/.test(c.type || "") && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && typeof LIESA_RE !== "undefined" && LIESA_RE.test(x.o || "")) && BOT.bf.includes(c)) zone = "ex"; const reb = zone === "gy" && !c.tok && c.rebirth && typeof turnKey === "function" && c.rebirth === turnKey(); if(reb){ delete c.rebirth; botRemove(c); c.tap = true; c.c = 0; BOT.bf.push(c); return; } if(zone === "gy" && !c.tok && typeof S !== "undefined" && S.bf && S.bf.some(x => !x.fd && /^If a card would be put into an opponent's graveyard from anywhere, exile it instead/im.test(x.o || ""))) zone = "ex"; if(zone === "gy" && typeof S !== "undefined" && S.bf && sanctifierHits(c)) zone = "ex"; if(zone === "gy" && !c.tok && !c.noAb && BOT.bf.includes(c) && /\bCreature\b/.test(c.type || "") && typeof kwInst === "function"){ const und = kwInst(c, "undying") && !((c.c || 0) > 0), per = !und && kwInst(c, "persist") && !((c.c || 0) < 0); if(und || per){ botRemove(c); c.tap = false; c.sick = true; c.c = und ? 1 : -1; BOT.bf.push(c); botLog(`${c.n} kehrt zurück (${und ? "Undying" : "Persist"})`); return; } } /* KI: Undying, Persist (Nacht 05.12.2026) */ botRemove(c); c.tap = false; c.sick = false; c.c = 0; if(c.tok) return; if(c.ow && c.ow.id !== BOT_ID && zone !== "bf"){ botGiveBack(c, zone); return; } if(zone === "gy" && typeof valgaMine === "function" && valgaMine()){ zone = "ex"; c.valga = valgaMine().u; botLog(`${c.n} kommt ins Exil statt in den Friedhof (Valgavoth)`); } if(zone === "gy" && typeof dauthiMine === "function" && dauthiMine()){ zone = "ex"; c.void = true; } (zone === "hand" ? BOT.hand : zone === "ex" ? BOT.ex : BOT.gy).push(c); }
 
@@ -4324,7 +4325,30 @@ function botPlayLand(){
   if(!BOT.rites2 && ritesOn()){ BOT.rites2 = true; BOT.landPlayed = false; botPlayLand(); BOT.landPlayed = true; } // Rites of Flourishing (Nacht 29.11.2026)
 }
 /* KI verbessern (01.12.2026): bleibende Karten der KI, die getappt oder mit +1/+1-Marken ins Spiel kommen */
+/* KI verbessern (19.12.2026): Klone der KI – «You may have this … enter as a copy of any …» (Mockingbird, Phantasmal Image, Clever Impersonator, Phyrexian Metamorph, Sakashima, Imposter Mech, Mirrormade, Superior Spider-Man aus einem Friedhof): die KI kopiert die stärkste passende Karte (threatScore); Länder (Vesuva) bleiben aus */
+function botClone(c){
+  if(!c || c._orig || claudeOn()) return;
+  const o = noReminder(String(c.o || "")), m = o.match(/You may have [^\n]*? enter as a copy of (?:any|an?) (.+?)(?: on the battlefield)?(?: with mana value[^,.\n]*)?(?:,|\.|$)/im); if(!m) return;
+  const desc = m[1]; if(/\bland\b/i.test(desc)) return;
+  const except = (o.match(/, except (.+?)\.\s*(?:\n|$)/i) || o.match(/, except (.+?"[^"\n]*")\.?\s*(?:\n|$)/i) || [, ""])[1];
+  const gyMode = / card in a graveyard$/i.test(desc), d2 = desc.replace(/ card in a graveyard$/i, "");
+  const oppOnly = /an opponent controls|you don't control/i.test(d2), mineOnly = /\byou control\b/i.test(d2) && !oppOnly;
+  const f = cardFilter(d2.replace(/\b(an opponent controls|you don't control|you control)\b/gi, ""));
+  const max = /mana value less than or equal to the amount of mana spent to cast/i.test(o) ? (BOT_CASTED.has(c) ? manaSpent(c) : 0) : Infinity;
+  const ids = botIds(), remote = liveOpps().filter(op => !isBotId(op.id) && op.id !== me.id);
+  const pool = gyMode ? [...S.gy.map(x => ({x, pid:me.id, z:S.gy})), ...ids.flatMap(id => (BOTS[id].gy || []).map(x => ({x, pid:id, z:BOTS[id].gy})))]
+    : [...(mineOnly ? [] : S.bf.map(x => ({x, pid:me.id}))), ...ids.flatMap(id => (id === BOT_ID ? (oppOnly ? [] : BOT.bf) : (mineOnly ? [] : BOTS[id].bf || [])).map(x => ({x, pid:id}))),
+       ...(mineOnly ? [] : remote.flatMap(op => (Array.isArray((others[op.id] || {}).bf) ? others[op.id].bf : []).map(x => ({x, pid:op.id}))))];
+  const named = /(?:his|her|its) name is /i.test(except || "");
+  const ok = e => e.x && e.x !== c && !e.x.fd && f(e.x) && (e.x.cmc || 0) <= max && (named || !/\bLegendary\b/.test(e.x.type || "") || !BOT.bf.some(y => y !== c && y.n === e.x.n));
+  const best = pool.filter(ok).sort((a, b) => threatScore(b.x) - threatScore(a.x))[0];
+  if(!best){ botLog(`${c.n}: nichts zum Kopieren`); return; }
+  const t = best.x, nm0 = c.n; applyCopy(c, t, best.pid, {except, quiet:true, info:t});
+  botLog(`${nm0} kommt als Kopie von ${t.n} ins Spiel`);
+  if(gyMode && /When you do, exile that card/i.test(o)){ if(best.pid === me.id){ if(S.gy.includes(t)){ moveCard(t.u, "ex"); botLog(`${nm0}: verbannt ${t.n} aus deinem Friedhof`); } } else if(best.z && best.z.includes(t)){ best.z.splice(best.z.indexOf(t), 1); (BOTS[best.pid].ex || []).push(t); botLog(`${nm0}: verbannt ${t.n} aus dem Friedhof`); } }
+}
 function botEnterState(c){
+  botClone(c); // KI verbessern (19.12.2026)
   if(!c.chosen && !claudeOn() && /^As [^,\n]+ enters, choose a card name\.?$|^As [^,\n]+ enters, (?:look at an opponent's hand, then )?choose (?:any|a nonland) card name\.?$/m.test(String(c.o || ""))) botChooseName(c); // Pithing Needle, Disruptor Flute (KI verbessern 17.12.2026)
   if(/^As [^,\n]+ enters, choose a creature type\.?$/m.test(String(c.o || "")) && !c.chosen){ const ty = botBestType(c); if(ty){ c.chosen = ty; botLog(`${c.n}: Kreaturentyp ${ty}`); } } // KI verbessern (17.12.2026)
   botSpeedStart(c); // KI-Geschwindigkeit (06.12.2026)
@@ -11069,7 +11093,7 @@ async function cloneEnter(c){
 }
 /* Karte c wird zur Kopie von t (bis sie das Spiel verlässt oder bis Zugende) */
 function applyCopy(c, t, pid, opts = {}){
-  const info = pid === me.id ? t : ((S.deck || []).find(d => d.n === t.n) || t);
+  const info = opts.info || (pid === me.id ? t : ((S.deck || []).find(d => d.n === t.n) || t)); // opts.info: Klone der KI (19.12.2026)
   const ex = opts.except || "";
   if(!c._orig) c._orig = {n:c.n, img:c.img, back:c.back, type:c.type, o:c.o, mc:c.mc, cmc:c.cmc, pw:c.pw, tg:c.tg, kw:c.kw, tk:c.tk};
   let type = String(t.type || "");
@@ -11093,6 +11117,7 @@ function applyCopy(c, t, pid, opts = {}){
   }
   if(opts.eot) c._copyEot = true;
   delete c._ab; delete c._abO;
+  if(opts.quiet) return; // Klone der KI (19.12.2026)
   act(`${c._orig.n} wird zur Kopie von ${t.n}${opts.eot ? " bis Ende des Zuges" : ""}${addType || veh ? ` (${veh ? "Fahrzeug, Crew " + veh[1] : "zusätzlich " + addType}${addKw ? ", " + addKw : ""})` : ""}`);
   commit();
 }
@@ -19467,7 +19492,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.18-3";
+const APP_VERSION = "2026.12.19-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
