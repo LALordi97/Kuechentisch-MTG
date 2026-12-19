@@ -2277,7 +2277,7 @@ const tough0 = c => (c.pumpBase ? c.pumpBase.t : (c.tgO ?? (goyfPT(c) || {}).t ?
 function botLog(text){ sendLog({from:botName(), text, sys:true}); }
 function botSay(text){ if(text && String(text).trim()) sendLog({from:botName(), text:String(text).trim().slice(0, 200), sys:false}); }
 function botPub(){
-  const strip = c => ({u:c.u, n:c.n, img:c.img, back:c.back, type:c.type, tap:c.tap, flip:false, c:c.c, tok:c.tok, x:c.x, y:c.y, void:!!c.void, valga: typeof c.valga === "string" ? c.valga : undefined, pw:c.pwO ?? c.pw, tg:c.tgO ?? c.tg, kw:[...(c.kw || []), ...(c.tkw || [])].slice(0, 10), mc:c.mc, cmc:c.cmc, cmdr: c.cmdr ? true : undefined, chosen: typeof c.chosen === "string" ? c.chosen.slice(0, 60) : undefined});
+  const strip = c => ({u:c.u, n:c.n, img:c.img, back:c.back, type:c.type, tap:c.tap, phased:c.phased ? true : undefined, flip:false, c:c.c, tok:c.tok, x:c.x, y:c.y, void:!!c.void, valga: typeof c.valga === "string" ? c.valga : undefined, pw:c.pwO ?? c.pw, tg:c.tgO ?? c.tg, kw:[...(c.kw || []), ...(c.tkw || [])].slice(0, 10), mc:c.mc, cmc:c.cmc, cmdr: c.cmdr ? true : undefined, chosen: typeof c.chosen === "string" ? c.chosen.slice(0, 60) : undefined});
   return {emb:(BOT.emb || []).slice(0, 20).map(e => ({n:e.n, o:e.o})), name: botName() + (BOT.deckName ? " · " + BOT.deckName : "") + (claudeOn() ? " (Claude)" : ""), initiative: !!BOT.initiative, monarch: !!BOT.monarch, life:BOT.life, poison:BOT.poison, turn:BOT.turn,
     handN:BOT.hand.length, libN:BOT.library.length, bf:BOT.bf.map(strip), gy:BOT.gy.map(strip), ex:BOT.ex.map(strip), cz:BOT.cz.map(strip)};
 }
@@ -2418,7 +2418,7 @@ const FLOAT_KEEP = "(?:\\. Until end of turn, you don't lose this mana as steps 
 function manaUnits(){
   const units = [], drums = [];
   BOT.bf.forEach(c => {
-    if(c.tap) return;
+    if(c.tap || c.phased) return; // ausgephast (19.12.2026)
     if(isCreature(c) && c.sick && !isLand(c)) return;
     if(botManaOff(c)) return; // KI verbessern (16.12.2026)
     if(DRUM_RE.test(c.o || "") && !isLand(c)){ const x = botDrumTap([...drums, c]); if(!x) return; drums.push(x); } // Springleaf Drum
@@ -4224,7 +4224,7 @@ function botCascade(src){
     BOT.library.push(...shuffle(ex));
   }
 }
-function heldInteraction(){ return BOT.hand.filter(c => isInstant(c) && (counterMatch(c, {type:"Sorcery"}) || counterMatch(c, {type:"Creature"}) || removalOf(c) || (pumpOf(c) && BOT.bf.some(isCreature)) || (fogOf(c) && myCreatures().reduce((s, x) => s + Math.max(0, power(x)), 0) * 2 >= BOT.life))); } // fogOf: KI verbessern (05.12.2026), Mana für Nebel aufheben, wenn meine Kreaturen bedrohlich sind
+function heldInteraction(){ return BOT.hand.filter(c => isInstant(c) && (counterMatch(c, {type:"Sorcery"}) || counterMatch(c, {type:"Creature"}) || removalOf(c) || (pumpOf(c) && BOT.bf.some(isCreature)) || ((fogOf(c) || tpOf(c)) && myCreatures().reduce((s, x) => s + Math.max(0, power(x)), 0) * 2 >= BOT.life))); } // fogOf: KI verbessern (05.12.2026), Mana für Nebel aufheben, wenn meine Kreaturen bedrohlich sind
 /* KI verbessern (22.11.2026): Kampftricks – «Target creature gets +N/+N (and gains …) until end of turn» beim Blocken */
 function pumpOf(c){
   if(!c || !isInstant(c) || isPermanentType(c)) return null;
@@ -5588,6 +5588,7 @@ function delneyFor(c){
   return Object.values(others).some(o => (Array.isArray(o && o.bf) ? o.bf : []).some(x => x && x.n === "Delney, Streetwise Lookout" && (o.bf || []).some(y => y && y.u === c.u)));
 }
 function canBlock(blocker, attacker){
+  if(blocker && blocker.phased) return false; // ausgephast (Teferi's Protection der KI, 19.12.2026)
   if(planeNoBlock(blocker)) return false; // Planechase Etappe 2: Tazeem, Hedron Fields of Agadeem (Nacht 18.12.2026)
   if(attacker.ringB && !(S && Array.isArray(S.bf) && S.bf.includes(attacker)) && power(blocker) > power(attacker)) return false; // Ring-Träger der KI (17.12.2026)
   if(attacker.ubAll && attacker.ubAll === turnKey()) return false; // Kappa Cannoneer der KI (17.12.2026)
@@ -5663,10 +5664,11 @@ function botFog(attackers, blocks){
   const f = BOT.hand.find(c => fogOf(c) && !botCastLocked(c) && castPlan(c));
   const dmgOf = ok => { let dmg = 0; attackers.filter(ok).forEach(a => { const b = blocks.get(a.u); const ap = Math.max(0, power(a)) * (kwHas(a, "double strike") ? 2 : 1); if(!b) dmg += ap; else if(kwHas(a, "trample")) dmg += Math.max(0, ap - tough(b)); }); return dmg; };
   if(!f){
-    const st = BOT.hand.find(c => strandsOf(c) && !botCastLocked(c) && castPlan(c)); if(!st) return false;
+    const tpFog = () => { const tp = botTpCard(), d = dmgOf(() => true); if(!tp || !(d >= BOT.life || (d >= 6 && d * 2 >= BOT.life))) return false; S.fogs = fogsNow().concat([{key:turnKey(), notTy:"", col:""}]); botTefCast(tp, "gegen deinen Angriff"); return true; }; // Teferi's Protection (19.12.2026)
+    const st = BOT.hand.find(c => strandsOf(c) && !botCastLocked(c) && castPlan(c)); if(!st) return tpFog();
     const all = dmgOf(() => true); let col = "", prev = 0;
     for(const k of ["W", "U", "B", "R", "G"]){ const v = dmgOf(a => colorsOfMc(a.mc).includes(k)); if(v > prev){ prev = v; col = k; } }
-    if(!col || !((all >= BOT.life && all - prev < BOT.life) || (prev >= 6 && prev * 2 >= BOT.life))) return false;
+    if(!col || !((all >= BOT.life && all - prev < BOT.life) || (prev >= 6 && prev * 2 >= BOT.life))) return tpFog();
     castFromHand(st, castPlan(st)); BOT.gy.push(st); S.fogs = fogsNow().concat([{key:turnKey(), notTy:"", col}]);
     botLog(`wirkt ${st.n}: Schaden von ${({W:"weissen", U:"blauen", B:"schwarzen", R:"roten", G:"grünen"})[col]} Quellen wird diesen Zug verhindert`); botChanged(); commit(); return true;
   }
@@ -5991,7 +5993,7 @@ async function botTurn(){
   botBusy = true; botChanged();
   try{
     if(!claudeOn()) botEotPlays(); // KI verbessern (03.12.2026): zurückgehaltenes Mana am Ende meines Zuges nutzen
-    BOT.turn++; BOT._turnK = turnKey(); BOT.landPlayed = false; BOT.rites2 = false;
+    BOT.turn++; BOT._turnK = turnKey(); BOT.landPlayed = false; BOT.rites2 = false; if(BOT.tefProt){ delete BOT.tefProt; botLog("Teferi's Protection endet, ihre bleibenden Karten phasen ein"); } // KI verbessern (19.12.2026)
     const jail = archActive().find(x => x.chosenPid === BOT_ID && /^Permanents the chosen player controls don't untap during their untap step/im.test(x.o || ""));
     if(jail) botLog(`enttappt nichts (${jail.n})`);
     const botWasTapped = BOT.bf.filter(c => c.tap); // Mesmeric Orb (Nacht 06.12.2026)
@@ -6255,7 +6257,7 @@ function botVsBot(attackers, blocks, defId){
   const r = computeCombat(attackers, blocks); applyLinks(r);
   BOT.life += r.gain;
   botDieAll(r.deadA);
-  withBot(defId, () => { if(r.to1.length) BOT.life = 1; BOT.life -= r.dmg; if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } botDieAll(r.deadB); }); botHits(r.hits, defId); // Toxic (Nacht 03.12.2026)
+  withBot(defId, () => { if(BOT.tefProt){ r.dmg = 0; r.poison = 0; r.to1 = []; r.deadB = (r.deadB || []).filter(x => !x.phased); } if(r.to1.length) BOT.life = 1; BOT.life -= r.dmg; if(r.poison){ BOT.poison = (BOT.poison || 0) + r.poison; botPoisonCheck(); } botDieAll(r.deadB); }); botHits(r.hits, defId); // Toxic (Nacht 03.12.2026)
   infectCtrs(r);
   botLog(`Kampf gegen ${displayName(defId)}: ${r.lines.join("; ") || "keine Angreifer"}. ${botName(defId)} verliert ${r.dmg} Leben (Leben ${botOf(defId).life}).`);
   if(botOf(defId).life <= 0) withBot(defId, () => botLog(`verliert das Spiel (Leben ${BOT.life})`));
@@ -6547,8 +6549,9 @@ async function botReceiveAttack(m){
 }
 function botReceiveCombat(m){
   if(!BOT.active) return;
-  const dmg = Math.max(0, Math.min(999, parseInt(m.dmg, 10) || 0));
-  (Array.isArray(m.dead) ? m.dead : []).forEach(u => { const c = BOT.bf.find(x => x.u === u); if(c) botToZone(c, "gy"); });
+  const dmg = BOT.tefProt ? 0 : Math.max(0, Math.min(999, parseInt(m.dmg, 10) || 0)); // Teferi's Protection der KI (19.12.2026)
+  (Array.isArray(m.dead) ? m.dead : []).forEach(u => { const c = BOT.bf.find(x => x.u === u && !x.phased); if(c) botToZone(c, "gy"); });
+  if(BOT.tefProt){ botLog("Teferi's Protection: kein Kampfschaden"); botChanged(); return; }
   BOT.life -= dmg; cresCtrs(m, BOT.bf); // Infect (17.12.2026)
   { const pz = cresPoison(m); if(pz){ BOT.poison = (BOT.poison || 0) + pz; botLog(`erhält ${pz} Giftmarke${pz > 1 ? "n" : ""} im Kampf (jetzt ${BOT.poison})`); botPoisonCheck(); } }
   botLog(`verliert ${dmg} Leben im Kampf (Leben ${BOT.life})`);
@@ -6657,15 +6660,27 @@ function protOf(c){
   }
   return null;
 }
+/* KI verbessern (19.12.2026): Teferi's Protection der KI – gegen einen tödlichen Angriff (wie ein Nebel, wenn kein billigerer da ist) und gegen meinen Brettwischer (wenn kein billigerer Schutz da ist);
+   alle ihre bleibenden Karten phasen aus (blocken nicht, werden nicht getroffen, geben kein Mana), ihr Leben ändert sich bis zu ihrem nächsten Zug nicht (BOT.tefProt). Nur am Tisch ohne entfernte Mitspieler. */
+const TP_RE = /^Until your next turn, your life total can't change and you gain protection from everything\. All permanents you control phase out\./m;
+const tpOf = c => !!c && isInstant(c) && TP_RE.test(noReminder(String(c.o || "")));
+function botTpCard(){ if(net.role === "client" || Object.keys(others).some(id => id !== me.id && !isBotId(id) && others[id] && !others[id].off) || BOT.tefProt) return null; return BOT.hand.find(c => tpOf(c) && !botCastLocked(c) && castPlan(c)) || null; }
+function botTefCast(c, why){
+  castFromHand(c, castPlan(c)); if(!BOT.ex.includes(c)) BOT.ex.push(c);
+  BOT.bf.forEach(x => { x.phased = true; }); BOT.tefProt = true;
+  botLog(`wirkt ${c.n} ${why}: ihr Leben ändert sich bis zu ihrem nächsten Zug nicht, Schutz vor allem, ihre bleibenden Karten phasen aus`);
+  botChanged(); commit();
+}
 function botMyWipe(card){
   if(!card || isPermanentType(card) || /\bX\b/.test(card.o || "") || botWipeSpecial(card) !== undefined) return null;
   const w = wipeOf(card); return w && (w.kind === "destroy" || w.kind === "damage") ? w : null;
 }
 function botProtect(card){
   const w = botMyWipe(card); if(!w) return false;
-  const prots = BOT.hand.filter(c => protOf(c) && castPlan(c) && !botCastLocked(c)); if(!prots.length) return false;
-  const lost = BOT.bf.filter(x => (w.perms ? !isLand(x) : isCreature(x)) && wipeKills(w, x));
-  if(lost.reduce((a, x) => a + threatScore(x) + 1, 0) < 4) return false;
+  const prots = BOT.hand.filter(c => protOf(c) && castPlan(c) && !botCastLocked(c));
+  const lost = BOT.bf.filter(x => !x.phased && (w.perms ? !isLand(x) : isCreature(x)) && wipeKills(w, x)), val = lost.reduce((a, x) => a + threatScore(x) + 1, 0);
+  if(!prots.length){ const tp = val >= 6 && botTpCard(); if(!tp) return false; botTefCast(tp, `gegen ${card.n}`); return true; } // Teferi's Protection (19.12.2026)
+  if(val < 4) return false;
   const c = prots.sort((a, b) => (a.cmc || 0) - (b.cmc || 0))[0], p = protOf(c);
   castFromHand(c, castPlan(c)); BOT.gy.push(c);
   const tg = BOT.bf.filter(x => p.scope === "permanents" || isCreature(x));
@@ -6956,6 +6971,8 @@ function receiveHitBot(m){
   if(m.kind === "dieExile"){ const i = BOT.gy.findIndex(x => x.u === m.card); if(i >= 0){ const g = BOT.gy.splice(i, 1)[0]; BOT.ex.push(g); sendLog({from:"", text:hitText(m, `${g.n} wird stattdessen verbannt`), sys:true}); } else { const c = BOT.bf.find(x => x.u === m.card); if(c) c.dieEx = turnKey(); } botChanged(); return; } // Nacht 23.11.2026
   const amt = Math.max(0, Math.min(99, parseInt(m.amount, 10) || 0));
   let txt;
+  if(m.card && BOT.bf.some(x => x.u === m.card && x.phased)) return; // ausgephast (Teferi's Protection der KI, 19.12.2026)
+  if(!m.card && BOT.tefProt && !["loseMonarch", "loseInit"].includes(m.kind)){ sendLog({from:"", text:hitText(m, "verhindert – die KI hat Schutz vor allem, ihr Leben kann sich nicht ändern (Teferi's Protection)"), sys:true}); return; }
   if(m.card){ const c = BOT.bf.find(x => x.u === m.card); if(!c) return; txt = applyHitToCard(c, m, true); }
   else if(m.kind === "loseMonarch"){ if(!BOT.monarch) return; BOT.monarch = false; txt = "die KI ist nicht mehr Monarch"; }
   else if(m.kind === "loseInit"){ if(!BOT.initiative) return; BOT.initiative = false; txt = "die KI verliert die Initiative"; }
