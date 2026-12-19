@@ -81,6 +81,13 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
     ev('TURN.active = BOT_ID; S.pc.rolls = 0; S.pc.rollKey = null; S.pc.deck = [S.pc.deck[1], S.pc.deck[0]]'); await ev('botPlanarRoll()'); await wait(100);
     check(ev('S.pc.deck.map(p => p.n).join()') === 'Krosa,Mutual Epiphany', `Stairs: auch die KI legt das Phänomen unter das Deck (${ev('S.pc.deck.map(p => p.n).join()')})`); ev('TURN.active = me.id; delete PC.peek'); }
 
+  // Naya: die KI spielt in ihrem Zug alle Länder von der Hand
+  { w.__p = pl('Naya'); start([pl('Naya'), pl('Krosa')]); ev('PC.roll = () => 3; BOT.bf = []; BOT.hand = Array(3).fill(0).map(() => newCard({n:"Mountain", type:"Basic Land — Mountain", o:""})); BOT.library = Array(20).fill(0).map(() => newCard({n:"Grizzly", type:"Creature — Bear", o:"", pw:2, tg:2, mc:"{1}{G}", cmc:2}))');
+    ev('advanceTurn()'); for(let i = 0; i < 40 && ev('TURN.active') !== ev('me.id'); i++){ await wait(150); await drain(); }
+    const n = ev('BOT.bf.filter(isLand).length'); check(n === 3, `Naya: die KI spielt alle drei Länder (${n})`);
+    ev('PC.roll = () => 3; BOT.hand = Array(3).fill(0).map(() => newCard({n:"Mountain", type:"Basic Land — Mountain", o:""}))'); ev('S.pc.on = false'); ev('advanceTurn()'); for(let i = 0; i < 40 && ev('TURN.active') !== ev('me.id'); i++){ await wait(150); await drain(); }
+    check(ev('BOT.bf.filter(isLand).length') === 4, `ohne Naya: nur ein Land pro Zug (${ev('BOT.bf.filter(isLand).length')})`); ev('S.pc.on = true'); }
+
   // die KI würfelt: Chaos auf The Fourth Sphere → die KI erhält den Zombie, ich nicht
   start([pl('The Fourth Sphere'), pl('Spectrox Mines'), pl('Krosa')]);
   { ev('TURN.active = BOT_ID; PC.roll = () => 0'); const r = await ev('botPlanarRoll()'); await wait(100); await drain();
