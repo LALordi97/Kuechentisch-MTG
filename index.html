@@ -2537,7 +2537,13 @@ function botRitualPlan(c, extra = 0){
   }
   return null;
 }
-const costOf = c => c.payMc != null ? c.payMc : (c.mc || (c.cmc ? "{" + c.cmc + "}" : ""));
+const costOf = c => c.payMc != null ? c.payMc : botMoroLess(c, c.mc || (c.cmc ? "{" + c.cmc + "}" : ""));
+/* KI verbessern (19.12.2026): Morophon, the Boundless der KI – Zauber des gewählten Typs kosten {W}{U}{B}{R}{G} weniger (nur farbiges Mana) */
+function botMoroLess(c, mc){
+  if(!c || isLand(c) || typeof BOT === "undefined" || !BOT || !Array.isArray(BOT.bf) || !(BOT.hand.includes(c) || (BOT.cz || []).includes(c))) return mc;
+  const n = BOT.bf.filter(x => x !== c && !x.fd && !x.noAb && !x.phased && x.chosen && MOROPHON_RE.test(x.o || "") && typeMatch(c, x.chosen)).length; if(!n) return mc;
+  let s = String(mc || ""); for(let i = 0; i < n; i++) for(const col of "WUBRG") s = s.replace(`{${col}}`, ""); return s;
+}
 function parseCost(mc){
   const req = []; let generic = 0;
   String(mc || "").split("//")[0].replace(/\{([^}]+)\}/g, (_, s) => {
@@ -3269,6 +3275,7 @@ function heurResolve(c, opts = {}){
   if(!perm && surgicalOf(c)){ botSurgicalResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && [PEER_RE, FLICKER2_RE, SULTAI_WILL_RE].some(r => r.test(peerTxt(c)))){ botPeerFlickerWillResolve(c); return; } // KI verbessern (14.12.2026)
   if(!perm && showTellOf(c)){ botShowTellResolve(c); return; } // KI verbessern (15.12.2026)
+  if(!perm && silenceOf(c)){ S.castLock = {key:turnKey(), src:c.n, all:true}; botLog(`${c.n}: du kannst diesen Zug keine Zauber wirken`); commit(); return; } // KI verbessern (19.12.2026)
   if(!perm && orimOf(c)){ botOrimResolve(c); return; } if(!perm && breakIceOf(c)){ botBreakIceResolve(c); return; } // KI verbessern (14.12.2026)
   { const n = !perm && lifeSpellOf(c); if(n){ BOT.life += n; botLog(`${c.n}: erhält ${n} Leben (Leben ${BOT.life})`); botChanged(); return; } } // KI verbessern (13.12.2026)
   if(!perm && practicedOf(c)){ botPracticedResolve(c); return; } // KI verbessern (13.12.2026)
@@ -4590,6 +4597,7 @@ function botWipeResolve(c, w){
 function heurPrecombat(){
   // tödlicher Schaden direkt ins Gesicht?
   if(botLethalBurn()) return;
+  botSilence(); // KI verbessern (19.12.2026)
   botWrath(); // KI verbessern (04.12.2026)
   const res = trickReserve(); let held = false;
   // Handangriff früh (aber nicht mit dem Mana für den Kampftrick)
@@ -5134,6 +5142,17 @@ function botOrim(){
 function botOrimAll(){
   if(net.role === "client" || Object.keys(others).some(id => id !== me.id && !isBotId(id) && others[id] && !others[id].off)) return;
   for(const id of botAlive()) if(BOTS[id].active && withBot(id, () => botOrim())) break;
+}
+/* KI verbessern (19.12.2026): Silence der KI – in ihrem ersten Hauptsegment vor einem wichtigen Zauber (Wert ≥ 5 oder Brettwischer), wenn ich Karten und ungetapptes Mana für eine Antwort habe; nur ohne entfernte Mitspieler */
+const SILENCE_RE = /^Your opponents can't cast spells this turn\.$/;
+const silenceOf = c => !!c && !isPermanentType(c) && SILENCE_RE.test(noReminder(String(c.o || "")).trim());
+function botSilence(){
+  if(net.role === "client" || Object.keys(others).some(id => id !== me.id && !isBotId(id) && others[id] && !others[id].off)) return false;
+  if(TURN.active !== BOT_ID || (S.castLock && S.castLock.key === turnKey())) return false;
+  const c = BOT.hand.find(x => silenceOf(x) && !botCastLocked(x)); if(!c) return false;
+  if(!S.hand.length || !S.bf.some(x => !x.fd && !x.tap && (isLand(x) || manaOf(x)))) return false;
+  const big = BOT.hand.find(x => x !== c && !isLand(x) && (threatScore(x) >= 5 || wipeOf(x)) && castPlan(x, Math.max(1, c.cmc || 0))); if(!big) return false;
+  return botCastHeur(c, `damit ${big.n} sicher durchkommt`);
 }
 function botOrimResolve(c){
   S.castLock = {key:turnKey(), src:c.n, all:true};
@@ -19505,7 +19524,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.19-2";
+const APP_VERSION = "2026.12.19-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
