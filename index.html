@@ -2415,6 +2415,24 @@ function botFloatUnits(){ if(!BOT || !Array.isArray(BOT.float)) return []; const
 function botFloatAdd(src, cols, n = 1){ if(!Array.isArray(BOT.float)) BOT.float = []; const k = turnKey(); BOT.float = BOT.float.filter(f => f.key === k); for(let i = 0; i < n; i++) BOT.float.push({n:src.n, type:"", o:"", virt:true, key:k, cols:[...cols]}); }
 function botFloatCol(){ const need = {}; BOT.hand.filter(x => !isLand(x)).forEach(x => (String(x.mc || "").match(/\{([WUBRG])\}/g) || []).forEach(s => { need[s[1]] = (need[s[1]] || 0) + 1; })); return Object.keys(need).sort((a, b) => need[b] - need[a])[0] || "C"; }
 const FLOAT_KEEP = "(?:\\. Until end of turn, you don't lose this mana as steps and phases end)?";
+/* KI verbessern (19.12.2026): Nykthos, Shrine to Nyx und Three Tree City der KI – «{2}, {T}: Choose a color. Add …» lohnt sich ab vier Mana; dafür werden zwei andere Mana-Einheiten verbraucht (c._also, beim Bezahlen mitgetappt) */
+const BIG_MANA_RE = /^\{2\}, \{T\}: Choose a color\. Add an amount of mana of that color equal to (your devotion to that color|the number of creatures you control of the chosen type)\.?$/m;
+function botDevotion(col){ return BOT.bf.filter(x => !x.phased && !x.fd).reduce((a, x) => a + (String(x.mc || "").match(/\{[^}]+\}/g) || []).filter(sym => sym.includes(col)).length, 0); }
+function botBigMana(units){
+  BOT.bf.forEach(c => {
+    if(!c._also) return; delete c._also; });
+  BOT.bf.forEach(c => {
+    if(c.tap || c.phased || c.fd || c.noAb || botManaOff(c) || (isCreature(c) && c.sick)) return; const m = noReminder(String(c.o || "")).match(BIG_MANA_RE); if(!m) return;
+    let col, d;
+    if(/devotion/.test(m[1])){ col = ["W", "U", "B", "R", "G"].sort((a, b) => botDevotion(b) - botDevotion(a))[0]; d = botDevotion(col); }
+    else { if(!c.chosen) return; d = BOT.bf.filter(x => isCreature(x) && !x.phased && typeMatch(x, c.chosen)).length; col = botFloatCol(); if(col === "C") col = (srcColors(BOT.bf.find(x => isLand(x) && x !== c && srcColors(x).some(k => k !== "C")) || {}) || []).find(k => k !== "C") || "G"; }
+    if(d < 4) return;
+    const others = units.map((u, i) => ({u, i})).filter(e => e.u.c !== c && !e.u.c.virt && BOT.bf.includes(e.u.c)).sort((a, b) => a.u.cols.length - b.u.cols.length).slice(0, 2); if(others.length < 2) return;
+    c._also = others.map(e => e.u.c);
+    for(let i = units.length - 1; i >= 0; i--) if(units[i].c === c || others.some(e => e.i === i)) units.splice(i, 1);
+    for(let i = 0; i < d; i++) units.push({c, cols:[col]});
+  });
+}
 function manaUnits(){
   const units = [], drums = [];
   BOT.bf.forEach(c => {
@@ -2434,6 +2452,7 @@ function manaUnits(){
       else if(/^If you tap a permanent for mana, it produces three times as much of that mana instead\.?$/m.test(o)) units.slice().forEach(u => ex.push({c:u.c, cols:u.cols}, {c:u.c, cols:u.cols}));
       else if(/^Whenever you tap a nonland permanent for mana, add one mana of any type that permanent produced\.?$/m.test(o)){ const seen = new Set(); units.forEach(u => { if(isLand(u.c) || seen.has(u.c)) return; seen.add(u.c); ex.push({c:u.c, cols:u.cols}); }); } }); units.push(...ex); } // Kinnan (KI verbessern 19.12.2026)
   if(BOT_VIRT) units.push(...BOT_VIRT); // Rituale (KI verbessern 12.12.2026)
+  botBigMana(units); // Nykthos, Three Tree City (KI verbessern 19.12.2026)
   units.unshift(...botFloatUnits()); // Mana aus Auslösern zuerst ausgeben (KI verbessern 19.12.2026)
   return units;
 }
@@ -2749,6 +2768,7 @@ function payPlan(p){
     if(!isLand(c) && /sacrifice/i.test(abil)) botSac(c);
   });
   if(Array.isArray(BOT.float)) BOT.float = BOT.float.filter(f => !f.tap && f.key === turnKey()); // ausgegebenes Mana aus Auslösern (KI verbessern 19.12.2026)
+  p.srcs.forEach(c => { if(c._also){ c._also.forEach(x => { if(BOT.bf.includes(x)) x.tap = true; }); botLog(`${c.n}: zahlt {2} mit ${c._also.map(x => x.n).join(", ")}`); delete c._also; } }); // Nykthos, Three Tree City (KI verbessern 19.12.2026)
   if(p.addl){ const a = p.addl; delete p.addl; // Zusatzkosten (KI verbessern 12.12.2026); nach dem Tappen, damit Harrow ein getapptes Land opfert
     if(a.sacLand){ const l = BOT.bf.filter(isLand).sort((x, y) => (y.tap ? 1 : 0) - (x.tap ? 1 : 0) || (/\bBasic\b/.test(y.type || "") ? 1 : 0) - (/\bBasic\b/.test(x.type || "") ? 1 : 0))[0]; if(l){ botSac(l); botLog(`opfert ${l.n} als Zusatzkosten`); } }
     if(a.sac && BOT.bf.includes(a.sac)){ botSac(a.sac); botLog(`opfert ${a.sac.n} als Zusatzkosten`); }
@@ -3868,6 +3888,7 @@ function botBlink(src, t, ctr){ // bleibende Karte bis zum nächsten Endsegment 
 function botTransform(c){ if(!c.n2 && !c._front) return false; const f = c.n; delete c.pwO; delete c.tgO; if(!faceSwap(c, !c._front)) return false; botLog(`${f} verwandelt sich in ${c.n}`); return true; }
 function botWhole(src, t, ev, dry){
   let k; const run = f => { if(!dry) f(); return true; }, on = () => BOT.bf.includes(src), nm = /^this creature$/i;
+  if(/^you take the initiative$/i.test(t)) return run(() => botTakeInit(src)); // KI verbessern (19.12.2026)
   if((k = t.match(new RegExp(`^add ((?:\\{[WUBRGC]\\})+)${FLOAT_KEEP}$`, "i")))) return run(() => { const cs = k[1].match(/[WUBRGC]/g); cs.forEach(x => botFloatAdd(src, [x])); botLog(`${src.n}: ${k[1]} (Mana für diesen Zug)`); }); // KI verbessern (19.12.2026)
   if((k = t.match(new RegExp(`^add (one|two|three) mana of any (?:one )?color${FLOAT_KEEP}$`, "i")))) return run(() => { const n = nWord(k[1]) || 1; botFloatAdd(src, [...COLORS], n); botLog(`${src.n}: ${n} Mana beliebiger Farbe`); });
   if(/^add X mana in any combination of colors, where X is the total power of attacking creatures(?:\. Spend this mana only to cast spells)?(?:\. Until end of turn, you don't lose this mana as steps and phases end)?$/i.test(t)) return run(() => { const n = (ev.atk || []).filter(x => BOT.bf.includes(x)).reduce((s, x) => s + Math.max(0, power(x)), 0); if(n){ botFloatAdd(src, [...COLORS], n); botLog(`${src.n}: ${n} Mana beliebiger Farbe`); } }); // Klauth
@@ -5993,7 +6014,7 @@ async function botTurn(){
   botBusy = true; botChanged();
   try{
     if(!claudeOn()) botEotPlays(); // KI verbessern (03.12.2026): zurückgehaltenes Mana am Ende meines Zuges nutzen
-    BOT.turn++; BOT._turnK = turnKey(); BOT.landPlayed = false; BOT.rites2 = false; if(BOT.tefProt){ delete BOT.tefProt; botLog("Teferi's Protection endet, ihre bleibenden Karten phasen ein"); } // KI verbessern (19.12.2026)
+    BOT.turn++; BOT._turnK = turnKey(); BOT.landPlayed = false; BOT.rites2 = false; if(BOT.tefProt){ delete BOT.tefProt; botLog("Teferi's Protection endet, ihre bleibenden Karten phasen ein"); } BOT.bf.forEach(c => { if(c.hexNext){ delete c.hexNext; c.tkw = (c.tkw || []).filter(k => k !== "Hexproof"); } }); // KI verbessern (19.12.2026): Teferi's Protection, Throne of the Dead Three
     const jail = archActive().find(x => x.chosenPid === BOT_ID && /^Permanents the chosen player controls don't untap during their untap step/im.test(x.o || ""));
     if(jail) botLog(`enttappt nichts (${jail.n})`);
     const botWasTapped = BOT.bf.filter(c => c.tap); // Mesmeric Orb (Nacht 06.12.2026)
@@ -6001,7 +6022,7 @@ async function botTurn(){
       if(!jail && !auraNoUntap(c) && !(c.tap && /^This (?:artifact|creature|land) doesn't untap during your untap step/im.test(c.o || ""))){ c.tap = false; delete c.netLock; } else if(c.tap && auraNoUntap(c)) botLog(`${c.n} bleibt getappt (Aura)`); c.sick = false; delete c.tkwOff; delete c.phased; delete c.pump; });
     { const orbs = S.bf.filter(x => !x.fd && !x.noAb && ORB_RE.test(x.o || "")).length, k = botWasTapped.filter(c => !c.tap && BOT.bf.includes(c)).length * orbs; if(k){ const m2 = BOT.library.splice(0, k); BOT.gy.push(...m2); botLog(`mahlt ${m2.length} (Mesmeric Orb: ${k / orbs} bleibende Karte(n) enttappt)`); } }
     botLog(`beginnt Zug ${BOT.turn}`);
-    botUpkeepRules(); botScan(); botTrig("upkeep", {}); botQ({kind:"ophase", phase:"upkeep", pid:BOT_ID}); botQ({kind:"ophase", phase:"draw", pid:BOT_ID}); // Versorgung (KI verbessern 16.12.2026)
+    botUpkeepRules(); botScan(); botTrig("upkeep", {}); if(BOT.initiative && !claudeOn() && BOT.life > 0) botVenture("Initiative"); // KI verbessern (19.12.2026) botQ({kind:"ophase", phase:"upkeep", pid:BOT_ID}); botQ({kind:"ophase", phase:"draw", pid:BOT_ID}); // Versorgung (KI verbessern 16.12.2026)
     if(!(BOT.turn === 1 && BOT.onPlay) && !BOT.bf.some(x => !x.fd && !x.noAb && /^Skip your draw step\.?$/m.test(x.o || ""))) { if(!botDraw(1)){ const id0 = BOT_ID; setTimeout(() => { if(TURN.active === id0) advanceTurn(); }, 400); return; } { const fd = fontDraws(); if(fd){ botDraw(fd); botLog(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); } } for(let i = puzzleBoxes(); i > 0; i--){ const n = BOT.hand.length; BOT.library.push(...BOT.hand.splice(0)); botDraw(n); botLog(`Teferi's Puzzle Box: legt ${n} Handkarten unter die Bibliothek und zieht ${n}`); } }
     botRadiation(); // Nacht 06.12.2026
     botRebound(); // KI verbessern (13.12.2026)
@@ -12290,6 +12311,36 @@ const UNDERCITY = {
   "Catacombs": {t:"Create a 4/1 black Skeleton creature token with menace.", next:["Throne of the Dead Three"]},
   "Throne of the Dead Three": {t:"", next:[]}
 };
+/* KI verbessern (19.12.2026): Initiative der KI – sie übernimmt sie («you take the initiative», Kampfschaden an mich) und dringt in die Undercity vor (auch in jeder ihrer Versorgungen);
+   Wahl der Räume: Forge mit eigener Kreatur, sonst Lost Well; Trap! (5 Leben) vor Arena; Stash; Catacombs vor Archives; Throne of the Dead Three: beste Kreatur der obersten zehn mit drei +1/+1-Marken */
+function botTakeInit(src){
+  const had = BOT.initiative;
+  if(!had){ if(S.initiative){ S.initiative = false; } botIds().forEach(id => { if(id !== BOT_ID) BOTS[id].initiative = false; }); liveOpps().forEach(o => { if(!isBotId(o.id) && o.id !== me.id && (others[o.id] || {}).initiative) hitOpponent(o.id, {kind:"loseInit", src:String(src.n || "")}); }); }
+  BOT.initiative = true; botLog(`${src.n}: übernimmt die Initiative`); botVenture(src.n);
+}
+function botVenture(why){
+  const cur = BOT.undercity, nx = cur ? (UNDERCITY[cur] || {}).next || [] : [];
+  const pick = () => { if(!cur || !nx.length) return "Secret Entrance"; if(nx.length === 1) return nx[0];
+    if(nx.includes("Forge")) return BOT.bf.some(isCreature) ? "Forge" : "Lost Well";
+    if(nx.includes("Trap!")) return "Trap!"; if(nx.includes("Stash")) return "Stash"; if(nx.includes("Catacombs")) return "Catacombs"; return nx[0]; };
+  const room = pick(); BOT.undercity = room; botLog(`Undercity: ${room}${why ? ` (${why})` : ""}`);
+  const src = {n:`Undercity – ${room}`, type:"Dungeon", o:""};
+  if(room === "Secret Entrance"){ const x = BOT.library.find(c => /\bBasic\b/.test(c.type || "") && isLand(c)); if(x){ BOT.library.splice(BOT.library.indexOf(x), 1); BOT.hand.push(x); botLog(`Secret Entrance: ${x.n} auf die Hand`); } BOT.library = shuffle(BOT.library); }
+  else if(room === "Forge"){ const x = BOT.bf.filter(c => isCreature(c) && !c.phased).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(x){ const n = botPlus(x, 2); botLog(`Forge: ${n} +1/+1-Marke(n) auf ${x.n}`); } }
+  else if(room === "Lost Well") botSimpleFx(src, "scry 2");
+  else if(room === "Trap!"){ const id = botFoes().sort((a, b) => oppLifeOf2(a) - oppLifeOf2(b))[0]; if(id != null) botHurt(id, 5, src, true); }
+  else if(room === "Stash") botTokens("Treasure", 1);
+  else if(room === "Archives"){ botDraw(1); botLog("Archives: zieht 1"); }
+  else if(room === "Catacombs"){ botTokens("4/1 black Skeleton", 1, false, "menace"); botLog("Catacombs: 4/1 Skelett mit Bedrohlich"); }
+  else if(room === "Arena") botLog("Arena: Anstacheln (nicht automatisch)");
+  else if(room === "Throne of the Dead Three"){
+    const top = BOT.library.slice(0, 10), x = top.filter(isCreature).sort((a, b) => threatScore(b) - threatScore(a))[0];
+    if(x){ BOT.library.splice(BOT.library.indexOf(x), 1); x.sick = true; x.tap = false; BOT.bf.push(x); botEnterState(x); x.c = (x.c || 0) + 3; x.tkw = [...(x.tkw || []), "Hexproof"]; x.hexNext = true; botLog(`Throne of the Dead Three: ${x.n} kommt mit drei +1/+1-Marken ins Spiel`); botEtb(x); }
+    BOT.library = shuffle(BOT.library); BOT.undercity = null; BOT.dungeonDone = true; botLog("Undercity abgeschlossen");
+  }
+  botChanged();
+}
+function oppLifeOf2(id){ return id === me.id ? S.life : oppLifeOf(id); }
 async function takeInitiative(why){
   const had = S.initiative; S.initiative = true;
   if(!had){ liveOpps().forEach(o => { if(isBotId(o.id) ? botOf(o.id).initiative : (others[o.id] || {}).initiative) hitOpponent(o.id, {kind:"loseInit", src:String(why || "")}); }); botIds().forEach(id => { BOTS[id].initiative = false; }); }
@@ -17785,7 +17836,7 @@ function abilEvent(ev, extraSrc){
   if(ev.kind === "combatDamage" && ev.first && ev.pid && ev.pid !== me.id && (S.forthKey === turnKey() || (!S.monarch && (isBotId(ev.pid) ? botOf(ev.pid).monarch : (others[ev.pid] || {}).monarch)))) queued(() => takeMonarch(S.forthKey === turnKey() ? "Forth Eorlingas!" : `Kampfschaden an ${oppByPid(ev.pid)}`));
   if(ev.kind === "combatDamageToYou" && S.monarch && isBotId(ev.pid)){ S.monarch = false; botOf(ev.pid).monarch = true; act(`${displayName(ev.pid)} wird Monarch (Kampfschaden)`); commit(); }
   if(ev.kind === "combatDamage" && ev.first && ev.pid && ev.pid !== me.id && !S.initiative && (isBotId(ev.pid) ? botOf(ev.pid).initiative : (others[ev.pid] || {}).initiative)) queued(() => takeInitiative(`Kampfschaden an ${oppByPid(ev.pid)}`));
-  if(ev.kind === "combatDamageToYou" && S.initiative && isBotId(ev.pid)){ S.initiative = false; botOf(ev.pid).initiative = true; act(`${displayName(ev.pid)} übernimmt die Initiative (Kampfschaden)`); commit(); }
+  if(ev.kind === "combatDamageToYou" && S.initiative && isBotId(ev.pid)){ S.initiative = false; botOf(ev.pid).initiative = true; if(!claudeOn()) setTimeout(() => withBot(ev.pid, () => { botVenture("Initiative"); botChanged(); commit(); }), 0); act(`${displayName(ev.pid)} übernimmt die Initiative (Kampfschaden)`); commit(); }
   if(ev.kind === "combatDamage" && ev.c && !ev.opp){ const k = turnKey(); if(!S.prowl || S.prowl.key !== k) S.prowl = {key:k, types:[]}; String(ev.c.type || "").split("—")[1]?.trim().split(/\s+/).forEach(t => { if(t && !S.prowl.types.includes(t)) S.prowl.types.push(t); }); }
   if(ev.kind === "combatDamage" && ev.c && Array.isArray(ev.c.cipher)) ev.c.cipher.forEach(ci => queued(async () => {
     const f = findCard(ci.u); if(!f || f.z !== "ex") return;
@@ -19541,7 +19592,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.19-3";
+const APP_VERSION = "2026.12.19-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
