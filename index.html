@@ -2454,6 +2454,7 @@ function manaUnits(){
       else if(/^Whenever you tap a nonland permanent for mana, add one mana of any type that permanent produced\.?$/m.test(o)){ const seen = new Set(); units.forEach(u => { if(isLand(u.c) || seen.has(u.c)) return; seen.add(u.c); ex.push({c:u.c, cols:u.cols}); }); } }); units.push(...ex); } // Kinnan (KI verbessern 19.12.2026)
   if(BOT_VIRT) units.push(...BOT_VIRT); // Rituale (KI verbessern 12.12.2026)
   botBigMana(units); // Nykthos, Three Tree City (KI verbessern 19.12.2026)
+  { const g = planeAll().map(p => noReminder(String((p && p.o) || "")).match(PLANE_CRE_MANA_RE)).find(Boolean); if(g){ const cols = g[1].split(": Add ")[1].match(/[WUBRGC]/g) || []; BOT.bf.forEach(c => { if(!isCreature(c) || c.tap || c.phased || (c.sick && !botHaste(c)) || units.some(u => u.c === c)) return; cols.forEach(k => units.push({c, cols:[k]})); }); } } // Planechase: Llanowar (19.12.2026)
   units.unshift(...botFloatUnits()); // Mana aus Auslösern zuerst ausgeben (KI verbessern 19.12.2026)
   return units;
 }
@@ -7376,6 +7377,7 @@ const BASK_RE = /^Each opponent can't cast more than one spell each turn/im, BOW
 function othersArch(){ return typeof others === "undefined" ? [] : Object.entries(others).filter(([id, o]) => id !== me.id && o && !o.off && o.arch && typeof o.arch === "object").map(([id, o]) => ({id, name:o.name || "Erzfeind", ...o.arch})); }
 function moltenOn(){ return !!(typeof S !== "undefined" && S && S.molten) || othersArch().some(x => x.molten === true) || planeFurnace(); }
 /* Planechase (19.12.2026): Stronghold Furnace – doppelter Schaden für jede Quelle, über dieselben Wege wie Approach My Molten Realm (archDmg, Fern-Kampf mit md) */
+const PLANE_CRE_MANA_RE = /^All creatures have "(\{T\}: Add (?:\{[WUBRGC]\})+)\.?"\.?$/m; // Llanowar (19.12.2026)
 const FURNACE_RE = /^If a source would deal damage to a permanent or player, it deals double that damage instead\.?$/m;
 function planeFurnace(){ try{ return typeof S !== "undefined" && !!S && planeAll().some(p => p && FURNACE_RE.test(noReminder(String(p.o || "")))); }catch(e){ return false; } }
 // Delight in the Hunt: Schaden an meinen Kreaturen wird diesen Zug verhindert
@@ -7502,7 +7504,7 @@ async function planeFetch(onProg){
 function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
-const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^No more than one creature can (?:attack|block) each combat\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, FURNACE_RE];
+const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^No more than one creature can (?:attack|block) each combat\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, FURNACE_RE, PLANE_CRE_MANA_RE];
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -8902,6 +8904,7 @@ function manaChoicesD(c){
       { const g = String(x.o || "").match(GOLDSPAN_RE); if(g && typeMatch(c, "Treasure")) grants.push(g[1]); } // Goldspan Dragon (Nacht 05.12.2026)
     });
   }
+  if(c && isCreature(c) && typeof S !== "undefined" && S.bf && S.bf.includes(c) && typeof planeAll === "function") planeAll().forEach(p => { const m = noReminder(String((p && p.o) || "")).match(PLANE_CRE_MANA_RE); if(m) grants.push(m[1]); }); // Planechase: Llanowar (19.12.2026)
   if(c && isCreature(c) && !c.tok && typeof S !== "undefined" && S.bf && S.bf.includes(c) && S.bf.some(x => !x.fd && /^Nontoken creatures you control are Forest lands in addition to their other types/im.test(x.o || ""))) grants.push("{T}: Add {G}.");
   if(c && isLand(c) && typeof S !== "undefined" && S.bf && S.bf.includes(c)) S.gy.forEach(g => { const m = String(g.o || "").match(/As long as this card is in your graveyard, lands you control have "(\{T\}: Add [^"]+)"/i); if(m) grants.push(m[1]); });
   if(c && isCreature(c) && typeof S !== "undefined" && S.bf && S.bf.includes(c) && ((c.c || 0) !== 0 || (c.kwc || []).length)) S.bf.forEach(x => { if(x.fd) return; const m = String(x.o || "").match(/Each creature you control with a counter on it has "(\{T\}: Add [^"]+)"/i); if(m) grants.push(m[1]); });

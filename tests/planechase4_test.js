@@ -1,4 +1,4 @@
-// Planechase (19.12.2026, Zweig nacht/2026-12-18): Stronghold Furnace – doppelter Schaden für jede Quelle. Text aus oracle_planes.json (Scryfall)
+// Planechase (19.12.2026, Zweig nacht/2026-12-18): Stronghold Furnace – doppelter Schaden für jede Quelle; Llanowar – alle Kreaturen tappen für {G}{G}. Text aus oracle_planes.json (Scryfall)
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -32,5 +32,9 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   ev('S.life = 20'); const v = ev('oppDmgToMe(3, "Blitz")'); check(v === 6, `KI-Brand an mich: 6 (${v})`);
   const a = mine('Bär', 2, 2); w.__a = a; check(ev('archDmg(power(window.__a), true)') === 4, 'Kampfschaden meines Bären doppelt');
   ev('S.pc.cur = ' + JSON.stringify(pl('Krosa'))); check(ev('archDmg(3, true)') === 3, 'auf Krosa wieder einfach');
+  w.__p = pl('Llanowar'); check(ev('planeAuto(window.__p)'), 'Llanowar automatisch');
+  start([pl('Llanowar'), pl('Krosa')]); await drain(); check(ev('S.pc.cur && S.pc.cur.n') === 'Llanowar', 'Llanowar ist die Ebene');
+  const b2 = mine('Bär', 2, 2); w.__a = b2; check(ev('(manaChoices(window.__a) || []).some(o => (o.add || []).join("") === "GG")'), 'mein Bär tappt für {G}{G}');
+  const o2 = bots('Oger', 3, 3); o2.sick = false; check(ev('withBot("bot", () => manaUnits().filter(u => u.c.n === "Oger").length)') === 2, 'der Oger der KI gibt zwei Mana');
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
