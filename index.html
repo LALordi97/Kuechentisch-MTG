@@ -2410,6 +2410,11 @@ function srcColors(c){
   }
   return [...new Set(cols)];
 }
+/* KI verbessern (19.12.2026): Mana aus Auslösern der KI (Birgi, Electro, Burning-Tree Emissary, Crumbling Vestige, Hulking Raptor, Savage Ventmaw, Klauth, Carpet of Flowers) – liegt bis zum Ende ihres Zuges in BOT.float und wird zuerst ausgegeben */
+function botFloatUnits(){ if(!BOT || !Array.isArray(BOT.float)) return []; const k = turnKey(); BOT.float = BOT.float.filter(f => f.key === k); return BOT.float.filter(f => !f.tap).map(f => ({c:f, cols:f.cols})); }
+function botFloatAdd(src, cols, n = 1){ if(!Array.isArray(BOT.float)) BOT.float = []; const k = turnKey(); BOT.float = BOT.float.filter(f => f.key === k); for(let i = 0; i < n; i++) BOT.float.push({n:src.n, type:"", o:"", virt:true, key:k, cols:[...cols]}); }
+function botFloatCol(){ const need = {}; BOT.hand.filter(x => !isLand(x)).forEach(x => (String(x.mc || "").match(/\{([WUBRG])\}/g) || []).forEach(s => { need[s[1]] = (need[s[1]] || 0) + 1; })); return Object.keys(need).sort((a, b) => need[b] - need[a])[0] || "C"; }
+const FLOAT_KEEP = "(?:\\. Until end of turn, you don't lose this mana as steps and phases end)?";
 function manaUnits(){
   const units = [], drums = [];
   BOT.bf.forEach(c => {
@@ -2426,8 +2431,10 @@ function manaUnits(){
       const own = [...new Set(units.map(u => u.c))];
       if((m = o.match(/^Whenever you tap an? (Swamp|Island|Plains|Mountain|Forest|creature) for mana, add an additional \{([WUBRGC])\}\.?$/m))) own.filter(c => m[1] === "creature" ? isCreature(c) : typeMatch(c, m[1])).forEach(c => ex.push({c, cols:[m[2]]}));
       else if(x.eq && /^Whenever enchanted [A-Za-z]+ is tapped for mana, its controller adds an additional (?:\{([WUBRGC])\}|one mana of the chosen color)\.?$/m.test(o)){ const c = own.find(y => y.u === x.eq); if(c) ex.push({c, cols:[(o.match(/adds an additional \{([WUBRGC])\}/) || [])[1] || x.botCol || "G"]}); }
-      else if(/^If you tap a permanent for mana, it produces three times as much of that mana instead\.?$/m.test(o)) units.slice().forEach(u => ex.push({c:u.c, cols:u.cols}, {c:u.c, cols:u.cols})); }); units.push(...ex); }
+      else if(/^If you tap a permanent for mana, it produces three times as much of that mana instead\.?$/m.test(o)) units.slice().forEach(u => ex.push({c:u.c, cols:u.cols}, {c:u.c, cols:u.cols}));
+      else if(/^Whenever you tap a nonland permanent for mana, add one mana of any type that permanent produced\.?$/m.test(o)){ const seen = new Set(); units.forEach(u => { if(isLand(u.c) || seen.has(u.c)) return; seen.add(u.c); ex.push({c:u.c, cols:u.cols}); }); } }); units.push(...ex); } // Kinnan (KI verbessern 19.12.2026)
   if(BOT_VIRT) units.push(...BOT_VIRT); // Rituale (KI verbessern 12.12.2026)
+  units.unshift(...botFloatUnits()); // Mana aus Auslösern zuerst ausgeben (KI verbessern 19.12.2026)
   return units;
 }
 /* KI verbessern (17.12.2026, Paket 5): die KI hält sich an Dauereffekte, die für alle oder für die Gegner gelten. botRule sucht eine Karte mit diesem Text (Mitspieler schicken keinen Text: nameRe);
@@ -2735,6 +2742,7 @@ function payPlan(p){
     const abil = ((c.o || "").match(/\{T\}[^:\n]*:/) || [""])[0];
     if(!isLand(c) && /sacrifice/i.test(abil)) botSac(c);
   });
+  if(Array.isArray(BOT.float)) BOT.float = BOT.float.filter(f => !f.tap && f.key === turnKey()); // ausgegebenes Mana aus Auslösern (KI verbessern 19.12.2026)
   if(p.addl){ const a = p.addl; delete p.addl; // Zusatzkosten (KI verbessern 12.12.2026); nach dem Tappen, damit Harrow ein getapptes Land opfert
     if(a.sacLand){ const l = BOT.bf.filter(isLand).sort((x, y) => (y.tap ? 1 : 0) - (x.tap ? 1 : 0) || (/\bBasic\b/.test(y.type || "") ? 1 : 0) - (/\bBasic\b/.test(x.type || "") ? 1 : 0))[0]; if(l){ botSac(l); botLog(`opfert ${l.n} als Zusatzkosten`); } }
     if(a.sac && BOT.bf.includes(a.sac)){ botSac(a.sac); botLog(`opfert ${a.sac.n} als Zusatzkosten`); }
@@ -3495,7 +3503,7 @@ function botTrigText(src, l, kind, ev){
     return null;
   }
   if(kind === "draw") return (m = l.match(/^Whenever you draw a card, (.+)$/i)) ? m[1] : null;
-  const at = {upkeep:/^At the beginning of (?:your|each|each player's) upkeep, (.+)$/i, end:/^At the beginning of (?:your|each|the) (?:next )?end step, (.+)$/i, combat:/^At the beginning of (?:combat on your turn|each combat), (.+)$/i, main1:/^At the beginning of your (?:first|precombat) main phase, (.+)$/i}[kind];
+  const at = {upkeep:/^At the beginning of (?:your|each|each player's) upkeep, (.+)$/i, end:/^At the beginning of (?:your|each|the) (?:next )?end step, (.+)$/i, combat:/^At the beginning of (?:combat on your turn|each combat), (.+)$/i, main1:/^At the beginning of (?:your (?:first|precombat) main phase|each of your main phases), (.+)$/i}[kind];
   return at && (m = l.match(at)) ? m[1] : null;
 }
 function botWithFits(x, w){ if(!w) return true; let m; if((m = w.match(/^ with power (\d+) or (greater|less)$/i))) return m[2].toLowerCase() === "less" ? power(x) <= +m[1] : power(x) >= +m[1]; return (m = w.match(/^ with (flying|defender|trample|haste|deathtouch)$/i)) ? kwHas(x, m[1].toLowerCase()) : false; }
@@ -3853,6 +3861,9 @@ function botBlink(src, t, ctr){ // bleibende Karte bis zum nächsten Endsegment 
 function botTransform(c){ if(!c.n2 && !c._front) return false; const f = c.n; delete c.pwO; delete c.tgO; if(!faceSwap(c, !c._front)) return false; botLog(`${f} verwandelt sich in ${c.n}`); return true; }
 function botWhole(src, t, ev, dry){
   let k; const run = f => { if(!dry) f(); return true; }, on = () => BOT.bf.includes(src), nm = /^this creature$/i;
+  if((k = t.match(new RegExp(`^add ((?:\\{[WUBRGC]\\})+)${FLOAT_KEEP}$`, "i")))) return run(() => { const cs = k[1].match(/[WUBRGC]/g); cs.forEach(x => botFloatAdd(src, [x])); botLog(`${src.n}: ${k[1]} (Mana für diesen Zug)`); }); // KI verbessern (19.12.2026)
+  if((k = t.match(new RegExp(`^add (one|two|three) mana of any (?:one )?color${FLOAT_KEEP}$`, "i")))) return run(() => { const n = nWord(k[1]) || 1; botFloatAdd(src, [...COLORS], n); botLog(`${src.n}: ${n} Mana beliebiger Farbe`); });
+  if(/^add X mana in any combination of colors, where X is the total power of attacking creatures(?:\. Spend this mana only to cast spells)?(?:\. Until end of turn, you don't lose this mana as steps and phases end)?$/i.test(t)) return run(() => { const n = (ev.atk || []).filter(x => BOT.bf.includes(x)).reduce((s, x) => s + Math.max(0, power(x)), 0); if(n){ botFloatAdd(src, [...COLORS], n); botLog(`${src.n}: ${n} Mana beliebiger Farbe`); } }); // Klauth
   if((k = t.match(/^put a \+1\/\+1 counter on equipped creature\. If equipped creature is an? ([A-Z][a-z]+), put two \+1\/\+1 counters on it instead$/i))) return run(() => { const x = BOT.bf.find(y => y.u === src.eq); if(x){ const n = botPlus(x, typeMatch(x, k[1]) ? 2 : 1); botLog(`${src.n}: ${n} +1/+1-Marke(n) auf ${x.n}`); } }); // Blade of the Bloodchief
   if(/^look at the top card of your library\. If it's a creature card of the chosen type, you may reveal it and put it into your hand$/i.test(t)) return run(() => { const x = BOT.library[0]; if(x && src.chosen && /\bCreature\b/.test(x.type || "") && typeMatch(x, src.chosen)){ BOT.hand.push(BOT.library.shift()); botLog(`${src.n}: ${x.n} auf die Hand`); } }); // Herald's Horn
   if(/^look at the top card of your library\. You may reveal that card\. If an instant or sorcery card is revealed this way, transform this creature$/i.test(t)) return run(() => { const x = BOT.library[0]; if(on() && !src._front && x && /\b(Instant|Sorcery)\b/.test(x.type || "")){ botLog(`${src.n}: zeigt ${x.n}`); botTransform(src); } }); // Delver of Secrets
@@ -4024,6 +4035,8 @@ function botFx(src, text, ev, dry){
 }
 /* Sonderfälle, die nicht in die Satzmuster passen */
 function botTrigSpecial(src, l, kind, ev){
+  if(kind === "main1" && /^At the beginning of each of your main phases, if you haven't added mana with this ability this turn, you may add X mana of any one color, where X is the number of Islands target opponent controls\.?$/i.test(l)){ // Carpet of Flowers (KI verbessern 19.12.2026)
+    const n = Math.max(0, ...botFoes().map(id => (id === me.id ? S.bf : isBotId(id) ? botOf(id).bf : ((others[id] || {}).bf || [])).filter(x => x && typeMatch(x, "Island")).length)); if(n){ const col = botFloatCol(); botFloatAdd(src, [col], n); botLog(`${src.n}: ${n} {${col}}`); } return true; }
   if(kind === "odraw"){ const m = l.match(/that player may pay \{(\d+)\}\. If (?:the|that) player doesn't, you create a Treasure token/i); if(m){ botTax(src, ev.pid, +m[1], ev.n, "die KI erhält je ein Treasure", n => { botTokens("Treasure", n); }); return true; } } // Smothering Tithe
   if(kind === "upkeep" && /you lose 1 life for each burden counter on/i.test(l)){ const n = src.c || 0; if(n){ BOT.life -= n; botLog(`${src.n}: verliert ${n} Leben (Leben ${BOT.life})`); } return true; } // The One Ring
   if(kind === "main1" && /choose one or more —/i.test(l) && src.n === "Black Market Connections"){
@@ -19492,7 +19505,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.19-1";
+const APP_VERSION = "2026.12.19-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
