@@ -2602,6 +2602,7 @@ function planPayment(mc, extraGeneric = 0){
 const isFreeSpell = c => /rather than pay this spell's mana cost/i.test(c.o || "");
 function freePlan(c){
   if(!isFreeSpell(c)) return null;
+  if(botRule(VEXING_RE, "any", null, x => /a player/.test(noReminder(x.o || "").match(VEXING_RE)[1])) || botRule(VEXING_RE, "opp")) return null; // Vexing Bauble, Boromir (KI verbessern 20.12.2026)
   if(/^If it's not your turn, you may exile/im.test(c.o || "") && typeof TURN !== "undefined" && TURN.active === BOT_ID) return null; // Force of Vigor/Negation nur im fremden Zug (KI verbessern 12.12.2026)
   { const p2 = (String(c.o || "").match(/exile two (white|blue|black|red|green) cards from your hand rather than pay/i) || [])[1]; // Commandeer (KI verbessern 19.12.2026)
     if(p2){ const sym = {white:"W", blue:"U", black:"B", red:"R", green:"G"}[p2.toLowerCase()], two = BOT.hand.filter(x => x !== c && colorsOfMc(x.mc).includes(sym)).sort((a, b) => threatScore(a) - threatScore(b)).slice(0, 2); return two.length === 2 ? {srcs:[], life:0, free:true, pitch:two[0], pitch2:two[1]} : null; } }
@@ -3366,7 +3367,7 @@ function botDrawExtras(c){
 function botEtb(c){ if(botEtbOff(c)) return; const n = 1 + (/enters/.test(String(c.o || "")) && !claudeOn() ? botTrigExtra(c, isLand(c) ? "enter" : "etb", {c}) : 0); for(let i = 0; i < n; i++) if(!i || BOT.bf.includes(c)) botEtb0(c); } // Roaming Throne u. ä. (KI verbessern 17.12.2026)
 function botEtb0(c){
   const SELF = selfPat(c);
-  String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()).forEach(l => {
+  String(c.o || "").split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim().replace(/^(?!Imprint )[A-Z][A-Za-z' ]{2,30} — (?=When )/, "")).forEach(l => { // Fähigkeitswort vor «When … enters» (Red XIII: «Cosmo Memory —», KI verbessern 20.12.2026)
     const re = new RegExp(`^When(?:ever)? (?:this (?:creature|permanent|artifact|enchantment|land)|${SELF}) enter(?:s${c.tap ? "" : "(?: untapped)?"})?(?: the battlefield)?(?: or (?:dies|attacks|leaves the battlefield|is put into a graveyard from the battlefield)| and whenever an opponent draws a card except the first one they draw in each of their draw steps)?, (.+?)\\.?$`, "i"), m = l.match(re) || botNorm(c, l).match(re); if(!m) return; // «this land», «enters or dies»: Länder der KI (KI verbessern 15.12.2026)
     const t = m[1]; if(/^choose one —$/i.test(t)){ botEtbModal(c); return; } // modale Eintritts-Auslöser (KI verbessern 19.12.2026)
     if(botEtbMore(c, t)){ botChanged(); commit(); return; } // KI verbessern (20.12.2026)
@@ -3395,6 +3396,22 @@ function botSacWorst(c){ // was die KI opfert, wenn sie muss (Korvold): Token, d
 }
 function botEtbMore(c, t){
   if(claudeOn()) return false; t = t.replace(/\.$/, ""); let m;
+  if(/^if /i.test(t) && /^if (?:it was kicked|(?:\{[WUBRGC]\})+ was spent to cast it), /i.test(t)){ const q = botIf(c, t, {kind:"self", c, pid:BOT_ID}); if(q && !q.ok) return true; if(q && q.ok && q.rest !== t) return botEtbMore(c, q.rest) || botEtbTarget(c, q.rest.replace(/\.$/, "")); } // Incarnations, Kicker (KI verbessern 20.12.2026)
+  if(/^return up to one other target nonland permanent to its owner's hand$/i.test(t)){ // Deceit
+    const rem = {kind:"bounce", any:true}, sc = remScore(rem), x = bestTarget(remPool(rem).filter(y => y !== c && myTargetable(y, c)), remFits(rem, false), sc); if(x && sc(x) >= 2) applyRemovalToMe(c, rem); return true; }
+  if(/^target opponent reveals their hand\. You choose a nonland card from it\. That player discards that card$/i.test(t)){ if(meTargetable()) discardFromMe(c); return true; } // Deceit
+  if((m = t.match(/^it deals (\d+) damage to target tapped creature an opponent controls$/i))){ // Spring-Loaded Sawblades
+    const n = +m[1], l = myCreatures().filter(y => y.tap && myTargetable(y, c) && !kwHas(y, "indestructible") && tough(y) <= archDmg(n, false)).sort((a, b) => threatScore(b) - threatScore(a))[0];
+    if(l){ botLog(`${c.n} trifft ${l.n}`); moveCard(l.u, "gy"); } return true; }
+  if((m = t.match(/^(?:you may )?return (?:up to one )?target ([A-Za-z]+(?: or [A-Za-z]+)?) card from your graveyard to your hand$/i)) && !/^(?:instant|sorcery|instant or sorcery|creature)$/i.test(m[1])){ // Red XIII («Aura or Equipment»)
+    const tys = m[1].split(/ or /i), g = BOT.gy.filter(y => y !== c && tys.some(ty => typeMatch(y, ty) || new RegExp(`\\b${ty}\\b`, "i").test(y.type || ""))).sort((a, b) => threatScore(b) - threatScore(a))[0];
+    if(g){ BOT.gy.splice(BOT.gy.indexOf(g), 1); BOT.hand.push(g); botLog(`${c.n}: ${g.n} aus dem Friedhof auf die Hand`); } return true; }
+  if(/^you may sacrifice a land\. If you do, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle$/i.test(t)){ // Springbloom Druid
+    const basics = BOT.library.filter(y => isLand(y) && /\bBasic\b/.test(y.type || "")); if(basics.length < 2) return true;
+    const own = BOT.bf.filter(y => isLand(y) && y !== c), x = own.sort((a, b) => (/\bBasic\b/.test(b.type || "") ? 1 : 0) - (/\bBasic\b/.test(a.type || "") ? 1 : 0) || (b.tap ? 1 : 0) - (a.tap ? 1 : 0) || srcColors(a).length - srcColors(b).length)[0]; if(!x) return true;
+    botLog(`${c.n}: opfert ${x.n}`); botSac(x); const got = botRampPick(basics, 2); got.forEach(y => { BOT.library.splice(BOT.library.indexOf(y), 1); y.tap = true; y.sick = false; BOT.bf.push(y); });
+    BOT.library = shuffle(BOT.library); botLog(`${c.n}: ${got.map(y => y.n).join(", ")} kommen getappt ins Spiel`); botScan(); return true; }
+  if(/^choose one\. If you have no cards in hand, choose one or more instead$/i.test(t)){ botKirk(c); return true; } // Captain James T. Kirk
   if(/^put any number of creature cards from your hand onto the battlefield$/i.test(t)){ // Ghalta, Stampede Tyrant
     BOT.hand.filter(x => isCreature(x) && !x._imp).forEach(x => botPutBf(c, x, BOT.hand)); return true; }
   if((m = t.match(/^create X (\d+\/\d+ [^,]+?) creature tokens? and X (Food|Treasure|Clue) tokens?$/i))){ const n = c.lastX || 0; if(n){ botTokens(m[1], n); botTokens(m[2], n); } return true; } // Farmer Cotton
@@ -3407,6 +3424,14 @@ function botEtbMore(c, t){
     const x = BOT.library.filter(y => /\bArtifact\b/.test(y.type || "") && !isLand(y)).sort((a, b) => ((b.cmc || 0) <= mx ? 5 : 0) + threatScore(b) - ((a.cmc || 0) <= mx ? 5 : 0) - threatScore(a))[0];
     if(x){ BOT.library.splice(BOT.library.indexOf(x), 1); BOT.gy.push(x); botLog(`${c.n}: legt ${x.n} aus der Bibliothek in den Friedhof`); } shuffle(BOT.library); return true; }
   return false;
+}
+/* Captain James T. Kirk: ohne Handkarten alle Modi, sonst beim Angriff mit drei oder mehr Kreaturen +1/+0, sonst ein Officer-Token */
+function botKirk(c, atk){
+  const L = noReminder(String(c.o || "")).split("\n").map(x => x.trim()).filter(x => /^•/.test(x)).map(x => x.replace(/^•\s*/, "").replace(/\.$/, "")), e = {kind:"self", c, pid:BOT_ID};
+  const run = t => { if(/^discard a card, then draw a card$/i.test(t)){ const x = botWorstCard(); if(!x) return; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botDraw(1); botLog(`${c.n}: wirft ${x.n} ab, zieht 1`); return; } const t1 = botNorm(c, t); if(botFx(c, t1, e, true)) botFx(c, t1, e, false); };
+  if(!BOT.hand.length){ L.forEach(run); return; }
+  const pump = L.find(x => /^creatures you control get/i.test(x)), tok = L.find(x => /^create /i.test(x));
+  run(atk && pump && BOT.bf.filter(isCreature).length >= 3 ? pump : tok || L[0]);
 }
 /* Ugin's Labyrinth: prägt ein farbloses Ungetüm (Manawert 7+), das die KI noch nicht bezahlen kann; dann {C}{C}. Zurück auf die Hand, sobald sie es ohne das Land bezahlen kann */
 const LABY_RE = /^Imprint — When this land enters, you may exile a colorless card with mana value (\d+) or greater from your hand\.?$/m;
@@ -3446,6 +3471,7 @@ function botAtkTriggers(attackers){
       const re = new RegExp(`^Whenever (?:this (?:creature|permanent|vehicle)|${SELF}) (?:enters or )?attacks(?: or (?:becomes the target of a spell|blocks))?, (.+?)\\.?$`, "i"), m = l.match(re) || botNorm(c, l).match(re); if(!m) return;
       const t = m[1];
       if(/^sacrifice another permanent$/i.test(t) && botEtbMore(c, t)){ botChanged(); commit(); return; } // Korvold (KI verbessern 20.12.2026)
+      if(/^choose one\. If you have no cards in hand, choose one or more instead$/i.test(t)){ botKirk(c, true); botChanged(); commit(); return; } // Captain James T. Kirk (KI verbessern 20.12.2026)
       if(botEtbTarget(c, t)){ botChanged(); commit(); return; }
       { const t1 = botNorm(c, t), e1 = {kind:"self", c, pid:BOT_ID, atk:attackers, victim:me.id}; if(!claudeOn() && botFx(c, t1, e1, true)){ botFx(c, t1, e1, false); botChanged(); commit(); return; } } // KI verbessern (16.12.2026)
       if(/\b(if|unless|choose|instead|sacrifice|discard|each player|target|for each|where|then)\b/i.test(t)) return;
@@ -4159,6 +4185,7 @@ function botFx(src, text, ev, dry){
 }
 /* Sonderfälle, die nicht in die Satzmuster passen */
 function botTrigSpecial(src, l, kind, ev){
+  if(kind === "leave" && ev.c === src && /^When this creature leaves the battlefield, target opponent loses life equal to its power\.?$/i.test(l)){ const n = Math.max(0, ev.p || 0), id = botFoe(); if(n && id){ botHurt(id, n, src, true); } return true; } // Rapacious Guest (KI verbessern 20.12.2026)
   if(kind === "die" && ev.c === src && /^When this creature dies, choose one —$/i.test(l)){ botEtbModal(src); return true; } // Shambling Ghast (KI verbessern 19.12.2026)
   if(kind === "odraw" && /^Whenever an opponent draws a card, if it isn't that player's turn, create a tapped Treasure token\./i.test(l)){ if(TURN.active !== ev.pid){ botTokens("Treasure", 1, true); botLog(`${src.n}: ein getapptes Treasure`); } return true; } // Tataru Taru (KI verbessern 19.12.2026)
   if(kind === "main1" && /^At the beginning of each of your main phases, if you haven't added mana with this ability this turn, you may add X mana of any one color, where X is the number of Islands target opponent controls\.?$/i.test(l)){ // Carpet of Flowers (KI verbessern 19.12.2026)
@@ -6789,7 +6816,11 @@ async function botChooseCounter(card){
   return heurCounter(card, counters);
 }
 const BOT_UNLESS = {cost:null, n:""};
+/* KI verbessern (20.12.2026): Vexing Bauble und Boromir der KI kontern Zauber, für die kein Mana ausgegeben wurde (lastFree: Force of Will, Mox, 0-Mana-Zauber) */
+const VEXING_RE = /^Whenever (a player|an opponent) casts a spell, if no mana was spent to cast it, counter that spell\.?$/m;
+function botVexHit(card){ if(!card || !card.lastFree || isLand(card)) return null; for(const [id, bf] of sidesBf()) if(isBotId(id)) for(const x of bf || []) if(x && !x.fd && !x.noAb && !x.phased && VEXING_RE.test(noReminder(String(x.o || "")))) return {id, x}; return null; }
 async function botsRespond(card){
+  if(card && !claudeOn() && !/can't be countered/i.test(noReminder(card.o || ""))){ const h = botVexHit(card); if(h){ withBot(h.id, () => botLog(`${h.x.n}: ${card.n} wird neutralisiert (kein Mana ausgegeben)`)); return true; } }
   if(card && !isLand(card) && !claudeOn() && !/can't be countered/i.test(noReminder(card.o || ""))){ const x0 = /\{X\}/.test(card.mc || "") ? (card.lastX || 0) * (String(card.mc).match(/\{X\}/g) || []).length : 0, h = chaliceHit((card.cmc || 0) + x0); if(h && isBotId(h.id)){ withBot(h.id, () => botLog(`${h.x.n} (${h.x.c}): ${card.n} wird neutralisiert`)); return true; } } // Chalice of the Void der KI (KI verbessern 16.12.2026)
   for(const id of botAlive()){
     if(botBusy || BOTQ_N) return false;
@@ -8056,6 +8087,7 @@ function shortDialog(c, plan){
   });
 }
 async function payFor(c){
+  delete c.lastFree; // nicht vom letzten Wirken übernehmen (Vexing Bauble, KI verbessern 20.12.2026)
   if(LOOK.autoPay === false && !poolTotal(poolOf())) return true;
   let X = 0;
   if(/\{X\}/.test(c.payMc != null ? c.payMc : (c.mc || ""))){ X = await askNumber(`${c.n}: Wert für X`, `Wie gross soll X sein? Die Kosten sind ${c.mc}.`); if(X === null) return false; c.lastX = X; }
@@ -19718,7 +19750,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.20-1";
+const APP_VERSION = "2026.12.20-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
