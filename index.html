@@ -3176,8 +3176,16 @@ function botActMore(reserve = 0){
   }
 }
 /* «Target creature can't be blocked this turn» (Rogue's Passage, Access Tunnel) vor dem Angriff: wenn es tödlich ist oder sonst nichts zu wirken ist; Man-Lands greifen mit Restmana an */
+/* KI verbessern (20.12.2026): Hexerei «Target creature can't be blocked this turn.» (Artful Dodge) vor dem Angriff – wenn der Angreifer damit tödlich ist oder sonst geblockt würde und gross ist */
+function botDodge(){
+  const blk = myCreatures().filter(y => !y.tap);
+  for(const c of BOT.hand.filter(x => /^Target creature can't be blocked this turn\.?$/m.test(noReminder(x.o || "")) && !isPermanentType(x))){
+    const a = BOT.bf.filter(x => isCreature(x) && !x.tap && (!x.sick || botHaste(x)) && !kwHas(x, "defender") && x.ubAll !== turnKey() && blk.some(y => canBlock(y, x))).sort((x, y) => power(y) - power(x))[0]; if(!a) return;
+    if(power(a) < S.life && power(a) < 4) continue; if(!botCastHeur(c, `${a.n} kann nicht geblockt werden`)) continue; a.ubAll = turnKey(); botLog(`${a.n} kann diesen Zug nicht geblockt werden`); return;
+  }
+}
 function botPreAttack(){
-  if(claudeOn()) return; const idle = () => !BOT.hand.some(x => !isLand(x) && castPlan(x)), blk = myCreatures().filter(y => !y.tap);
+  if(claudeOn()) return; botDodge(); /* Artful Dodge (KI verbessern 20.12.2026) */ const idle = () => !BOT.hand.some(x => !isLand(x) && castPlan(x)), blk = myCreatures().filter(y => !y.tap);
   for(const c of BOT.bf.filter(x => !x.fd && !x.noAb && !x.tap)){ const m = noReminder(String(c.o || "")).match(/^((?:\{\d\})?), ?\{T\}(, Sacrifice this land)?: Target creature(?: with power (\d+) or less)? can't be blocked this turn\.?$/m) || (noReminder(String(c.o || "")).match(/^()\{T\}(, Sacrifice this land)?: Target creature(?: with power (\d+) or less)? can't be blocked this turn\.?$/m)); if(!m) continue;
     const a = BOT.bf.filter(x => isCreature(x) && !x.tap && (!x.sick || botHaste(x)) && !kwHas(x, "defender") && !(x.ubAll === turnKey()) && (!m[3] || power(x) <= +m[3]) && blk.some(y => canBlock(y, x))).sort((x, y) => power(y) - power(x))[0]; if(!a) continue;
     if(power(a) < S.life && (m[2] || power(a) < 3 || !idle())) continue; c.tap = true; const p = m[1] ? planPayment(m[1]) : null; if(m[1] && !p){ c.tap = false; continue; } if(p) payPlan(p); a.ubAll = turnKey(); botLog(`aktiviert ${c.n}: ${a.n} kann diesen Zug nicht geblockt werden`); if(m[2]) botSac(c); }
@@ -3348,6 +3356,7 @@ function heurResolve(c, opts = {}){
   { const w = !perm && wipeOf(c); if(w){ botWipeResolve(c, w); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && rampOf(c); if(r){ botRampResolve(c, r); return; } } // KI verbessern (04.12.2026)
   if(!perm && SCAPE_RE.test(noReminder(c.o || ""))){ botScapeResolve(c); return; } // Scapeshift (KI verbessern 20.12.2026)
+  if(!perm && botRegrowTwoOf(c)){ botRegrowTwoResolve(c); return; } // Call Damage Control (KI verbessern 20.12.2026)
   { const r = !perm && aeRemOf(c); if(r){ botAeResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && reanOf(c); if(r){ botReanResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && regrowOf(c); if(r){ botRegrowResolve(c, r); return; } } // KI verbessern (13.12.2026)
@@ -3448,6 +3457,8 @@ function botEtbMore(c, t){
     botLog(`${c.n}: opfert ${x.n}`); botSac(x); const got = botRampPick(basics, 2); got.forEach(y => { BOT.library.splice(BOT.library.indexOf(y), 1); y.tap = true; y.sick = false; BOT.bf.push(y); });
     BOT.library = shuffle(BOT.library); botLog(`${c.n}: ${got.map(y => y.n).join(", ")} kommen getappt ins Spiel`); botScan(); return true; }
   if(/^choose one\. If you have no cards in hand, choose one or more instead$/i.test(t)){ botKirk(c); return true; } // Captain James T. Kirk
+  if(/^return target noncreature, nonland permanent card with mana value X or less from your graveyard to the battlefield, where X is the amount of mana spent to cast this creature$/i.test(t)){ const x = c._spent ? Object.values(c._spent).reduce((a, k) => a + k, 0) : (c.cmc || 0); // Astelli Reclaimer
+    const g = BOT.gy.filter(y => isPermanentType(y) && !isCreature(y) && !isLand(y) && (y.cmc || 0) <= x).sort((a, b) => threatScore(b) + (b.cmc || 0) - threatScore(a) - (a.cmc || 0))[0]; if(g) botPutBf(c, g, BOT.gy); return true; }
   if((m = t.match(/^if you have fewer than (\w+) cards in hand, draw cards equal to the difference$/i))){ const n = (nWord(m[1]) || +m[1] || 0) - BOT.hand.length; if(n > 0){ botDraw(n); botLog(`${c.n}: zieht ${n}`); } return true; } // Krang (KI verbessern 20.12.2026)
   if(/^it deals 1 damage to target opponent for each creature card in your graveyard$/i.test(t)){ const n = BOT.gy.filter(isCreature).length, id = botFoe(); if(n && id) botHurt(id, n, c); return true; } // Lotleth Giant
   if(/^exile up to three target cards from graveyards$/i.test(t)){ if(!meTargetable()) return true; const v = y => (isCreature(y) ? threatScore(y) : 0) + (/^(?:Flashback|Escape|Unearth|Embalm|Eternalize|Disturb|Jump-start|Retrace|Harmonize)\b/im.test(y.o || "") ? 5 : 0) + (isLand(y) ? -1 : 1); // Pit of Offerings
@@ -3794,11 +3805,13 @@ const BOT_LIFE = new WeakMap();
 function botLifeT(){ const k = turnKey(); let r = BOT_LIFE.get(BOT); if(!r || r.key !== k){ r = {key:k, last:r ? r.last : BOT.life, up:0}; BOT_LIFE.set(BOT, r); } if(BOT.life > r.last) r.up += BOT.life - r.last; r.last = BOT.life; return r; }
 /* Gegner der handelnden KI: ich, andere KI, Mitspieler */
 function botFoes(){ return [me.id, ...liveOpps().map(o => o.id).filter(id => id !== BOT_ID && (!isBotId(id) || botOf(id).life > 0))]; }
+/* KI verbessern (20.12.2026): Niv-Mizzet, Visionary – nicht-Kampfschaden der KI an einen Gegner: so viele Karten ziehen */
+function botNivDraw(n){ if(claudeOn() || !(n > 0)) return; BOT.bf.filter(x => !x.fd && !x.noAb && !x.phased && /^Whenever a source you control deals noncombat damage to an opponent, you draw that many cards\.?$/m.test(noReminder(x.o || ""))).forEach(x => { const k = Math.min(n, Math.max(0, BOT.library.length - 3)); if(k){ botDraw(k); botLog(`${x.n}: zieht ${k}`); } }); }
 function botHurt(id, n, src, loss){
   if(!(n > 0)) return 0;
   if(loss && TURN.active === BOT_ID && BOT.bf.some(x => !x.fd && !x.noAb && /^If an opponent would lose life during your turn, they lose twice that much life instead/m.test(x.o || ""))) n *= 2; // Bloodletter of Aclazotz (KI verbessern 17.12.2026)
-  if(id === me.id){ const v = loss ? (S.lifeLock ? 0 : n) : oppDmgToMe(n, src.n); S.life -= v; botLog(`${src.n}: ${loss ? `du verlierst ${v} Leben` : `${v} Schaden an dich`} (Leben ${S.life})`); return v; }
-  if(isBotId(id)){ withBot(id, () => { BOT.life -= n; botLifeT(); }); botLog(`${src.n}: ${displayName(id)} ${loss ? "verliert" : "erhält"} ${n} ${loss ? "Leben" : "Schaden"} (Leben ${botOf(id).life})`); if(botOf(id).life <= 0) withBot(id, () => botLog(`verliert das Spiel (Leben ${BOT.life})`)); return n; }
+  if(id === me.id){ const v = loss ? (S.lifeLock ? 0 : n) : oppDmgToMe(n, src.n); S.life -= v; botLog(`${src.n}: ${loss ? `du verlierst ${v} Leben` : `${v} Schaden an dich`} (Leben ${S.life})`); if(!loss) botNivDraw(v); return v; }
+  if(isBotId(id)){ if(!loss) botNivDraw(n); withBot(id, () => { BOT.life -= n; botLifeT(); }); botLog(`${src.n}: ${displayName(id)} ${loss ? "verliert" : "erhält"} ${n} ${loss ? "Leben" : "Schaden"} (Leben ${botOf(id).life})`); if(botOf(id).life <= 0) withBot(id, () => botLog(`verliert das Spiel (Leben ${BOT.life})`)); return n; }
   sendTo(id, {t:"hit", kind:loss ? "loss" : "damage", amount:Math.min(99, n), card:null, src:String(src.n || "").slice(0, 80), kw:"", srcType:String(src.type || "").slice(0, 80)}); return n;
 }
 function botFoe(){ return S.life > 0 && meTargetable() ? me.id : botFoes().filter(id => id !== me.id)[0] || null; }
@@ -4232,6 +4245,10 @@ function botFx(src, text, ev, dry){
 }
 /* Sonderfälle, die nicht in die Satzmuster passen */
 function botTrigSpecial(src, l, kind, ev){
+  if(kind === "end" && /^At the beginning of your end step, if you gained life this turn, return up to one target creature card with mana value X or less from your graveyard to the battlefield, where X is the amount of life you gained this turn\.?$/i.test(l.replace(/^Infusion — /, ""))){ // Moseo (KI verbessern 20.12.2026)
+    const x = botLifeT().up; if(x > 0){ const g = BOT.gy.filter(y => isCreature(y) && (y.cmc || 0) <= x).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(g) botPutBf(src, g, BOT.gy); } return true; }
+  if(kind === "end" && /^At the beginning of your end step, if you gained life this turn, surveil 1\. If you put a card with mana value less than or equal to the amount of life you gained this turn into your graveyard this way, put that card into your hand\.?$/i.test(l)){ // Enlightened Confidant
+    const x = botLifeT().up; if(x > 0 && BOT.library.length){ const t = BOT.library[0], lands = BOT.bf.filter(isLand).length; if(!isLand(t) && (t.cmc || 0) <= x){ BOT.library.shift(); BOT.hand.push(t); botLog(`${src.n}: ${t.n} über den Friedhof auf die Hand`); } else if(isLand(t) && lands >= 6){ BOT.library.shift(); BOT.gy.push(t); botLog(`${src.n}: ${t.n} in den Friedhof`); } } return true; }
   if(kind === "dmg" && ev.c === src && /^Whenever this creature deals combat damage to a player, exile up to two target cards from that player's graveyard\.?$/i.test(l)){ // Skullsnatcher (KI verbessern 20.12.2026)
     if(ev.victim === me.id && meTargetable()){ const v = y => (isCreature(y) ? threatScore(y) : 0) + (/^(?:Flashback|Escape|Unearth|Embalm|Eternalize|Disturb|Jump-start|Retrace|Harmonize)\b/im.test(y.o || "") ? 5 : 0) + (isLand(y) ? -1 : 1); const two = S.gy.slice().sort((a, b) => v(b) - v(a)).slice(0, 2); if(two.length){ two.forEach(y => moveCard(y.u, "ex")); botLog(`${src.n}: verbannt ${two.map(y => y.n).join(", ")} aus deinem Friedhof`); } } return true; }
   if(kind === "cast" && ev.pid === BOT_ID && ev.c !== src && /^Whenever you cast a spell, choose up to one —$/i.test(l) && /^• Return target nonland permanent to its owner's hand\.?$/m.test(noReminder(src.o || ""))){ // Hullbreaker Horror (KI verbessern 20.12.2026)
@@ -5136,6 +5153,14 @@ function botScapePlan(){
   const sac = L.filter(x => x.tap), score = x => botLandEtbV(x) + srcColors(x).length * 0.5 + (/\bLegendary\b/.test(x.type || "") && BOT.bf.some(y => y.n === x.n) ? -9 : 0);
   const got = libL.slice().sort((a, b) => score(b) - score(a)).slice(0, sac.length); if(sac.length < 2 || got.length < 2) return null; return {sac:sac.slice(0, got.length), got};
 }
+/* KI verbessern (20.12.2026): «Choose up to two. Return those cards from your graveyard to your hand. • Target artifact/creature/enchantment/land card.» (Call Damage Control) */
+function botRegrowTwoOf(c){ const o = noReminder(String(c.o || "")); if(!/^Choose up to two\. Return those cards from your graveyard to your hand\.?$/m.test(o)) return null; const tys = (o.match(/^• Target (artifact|creature|enchantment|land) card\.?$/gm) || []).map(l => l.match(/(artifact|creature|enchantment|land)/)[1]); return tys.length ? tys : null; }
+function botRegrowTwoPick(c){ const tys = botRegrowTwoOf(c) || [], used = new Set(), out = []; const lands = BOT.bf.filter(isLand).length + BOT.hand.filter(isLand).length;
+  const v = y => isLand(y) ? (lands < 5 ? 3 : 0.5) : threatScore(y) + (y.cmc || 0) * 0.2;
+  tys.forEach(ty => { const g = BOT.gy.filter(y => y !== c && !used.has(y) && new RegExp(`\\b${ty}\\b`, "i").test(y.type || "")).sort((a, b) => v(b) - v(a))[0]; if(g) out.push({g, v:v(g)}); used.add(g); });
+  return out.sort((a, b) => b.v - a.v).slice(0, 2); }
+function botRegrowTwo(reserve = 0){ for(const c of BOT.hand.filter(x => botRegrowTwoOf(x))){ if(!BOT.hand.includes(c) || botCastLocked(c)) continue; const p = botRegrowTwoPick(c); if(p.reduce((a, x) => a + x.v, 0) < 5) continue; if(manaUnits().length - (c.cmc || 0) < reserve) continue; botCastHeur(c, "holt Karten aus dem Friedhof"); } }
+function botRegrowTwoResolve(c){ const p = botRegrowTwoPick(c); p.forEach(({g}) => { const i = BOT.gy.indexOf(g); if(i >= 0){ BOT.gy.splice(i, 1); BOT.hand.push(g); } }); botLog(`${c.n}: ${p.map(x => x.g.n).join(", ") || "nichts"} auf die Hand`); }
 function botScapeshift(reserve = 0){
   let done = false;
   for(const c of BOT.hand.filter(x => SCAPE_RE.test(noReminder(x.o || "")))){ if(!BOT.hand.includes(c) || botCastLocked(c)) continue;
@@ -5805,6 +5830,7 @@ function heurMain2(){
   botLabyBack(); // Ugin's Labyrinth (KI verbessern 20.12.2026)
   botRamp(reserve); // KI verbessern (04.12.2026)
   botScapeshift(reserve); // KI verbessern (20.12.2026)
+  botRegrowTwo(reserve); // KI verbessern (20.12.2026)
   botAeRemoval(reserve); // KI verbessern (04.12.2026)
   botEntomb(reserve); // KI verbessern (13.12.2026)
   botReanimate(reserve); // KI verbessern (04.12.2026)
@@ -19926,7 +19952,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.20-8";
+const APP_VERSION = "2026.12.20-9";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
