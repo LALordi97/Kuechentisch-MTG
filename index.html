@@ -3357,6 +3357,9 @@ function heurResolve(c, opts = {}){
   { const r = !perm && rampOf(c); if(r){ botRampResolve(c, r); return; } } // KI verbessern (04.12.2026)
   if(!perm && SCAPE_RE.test(noReminder(c.o || ""))){ botScapeResolve(c); return; } // Scapeshift (KI verbessern 20.12.2026)
   if(!perm && botRegrowTwoOf(c)){ botRegrowTwoResolve(c); return; } // Call Damage Control (KI verbessern 20.12.2026)
+  if(!perm && PACT_SUMMON_RE.test(noReminder(c.o || ""))){ botPactResolve(c); return; } // Summoner's Pact (KI verbessern 20.12.2026)
+  if(!perm && MELTDOWN_RE.test(noReminder(c.o || ""))){ botMeltdownResolve(c); return; } // Meltdown
+  if(!perm && TOGETHER_RE.test(noReminder(c.o || ""))){ botTogetherResolve(c); return; } // Together as One
   { const r = !perm && aeRemOf(c); if(r){ botAeResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && reanOf(c); if(r){ botReanResolve(c, r); return; } } // KI verbessern (04.12.2026)
   { const r = !perm && regrowOf(c); if(r){ botRegrowResolve(c, r); return; } } // KI verbessern (13.12.2026)
@@ -5161,6 +5164,31 @@ function botRegrowTwoPick(c){ const tys = botRegrowTwoOf(c) || [], used = new Se
   return out.sort((a, b) => b.v - a.v).slice(0, 2); }
 function botRegrowTwo(reserve = 0){ for(const c of BOT.hand.filter(x => botRegrowTwoOf(x))){ if(!BOT.hand.includes(c) || botCastLocked(c)) continue; const p = botRegrowTwoPick(c); if(p.reduce((a, x) => a + x.v, 0) < 5) continue; if(manaUnits().length - (c.cmc || 0) < reserve) continue; botCastHeur(c, "holt Karten aus dem Friedhof"); } }
 function botRegrowTwoResolve(c){ const p = botRegrowTwoPick(c); p.forEach(({g}) => { const i = BOT.gy.indexOf(g); if(i >= 0){ BOT.gy.splice(i, 1); BOT.hand.push(g); } }); botLog(`${c.n}: ${p.map(x => x.g.n).join(", ") || "nichts"} auf die Hand`); }
+/* KI verbessern (20.12.2026): Summoner's Pact – nur, wenn die KI im nächsten Versorgungssegment sicher bezahlen kann (4 Länder, 2 grüne Quellen); bezahlt wird in botPactPay */
+const PACT_SUMMON_RE = /^Search your library for an? (green|blue|black|red|white) creature card, reveal it, put it into your hand, then shuffle\.\nAt the beginning of your next upkeep, pay ((?:\{[^}]+\})+)\. If you don't, you lose the game\.?$/;
+function botPactOk(cost){ const L = BOT.bf.filter(isLand), pc = parseCost(cost); if(L.length < pc.generic + pc.req.length + 1) return false; return pc.req.every(opts => L.filter(l => srcColors(l).some(k => opts.includes(k))).length >= pc.req.filter(o => o.join() === opts.join()).length); } // ein Land mehr als nötig, Farben genau
+function botSummonerPact(){
+  if((BOT.pacts || []).length) return false;
+  for(const c of BOT.hand.filter(x => PACT_SUMMON_RE.test(noReminder(x.o || "")))){ const m = noReminder(c.o).match(PACT_SUMMON_RE), col = COLW[m[1].toLowerCase()];
+    if(!botPactOk(m[2]) || botCastLocked(c)) continue; const g = tutorPick({want:y => isCreature(y) && colorsOfMc(y.mc).includes(col)}); if(!g || threatScore(g) < 4) continue;
+    if(botCastHeur(c, `sucht ${g.n}`)) return true; }
+  return false;
+}
+function botPactResolve(c){ const m = noReminder(c.o).match(PACT_SUMMON_RE); if(!m) return; const col = COLW[m[1].toLowerCase()], g = tutorPick({want:y => isCreature(y) && colorsOfMc(y.mc).includes(col)});
+  if(g){ BOT.library.splice(BOT.library.indexOf(g), 1); BOT.hand.push(g); botLog(`${c.n}: sucht ${g.n}`); } BOT.library = shuffle(BOT.library); (BOT.pacts = BOT.pacts || []).push({cost:m[2], n:c.n, key:turnKey()}); }
+function botPactPay(){ const l = (BOT.pacts || []).filter(p => p.key !== turnKey()); if(!l.length) return; BOT.pacts = (BOT.pacts || []).filter(p => p.key === turnKey());
+  l.forEach(p => { if(BOT.life <= 0) return; const plan = planPayment(p.cost); if(plan){ payPlan(plan); botLog(`${p.n}: bezahlt ${p.cost}`); } else { BOT.life = Math.min(BOT.life, 0); botLog(`${p.n}: kann ${p.cost} nicht bezahlen und verliert das Spiel`); } }); botChanged(); }
+/* Meltdown: X so wählen, dass möglichst viel von mir und wenig von der KI zerstört wird */
+const MELTDOWN_RE = /^Destroy each artifact with mana value X or less\.?$/m;
+function botMeltdownX(c){ const max = botXMax(c, 0); let best = null; for(let x = 0; x <= max; x++){ const mine = S.bf.filter(y => !y.fd && /\bArtifact\b/.test(y.type || "") && (y.cmc || 0) <= x && !kwHas(y, "indestructible")).reduce((a, y) => a + Math.max(1, aeScore(y)), 0), own = BOT.bf.filter(y => /\bArtifact\b/.test(y.type || "") && (y.cmc || 0) <= x && !kwHas(y, "indestructible")).reduce((a, y) => a + Math.max(1, threatScore(y)), 0), v = mine - own; if(!best || v > best.v) best = {x, v}; } return best; }
+function botMeltdown(reserve = 0){ for(const c of BOT.hand.filter(x => MELTDOWN_RE.test(noReminder(x.o || "")))){ if(botCastLocked(c)) continue; const b = botMeltdownX(c); if(!b || b.v < 4) continue; c._xWant = b.x; if(!botCastHeur(c, `X = ${b.x}`)) delete c._xWant; } }
+function botMeltdownResolve(c){ const x = c.lastX || 0; delete c._xWant; const mine = S.bf.filter(y => !y.fd && /\bArtifact\b/.test(y.type || "") && (y.cmc || 0) <= x && !kwHas(y, "indestructible")); mine.forEach(y => moveCard(y.u, "gy")); botDieAll(BOT.bf.filter(y => /\bArtifact\b/.test(y.type || "") && (y.cmc || 0) <= x && !kwHas(y, "indestructible"))); botLog(`${c.n}: zerstört ${mine.length} deiner Artefakte (Manawert ≤ ${x})`); }
+/* Together as One: Converge – so viele Farben, wie die KI verschieden bezahlen kann */
+const TOGETHER_RE = /^Converge — Target player draws X cards, (.+?) deals X damage to any target, and you gain X life, where X is the number of colors of mana spent to cast this spell\.?$/m;
+function botConvergeN(plan){ const units = (plan && plan.ucols) || [], used = new Set(); let n = 0; ["W", "U", "B", "R", "G"].forEach(k => { const i = units.findIndex((u, j) => !used.has(j) && (u || []).includes(k) && (u.length === 1 || !units.some((v, z) => !used.has(z) && z !== j && v.length === 1 && v.includes(k)))); if(i >= 0){ used.add(i); n++; } }); return n; }
+function botTogether(reserve = 0){ for(const c of BOT.hand.filter(x => TOGETHER_RE.test(noReminder(x.o || "")))){ if(botCastLocked(c)) continue; const plan = castPlan(c); if(!plan) continue; const n = botConvergeN(plan); if(n < 3) continue; c._conv = n; if(!botCastHeur(c, `${n} Farben`)) delete c._conv; } }
+function botTogetherResolve(c){ const n = c._conv || 0; delete c._conv; if(!n) return; botDraw(Math.min(n, Math.max(0, BOT.library.length - 3))); const rem = {kind:"damage", amount:n, pw:true}, x = bestTarget(remPool(rem).filter(y => myTargetable(y, c)), remFits(rem, false), remScore(rem));
+  if((!meTargetable() || S.life > n) && x && threatScore(x) >= 3) applyRemovalToMe(c, rem); else { const id = botFoe(); if(id) botHurt(id, n, c); } BOT.life += n; botLog(`${c.n}: zieht ${n}, ${n} Schaden, ${n} Leben`); }
 function botScapeshift(reserve = 0){
   let done = false;
   for(const c of BOT.hand.filter(x => SCAPE_RE.test(noReminder(x.o || "")))){ if(!BOT.hand.includes(c) || botCastLocked(c)) continue;
@@ -5831,6 +5859,7 @@ function heurMain2(){
   botRamp(reserve); // KI verbessern (04.12.2026)
   botScapeshift(reserve); // KI verbessern (20.12.2026)
   botRegrowTwo(reserve); // KI verbessern (20.12.2026)
+  botSummonerPact(); botMeltdown(reserve); botTogether(reserve); // KI verbessern (20.12.2026)
   botAeRemoval(reserve); // KI verbessern (04.12.2026)
   botEntomb(reserve); // KI verbessern (13.12.2026)
   botReanimate(reserve); // KI verbessern (04.12.2026)
@@ -6292,7 +6321,7 @@ async function botTurn(){
       if(!jail && !auraNoUntap(c) && !(c.tap && /^This (?:artifact|creature|land) doesn't untap during your untap step/im.test(c.o || ""))){ c.tap = false; delete c.netLock; } else if(c.tap && auraNoUntap(c)) botLog(`${c.n} bleibt getappt (Aura)`); c.sick = false; delete c.tkwOff; delete c.phased; delete c.pump; });
     { const orbs = S.bf.filter(x => !x.fd && !x.noAb && ORB_RE.test(x.o || "")).length, k = botWasTapped.filter(c => !c.tap && BOT.bf.includes(c)).length * orbs; if(k){ const m2 = BOT.library.splice(0, k); BOT.gy.push(...m2); botLog(`mahlt ${m2.length} (Mesmeric Orb: ${k / orbs} bleibende Karte(n) enttappt)`); } }
     botLog(`beginnt Zug ${BOT.turn}`);
-    botUpkeepRules(); botScan(); botTrig("upkeep", {}); if(BOT.initiative && !claudeOn() && BOT.life > 0) botVenture("Initiative"); /* KI verbessern (19.12.2026) */ botQ({kind:"ophase", phase:"upkeep", pid:BOT_ID}); botQ({kind:"ophase", phase:"draw", pid:BOT_ID}); // Versorgung (KI verbessern 16.12.2026); botQ wieder aktiv (20.12.2026: war seit 19.12. versehentlich auskommentiert)
+    botUpkeepRules(); botPactPay(); /* Summoner's Pact (KI verbessern 20.12.2026) */ botScan(); botTrig("upkeep", {}); if(BOT.initiative && !claudeOn() && BOT.life > 0) botVenture("Initiative"); /* KI verbessern (19.12.2026) */ botQ({kind:"ophase", phase:"upkeep", pid:BOT_ID}); botQ({kind:"ophase", phase:"draw", pid:BOT_ID}); // Versorgung (KI verbessern 16.12.2026); botQ wieder aktiv (20.12.2026: war seit 19.12. versehentlich auskommentiert)
     if(!(BOT.turn === 1 && BOT.onPlay) && !BOT.bf.some(x => !x.fd && !x.noAb && /^Skip your draw step\.?$/m.test(x.o || ""))) { if(!botDraw(1)){ const id0 = BOT_ID; setTimeout(() => { if(TURN.active === id0) advanceTurn(); }, 400); return; } { const fd = fontDraws(); if(fd){ botDraw(fd); botLog(`zieht ${fd} zusätzliche Karten (Font of Mythos)`); } } for(let i = puzzleBoxes(); i > 0; i--){ const n = BOT.hand.length; BOT.library.push(...BOT.hand.splice(0)); botDraw(n); botLog(`Teferi's Puzzle Box: legt ${n} Handkarten unter die Bibliothek und zieht ${n}`); } }
     botRadiation(); // Nacht 06.12.2026
     botRebound(); // KI verbessern (13.12.2026)
@@ -19952,7 +19981,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.20-10";
+const APP_VERSION = "2026.12.20-11";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
