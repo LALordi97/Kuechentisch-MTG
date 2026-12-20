@@ -3034,6 +3034,7 @@ function discardFromMe(card){
 function castFromHand(c, plan, extra){
   payPlan(plan); BOT_CASTED.add(c); if(!isLand(c) && !/\bArtifact\b/.test(c.type || "")) BOT._naK = turnKey();
   if(!isLand(c)) c._spent = botSpentCols(c, plan && plan.ucols); // «if {G}{G} was spent to cast it» (KI verbessern 20.12.2026)
+  if(!isLand(c) && plan && plan.ucols) c._conv = botConvergeN(plan); // Converge, Sunburst: verschiedene Farben (KI verbessern 20.12.2026)
   if(!isLand(c)){ noteOppNc(BOT_ID, c); abilEvent({kind:"oppCast", c, opp:true, pid:BOT_ID}); noteSpellSeen(c.u); }
   if(!isPermanentType(c) && botModes(c)){ delete c._mode; c._mode = botModeText(c); botLog(`${c.n}: Modus «${c._mode}»`); } // KI verbessern (11.12.2026): modale Zauber
   delete c._imp; // KI verbessern (11.12.2026)
@@ -3230,6 +3231,14 @@ function botActExtra(reserve = 0){
   for(const c of BOT.bf.filter(x => !x.fd && !x.noAb && !x.tap && !x.phased && !abilLocked(x) && !botAbilOff(x) && (!isCreature(x) || !x.sick))){ const o = noReminder(String(c.o || "")); let m; // Bonder's Ornament, Voldaren Estate (Paket 8)
     if(/^\{4\}, \{T\}: Each player who controls a permanent named Bonder's Ornament draws a card\.?$/m.test(o) && BOT.hand.length <= 5 && BOT.library.length > 8){ c.tap = true; if(!pay("{4}")){ c.tap = false; continue; } botDraw(1); botLog(`aktiviert ${c.n}: zieht 1`); done = true; continue; }
     if((m = o.match(/^\{(\d+)\}, \{T\}: Create a Blood token\. This ability costs \{1\} less to activate for each ([A-Z][a-z]+) you control\.?$/m)) && BOT.bf.filter(isLand).length >= 4){ const n = Math.max(0, +m[1] - BOT.bf.filter(y => isCreature(y) && typeMatch(y, m[2])).length); c.tap = true; if(n && !pay(`{${n}}`)){ c.tap = false; continue; } botTokens("Blood", 1); done = true; continue; }
+  }
+  for(const c of BOT.bf.filter(x => !x.fd && !x.noAb && !x.phased && !abilLocked(x) && !botAbilOff(x))){ const o = noReminder(String(c.o || "")); // Engineered Explosives, Relic of Progenitus (Paket 14)
+    if(/^\{2\}, Sacrifice this artifact: Destroy each nonland permanent with mana value equal to the number of charge counters on this artifact\.?$/m.test(o)){ const v = c.c || 0, hit = l => l.filter(y => !y.fd && !isLand(y) && y !== c && (y.cmc || 0) === v && !kwHas(y, "indestructible"));
+      const mine = hit(S.bf).reduce((a, y) => a + Math.max(1, /\b(?:Artifact|Enchantment)\b/.test(y.type || "") && !isCreature(y) ? aeScore(y) : threatScore(y)), 0), own = hit(BOT.bf).reduce((a, y) => a + Math.max(1, threatScore(y)), 0);
+      if(mine - own < 4 || !pay("{2}")) continue; const ml = hit(S.bf), ol = hit(BOT.bf); botLog(`opfert ${c.n}: zerstört alles mit Manawert ${v} (${ml.map(y => y.n).join(", ")})`); botSac(c); ml.forEach(y => moveCard(y.u, "gy")); botDieAll(ol); done = true; continue; }
+    if(/^\{1\}, Exile this artifact: Exile all graveyards\. Draw a card\.?$/m.test(o) && meTargetable()){ const v = y => (isCreature(y) ? threatScore(y) : 0) + (/^(?:Flashback|Escape|Unearth|Embalm|Eternalize|Disturb|Jump-start|Retrace|Harmonize|Dredge)\b/im.test(y.o || "") ? 5 : 0);
+      const mine = S.gy.reduce((a, y) => a + Math.max(0, v(y)), 0), own = BOT.gy.reduce((a, y) => a + Math.max(0, v(y)), 0) + (BOT.hand.some(y => { try{ return !!reanOf(y); }catch(e){ return false; } }) ? 6 : 0);
+      if(mine < 8 || mine - own < 5 || !pay("{1}")) continue; botToZone(c, "ex"); const n = S.gy.length; S.gy.slice().forEach(y => moveCard(y.u, "ex")); BOT.ex.push(...BOT.gy.splice(0)); botDraw(1); botLog(`${c.n}: alle Friedhöfe ins Exil (${n} deiner Karten), zieht 1`); done = true; continue; }
   }
   if(done){ botScan(); botChanged(); commit(); } return done;
 }
@@ -4603,6 +4612,7 @@ function botEnterState(c){
   if(c._delveIS != null){ const n = c._delveIS; delete c._delveIS; if(n && isCreature(c)){ c.c = (c.c || 0) + n; botLog(`${c.n} kommt mit ${n} +1/+1-Marke(n) (Delve)`); } }
   if(MOXDIA_RE.test(c.o || "")){ const l = BOT.hand.filter(x => isLand(x) && !x._imp).sort((a, b) => srcColors(a).length - srcColors(b).length)[0]; if(l){ BOT.hand.splice(BOT.hand.indexOf(l), 1); BOT.gy.push(l); botLog(`${c.n}: wirft ${l.n} ab`); } else { botToZone(c, "gy"); return; } } // Mox Diamond (KI verbessern 16.12.2026)
   if(CHROME_RE.test(c.o || "")){ const x = botImprint(c); if(x){ BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.ex.push(x); c.impC = colorsOfMc(x.mc); botLog(`${c.n}: prägt ${x.n}`); } } // Chrome Mox
+  if(/^Sunburst\b/m.test(noReminder(String(c.o || ""))) && c._conv){ const n = c._conv; if(isCreature(c)) c.c = (c.c || 0) + n; else { c.c = (c.c || 0) + n; c.cn = "charge"; } botLog(`${c.n} kommt mit ${n} ${isCreature(c) ? "+1/+1-" : "Ladungs"}marke(n) (Sunburst)`); } // KI verbessern (20.12.2026)
   { const xm = noReminder(String(c.o || "")).match(/^This (?:creature|artifact|enchantment) enters with (X|an?|one|two|three|four|five|six|\d+) (\+1\/\+1|-1\/-1|charge) counters? on it\.?$/m); // +1/+1 siehe unten; -1/-1 (Moonshadow); Ladung (Chalice)
     if(xm && xm[2] !== "+1/+1"){ const n = xm[1] === "X" ? (c.lastX || 0) : nWord(xm[1]) || 0; if(n){ c.c = (c.c || 0) + (xm[2] === "-1/-1" ? -n : oppCtrHalf(n, c)); if(xm[2] === "charge") c.cn = "charge"; botLog(`${c.n} kommt mit ${n} ${xm[2] === "charge" ? "Ladungsmarke(n)" : xm[2] + "-Marke(n)"}`); } } }
   const SELF = selfPat(c), t = noReminder(xo(c));
@@ -19981,7 +19991,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.20-11";
+const APP_VERSION = "2026.12.20-12";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

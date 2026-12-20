@@ -1,4 +1,4 @@
-// KI verbessern (20.12.2026, Paket 13): Summoner's Pact (bezahlt im nächsten Versorgungssegment), Meltdown (X nach Wert), Together as One (Converge). Kartentext aus oracle_decks.json (Scryfall).
+// KI verbessern (20.12.2026, Paket 13): Summoner's Pact (bezahlt im nächsten Versorgungssegment), Meltdown (X nach Wert), Together as One (Converge); Paket 14: Sunburst, Engineered Explosives, Relic of Progenitus. Kartentext aus oracle_decks.json (Scryfall).
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -35,5 +35,16 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   // Together as One mit vier Farben
   reset(); ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Forest'].forEach(t => land(t, 'Basic Land — ' + t)); ev('BOT.library = Array(10).fill(0).map((_, i) => newCard({n:"Lib" + i, type:"Basic Land — Forest", o:"", img:null}))'); realHand('Together as One'); W('botTogether(0)');
   check(ev('BOT.hand.length') === 5 && ev('BOT.life') === 25 && ev('S.life') === 15, `Together as One: X = 5 (Hand ${ev('BOT.hand.length')}, Leben ${ev('BOT.life')}, ich ${ev('S.life')})`);
+  // Engineered Explosives mit zwei Farben → zwei Ladungsmarken; zerstört meine zwei 2er
+  reset(); land('Wald', 'Basic Land — Forest'); land('Insel', 'Basic Land — Island'); const ee = realHand('Engineered Explosives'); ee._xWant = 2; W('castFromHand(window.__h, castPlan(window.__h))'); delete ee._xWant;
+  check(ee.c === 2 && ee.cn === 'charge', `Sunburst: ${ee.c} Ladungsmarken`);
+  mine('Talisman', 'Artifact', '{T}: Add {C}.', '{2}', 2); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); mine('Elfe', 'Creature — Elf', '', '{G}', 1, 1, 1); land('Berg', 'Basic Land — Mountain'); land('Berg2', 'Basic Land — Mountain');
+  W('botActExtra(0)'); check(ev('S.gy.length') === 2 && ev('S.bf.some(c => c.n === "Elfe")') && !ev('BOT.bf.includes(window.__h)'), 'Engineered Explosives: Talisman und Bär zerstört, Elfe bleibt');
+  // Relic of Progenitus gegen meinen Friedhof voller Flashback
+  reset(); land('Wald', 'Basic Land — Forest'); ev('BOT.library = Array(5).fill(0).map((_, i) => newCard({n:"Lib" + i, type:"Basic Land — Forest", o:"", img:null}))'); w.__r = ev('newCard')({...OD['Relic of Progenitus'], img:null}); ev('BOT.bf.push(window.__r)');
+  ev('S.gy.push(newCard({n:"F1", type:"Sorcery", o:"Flashback {2}", img:null}), newCard({n:"Drache", type:"Creature — Dragon", o:"", mc:"{6}", cmc:6, pw:6, tg:6, img:null}))'); W('botActExtra(0)');
+  check(ev('S.gy.length') === 0 && ev('S.ex.length') === 2 && ev('BOT.hand.length') === 1, 'Relic: alle Friedhöfe ins Exil, zieht 1');
+  reset(); land('Wald', 'Basic Land — Forest'); w.__r = ev('newCard')({...OD['Relic of Progenitus'], img:null}); ev('BOT.bf.push(window.__r)'); ev('S.gy.push(newCard({n:"Wald", type:"Basic Land — Forest", o:"", img:null}))'); W('botActExtra(0)');
+  check(ev('BOT.bf.includes(window.__r)'), 'Relic bleibt bei wertlosem Friedhof');
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
