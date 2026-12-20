@@ -2758,7 +2758,7 @@ function xo(c){
   const o = String((c && c.o) || ""); if(!c || !/\bX\b/.test(o) || /\bX is\b|\bX was\b|where X\b/i.test(o) || typeof BOT === "undefined" || !BOT) return o;
   if(!botXn(c)) return o;
   const k = BOT.hand && BOT.hand.includes(c) ? botXMax(c, 0) : (c.lastX ?? 0);
-  return o.replace(/\bX\b/g, String(k || 0));
+  return o.replace(/deals five times X damage to each of up to X targets/i, `deals ${5 * (k || 0)} damage to any target`).replace(/\bX\b/g, String(k || 0)); // Crackle with Power: die KI nimmt nur ein Ziel (KI verbessern 20.12.2026)
 }
 function payPlan(p){
   if(p.ritual){ const {r, plan, exile, sac} = p.ritual; delete p.ritual; // Rituale (KI verbessern 12.12.2026): zuerst das Ritual
@@ -4260,6 +4260,8 @@ function botTrig(kind, ev = {}){
   if(kind === "enter" && ev.c && botEtbOff(ev.c)) return; // Torpor Orb (KI verbessern 17.12.2026)
   ev.kind = kind; const key = turnKey(); if(BOT_TRIG_CNT.key !== key){ BOT_TRIG_CNT.key = key; BOT_TRIG_CNT.n = 0; BOT_TRIG_CNT.once = {}; BOT_TRIG_CNT.res = {}; } if(BOT_TRIG_CNT.n > (kind === "life" ? 600 : 150)) return; // Schleifen abbrechen
   const srcs = [...BOT.bf, ...(BOT.emb || []), ...planeBot(BOT_ID)]; (BOT_DEAD || []).forEach(c => { if(!srcs.includes(c)) srcs.push(c); }); if((kind === "die" || kind === "leave") && ev.c && ev.own && !srcs.includes(ev.c)) srcs.push(ev.c);
+  if(kind === "dmg" && ev.c && BOT.bf.includes(ev.c) && ev.victim && kwHas(ev.c, "trample")){ const qs = BOT.bf.filter(x => !x.fd && !x.noAb && /^Whenever one or more creatures you control with trample deal combat damage to a player, create an X\/X green Dinosaur Beast creature token with trample, where X is the amount of damage those creatures dealt to that player\.?$/m.test(noReminder(x.o || ""))); // Quartzwood Crasher (KI verbessern 20.12.2026): Schaden aller Trampler sammeln, dann ein Token
+    if(qs.length){ const id = BOT_ID, key = ev.victim; BOT._qz = BOT._qz || {}; const first = !BOT._qz[key]; BOT._qz[key] = (BOT._qz[key] || 0) + (ev.much || 0); if(first) setTimeout(() => { if(!BOTS[id]) return; withBot(id, () => { const n = (BOT._qz || {})[key] || 0; delete BOT._qz[key]; if(n > 0) qs.filter(q => BOT.bf.includes(q)).forEach(q => { botTokens(`${n}/${n} green Dinosaur Beast`, 1, false, "trample"); botLog(`${q.n}: ${n}/${n} Dinosaurier`); }); botChanged(); commit(); }); }, 0); } }
   if(kind === "draw" && ev.nth === 3) (BOT.gy || []).filter(c => /^When you draw your third card in a turn, return this card from your graveyard to the battlefield tapped\.?$/m.test(noReminder(c.o || ""))).forEach(c => botPutBf(c, c, BOT.gy, true)); // Sneaky Snacker (KI verbessern 19.12.2026)
   if(kind === "enter" && ev.c && isLand(ev.c) && BOT.bf.includes(ev.c)) (BOT.gy || []).filter(c => /^Whenever a land you control enters, you may return this card from your graveyard to the battlefield\.?$/m.test(noReminder(c.o || "").replace(/^Landfall — /m, ""))).forEach(c => botPutBf(c, c, BOT.gy)); // Bloodghast (KI verbessern 17.12.2026)
   if(kind === "die" && ev.cre && ev.own || kind === "crime") (BOT.gy || []).filter(c => c !== ev.c && (kind === "die" ? /^Whenever another creature is put into your graveyard from the battlefield, you may pay \{B\}\. If you do, return this card from your graveyard to the battlefield\.?$/m : /^Whenever you commit a crime, you may pay \{B\}\. If you do, return this card from your graveyard to the battlefield\.?/m).test(noReminder(c.o || ""))).forEach(c => { const p = planPayment("{B}"); if(p && BOT.gy.includes(c)){ payPlan(p); botPutBf(c, c, BOT.gy, kind === "crime" && /battlefield tapped/i.test(c.o)); } }); // Nether Traitor, Forsaken Miner (KI verbessern 17.12.2026)
@@ -7845,6 +7847,9 @@ function planeBotFx(card, t){
   if(/^double the number of each kind of counter on any number of target permanents you control$/i.test(t)){ BOT.bf.filter(y => (y.c || 0) > 0).forEach(y => { y.c *= 2; }); botLog(`${card.n}: Marken der KI verdoppelt`); return true; } // Strixhaven Rivalry
   if(/^choose a color\. Add an amount of mana of that color equal to your devotion to that color$/i.test(t)){ const dev = {}; BOT.bf.filter(y => !isLand(y)).forEach(y => (String(y.mc || "").match(/\{[^}]+\}/g) || []).forEach(s => ["W", "U", "B", "R", "G"].forEach(k => { if(s.includes(k)) dev[k] = (dev[k] || 0) + 1; }))); const k = Object.keys(dev).sort((a, b) => dev[b] - dev[a])[0]; if(k){ botFloatAdd(card, [k], Math.min(20, dev[k])); botLog(`${card.n}: ${dev[k]} {${k}}`); } return true; } // Nyx
   if(/^target player sacrifices a creature of their choice\. If they do, you create a Food token\. You create two Food tokens instead if the sacrificed creature's toughness was 4 or greater$/i.test(t)){ const x = myCreatures().sort((a, b) => threatScore(a) - threatScore(b))[0]; if(x && meTargetable()){ const big = tough(x) >= 4; moveCard(x.u, "gy"); botLog(`${card.n}: du opferst ${x.n}`); botTokens("Food", big ? 2 : 1); } return true; } // The Wilds
+  if(/^exile target nontoken creature you control, then return it to the battlefield under your control$/i.test(t) || /^exile target creature, then return it to the battlefield under its owner's control$/i.test(t)){ const x = BOT.bf.filter(y => isCreature(y) && !y.tok && !y.fd && botEtbVal(y) && !(y.c > 0)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0]; // Bloodhill Bastion, Immersturm (Paket 9)
+    if(x){ botToZone(x, "ex"); if(BOT.ex.includes(x)){ botLog(`${card.n}: ${x.n} wird verbannt und kommt zurück`); botPutBf(card, x, BOT.ex); } } return true; }
+  if(/^return target creature you control to its owner's hand$/i.test(t)){ const x = BOT.bf.filter(y => isCreature(y) && !y.tok && !y.fd && botEtbVal(y) && !(y.c > 0) && castPlanLite(y)).sort((a, b) => (a.cmc || 0) - (b.cmc || 0))[0]; if(x){ botToZone(x, "hand"); botLog(`${card.n}: ${x.n} zurück auf die Hand`); } return true; } // Takenuma: nur Kreaturen mit Eintritts-Auslöser, die die KI gleich wieder wirken kann
   if(/^you have no maximum hand size for the rest of the game$/i.test(t)){ BOT.noMax = true; botLog(`${card.n}: kein Handkartenlimit mehr für die KI`); return true; } // Undercity Reaches
   return false;
 }
@@ -19901,7 +19906,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.20-6";
+const APP_VERSION = "2026.12.20-7";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

@@ -64,6 +64,11 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   reset(); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 2, 2); chaos('The Wilds'); check(ev('S.gy.length') === 1 && ev('BOT.bf.filter(c => /Food/.test(c.n)).length') === 1, 'The Wilds: ich opfere, KI bekommt ein Food');
   reset(); chaos('Undercity Reaches'); check(W('botNoHandMax()'), 'Undercity Reaches: kein Handlimit für die KI'); ev('BOT.noMax = false');
 
+  // Paket 9: Bloodhill Bastion, Takenuma
+  reset(); ev('BOT.library = Array(10).fill(0).map((_, i) => newCard({n:"Lib" + i, type:"Basic Land — Forest", o:"", img:null}))'); w.__x = ev('newCard')({n:'Seher', type:'Creature — Human', o:'When this creature enters, draw a card.', mc:'{1}{U}', cmc:2, pw:1, tg:1, img:null}); ev('BOT.bf.push(window.__x)');
+  chaos('Bloodhill Bastion'); check(ev('BOT.bf.includes(window.__x)') && ev('BOT.hand.length') === 1, 'Bloodhill Bastion: Seher kommt zurück und zieht');
+  reset(); lands(3); w.__x = ev('newCard')({n:'Seher', type:'Creature — Human', o:'When this creature enters, draw a card.', mc:'{1}{U}', cmc:2, pw:1, tg:1, img:null}); ev('BOT.bf.push(window.__x)'); chaos('Takenuma'); check(ev('BOT.hand.includes(window.__x)'), 'Takenuma: Seher zurück auf die Hand');
+  reset(); w.__x = ev('newCard')({n:'Bär', type:'Creature — Bear', o:'', mc:'{1}{G}', cmc:2, pw:2, tg:2, img:null}); ev('BOT.bf.push(window.__x)'); chaos('Takenuma'); check(ev('BOT.bf.includes(window.__x)'), 'Takenuma: Bär ohne Eintritts-Auslöser bleibt');
   // über den echten Weg: planeBotEvent mit Chaos
   reset(); w.__p = ev('newCard')({...PL['Naar Isle'], img:null}); W('planeBotEvent({kind:"chaos", c:window.__p})'); check(ev('S.life') === 17, 'planeBotEvent: Naar Isle trifft mich');
 
