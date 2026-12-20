@@ -16,7 +16,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const P = JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_planes.json'), 'utf8'));
   let ok = 0, bad = [];
   for(const [n, type, o] of P){ for(const l0 of o.split('\n')){ const l = l0.trim().replace(/^[^—]{1,40} — /, ''), m = l.match(/^(?:When|Whenever) (chaos ensues), (.+)$/i); if(!m) continue;
-    w.__c = ev('newCard')({n, type, o, img:null}); let r = false; try{ ev('BOT.bf = []; BOT.hand = []; BOT.gy = []; S.bf = []; S.gy = []; S.hand = []'); r = W(`planeBotFx(window.__c, ${JSON.stringify(m[2].trim().replace(/ ?\([^)]*\)/g, ''))})`) || W(`botFx(window.__c, ${JSON.stringify(m[2].trim())}, {kind:"chaos", pid:"bot"}, true)`); }catch(e){ r = 'EXC ' + e.message; }
+    w.__c = ev('newCard')({n, type, o, img:null}); let r = false; try{ ev('BOT.bf = []; BOT.hand = []; BOT.gy = []; S.bf = []; S.gy = []; S.hand = []'); r = W(`planeBotFx(window.__c, ${JSON.stringify(m[2].trim().replace(/ ?\([^)]*\)/g, ''))})`) || W(`botFx(window.__c, ${JSON.stringify(m[2].trim().replace(/ ?\([^)]*\)/g, ''))}, {kind:"chaos", pid:"bot"}, true)`); }catch(e){ r = 'EXC ' + e.message; }
     if(r === true) ok++; else bad.push(n + ': ' + m[2].trim()); } }
   console.log('verstanden', ok, 'nicht', bad.length); bad.forEach(b => console.log(b.slice(0, 230)));
   process.exit(0);
