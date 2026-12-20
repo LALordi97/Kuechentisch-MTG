@@ -7226,12 +7226,32 @@ function receiveHit(m){
   mycoSync();
   commit();
 }
+/* KI verbessern (20.12.2026): wird eine Kreatur der KI gleich zerstört, verbannt, unter die Bibliothek gelegt oder verwandelt, opfert die KI sie vorher
+   mit einem kostenlosen Opfer-Ausgang (Viscera Seer, Carrion Feeder, Goblin Bombardment, Ashnod's Altar, Warren Soultrader, Yawgmoth, Razaketh …) */
+const SAC_OUTLET_RE = /^(?:Pay (\d+) life, )?Sacrifice (a|another) (creature|creature or artifact|artifact or creature): (.+?)\.?$/m;
+function botSacInResponse(c, m){
+  if(claudeOn() || !c || !isCreature(c) || c.cmdr || c.phased || !BOT.bf.includes(c)) return false;
+  const amt = Math.max(0, parseInt(m.amount, 10) || 0), ind = kwHas(c, "indestructible");
+  const gone = m.kind === "exile" || /^(?:bottom|second|third|shuffleIn|elk|frog|treasure|beastbind)$/.test(m.kind) || (m.kind === "destroy" && !ind) || (m.kind === "damage" && c.tg != null && !ind && amt >= tough(c)); if(!gone) return false;
+  for(const x of BOT.bf){ if(x.fd || x.noAb || x.phased || abilLocked(x) || botAbilOff(x)) continue; const k = noReminder(String(x.o || "")).match(SAC_OUTLET_RE); if(!k || (k[2] === "another" && x === c)) continue;
+    const life = +k[1] || 0; if(life && BOT.life - life < 10) continue; const t = k[4].replace(/ Activate only once each turn$/i, "").replace(/\.$/, ""), p = power(c); let fx = null;
+    if(/^Add /i.test(t) || /^(?:Scry|Surveil) 1$/i.test(t) || /gains indestructible until end of turn/i.test(t)) fx = () => {};
+    else if(/^Put a \+1\/\+1 counter on /i.test(t)) fx = () => botPlus(x, 1);
+    else if(/^This (?:enchantment|creature|artifact) deals 1 damage to any target$/i.test(t)) fx = () => { const y = myCreatures().filter(z => tough(z) <= 1 && myTargetable(z, x) && !kwHas(z, "indestructible") && threatScore(z) >= 1).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(y){ botLog(`${x.n}: 1 Schaden an ${y.n}`); moveCard(y.u, "gy"); } else { const id = botFoe(); if(id) botHurt(id, 1, x); } };
+    else if(/^Target player mills cards equal to the sacrificed creature's power$/i.test(t)) fx = () => { if(p > 0 && meTargetable()) botMillFoe(me.id, p, x); };
+    else if(/^Create a Treasure token$/i.test(t)) fx = () => botTokens("Treasure", 1);
+    else if(/^Put a -1\/-1 counter on up to one target creature and draw a card$/i.test(t)) fx = () => { const y = myCreatures().filter(z => tough(z) <= 1 && myTargetable(z, x)).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(y){ botLog(`${x.n}: -1/-1-Marke auf ${y.n}`); moveCard(y.u, "gy"); } botDraw(1); };
+    else if(/^Search your library for a card, put that card into your hand, then shuffle$/i.test(t)) fx = () => { const g = tutorPick({want:() => true}); if(g){ BOT.library.splice(BOT.library.indexOf(g), 1); BOT.hand.push(g); BOT.library = shuffle(BOT.library); botLog(`${x.n}: sucht eine Karte`); } };
+    if(!fx) continue;
+    BOT.life -= life; botLog(`opfert ${c.n} in Antwort (${x.n}${life ? `, ${life} Leben` : ""})`); botSac(c); fx(); botScan(); return true; }
+  return false;
+}
 function receiveHitBot(m){
   if(!BOT.active) return;
   if(m.kind === "dieExile"){ const i = BOT.gy.findIndex(x => x.u === m.card); if(i >= 0){ const g = BOT.gy.splice(i, 1)[0]; BOT.ex.push(g); sendLog({from:"", text:hitText(m, `${g.n} wird stattdessen verbannt`), sys:true}); } else { const c = BOT.bf.find(x => x.u === m.card); if(c) c.dieEx = turnKey(); } botChanged(); return; } // Nacht 23.11.2026
   const amt = Math.max(0, Math.min(99, parseInt(m.amount, 10) || 0));
   let txt;
-  if(m.card){ const c = BOT.bf.find(x => x.u === m.card); if(!c) return; txt = applyHitToCard(c, m, true); }
+  if(m.card){ const c = BOT.bf.find(x => x.u === m.card); if(!c) return; if(botSacInResponse(c, m)){ botChanged(); commit(); return; } txt = applyHitToCard(c, m, true); } // botSacInResponse: KI verbessern (20.12.2026)
   else if(m.kind === "loseMonarch"){ if(!BOT.monarch) return; BOT.monarch = false; txt = "die KI ist nicht mehr Monarch"; }
   else if(m.kind === "loseInit"){ if(!BOT.initiative) return; BOT.initiative = false; txt = "die KI verliert die Initiative"; }
   else if(m.kind === "poison"){ BOT.poison += amt; txt = `${amt} Giftmarke(n) an die KI (jetzt ${BOT.poison})`; botPoisonCheck(); }
@@ -19906,7 +19926,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.20-7";
+const APP_VERSION = "2026.12.20-8";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
