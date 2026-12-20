@@ -3219,6 +3219,10 @@ function botActExtra(reserve = 0){
       const dies = l => l.filter(y => kwHas(y, "flying") && tough(y) <= 1 && !kwHas(y, "indestructible")), my = dies(myCreatures()).reduce((a, y) => a + threatScore(y), 0), own = dies(BOT.bf.filter(isCreature)).reduce((a, y) => a + threatScore(y), 0);
       if(my < 2 || my <= own + 1) continue; c.tap = true; dies(myCreatures()).forEach(y => moveCard(y.u, "gy")); dies(BOT.bf.filter(isCreature)).forEach(y => botToZone(y, "gy")); botLog(`aktiviert ${c.n}: 1 Schaden an jede fliegende Kreatur`); done = true; }
   }
+  for(const c of BOT.bf.filter(x => !x.fd && !x.noAb && !x.tap && !x.phased && !abilLocked(x) && !botAbilOff(x) && (!isCreature(x) || !x.sick))){ const o = noReminder(String(c.o || "")); let m; // Bonder's Ornament, Voldaren Estate (Paket 8)
+    if(/^\{4\}, \{T\}: Each player who controls a permanent named Bonder's Ornament draws a card\.?$/m.test(o) && BOT.hand.length <= 5 && BOT.library.length > 8){ c.tap = true; if(!pay("{4}")){ c.tap = false; continue; } botDraw(1); botLog(`aktiviert ${c.n}: zieht 1`); done = true; continue; }
+    if((m = o.match(/^\{(\d+)\}, \{T\}: Create a Blood token\. This ability costs \{1\} less to activate for each ([A-Z][a-z]+) you control\.?$/m)) && BOT.bf.filter(isLand).length >= 4){ const n = Math.max(0, +m[1] - BOT.bf.filter(y => isCreature(y) && typeMatch(y, m[2])).length); c.tap = true; if(n && !pay(`{${n}}`)){ c.tap = false; continue; } botTokens("Blood", 1); done = true; continue; }
+  }
   if(done){ botScan(); botChanged(); commit(); } return done;
 }
 function botSacAbils(reserve = 0){
@@ -3444,6 +3448,12 @@ function botEtbMore(c, t){
     botLog(`${c.n}: opfert ${x.n}`); botSac(x); const got = botRampPick(basics, 2); got.forEach(y => { BOT.library.splice(BOT.library.indexOf(y), 1); y.tap = true; y.sick = false; BOT.bf.push(y); });
     BOT.library = shuffle(BOT.library); botLog(`${c.n}: ${got.map(y => y.n).join(", ")} kommen getappt ins Spiel`); botScan(); return true; }
   if(/^choose one\. If you have no cards in hand, choose one or more instead$/i.test(t)){ botKirk(c); return true; } // Captain James T. Kirk
+  if((m = t.match(/^if you have fewer than (\w+) cards in hand, draw cards equal to the difference$/i))){ const n = (nWord(m[1]) || +m[1] || 0) - BOT.hand.length; if(n > 0){ botDraw(n); botLog(`${c.n}: zieht ${n}`); } return true; } // Krang (KI verbessern 20.12.2026)
+  if(/^it deals 1 damage to target opponent for each creature card in your graveyard$/i.test(t)){ const n = BOT.gy.filter(isCreature).length, id = botFoe(); if(n && id) botHurt(id, n, c); return true; } // Lotleth Giant
+  if(/^exile up to three target cards from graveyards$/i.test(t)){ if(!meTargetable()) return true; const v = y => (isCreature(y) ? threatScore(y) : 0) + (/^(?:Flashback|Escape|Unearth|Embalm|Eternalize|Disturb|Jump-start|Retrace|Harmonize)\b/im.test(y.o || "") ? 5 : 0) + (isLand(y) ? -1 : 1); // Pit of Offerings
+    const l = S.gy.filter(y => v(y) >= 2).sort((a, b) => v(b) - v(a)).slice(0, 3); if(l.length){ l.forEach(y => moveCard(y.u, "ex")); botLog(`${c.n}: verbannt ${l.map(y => y.n).join(", ")} aus deinem Friedhof`); } return true; }
+  if(/^remove up to three counters from another target creature or planeswalker$/i.test(t)){ const x = S.bf.filter(y => !y.fd && (y.c || 0) > 0 && (isCreature(y) || isPwOnly(y)) && myTargetable(y, c) && !/^-1\/-1$/.test(y.cn || "")).sort((a, b) => (isPwOnly(b) ? 5 : 0) + threatScore(b) - (isPwOnly(a) ? 5 : 0) - threatScore(a))[0]; // Mabel
+    if(x){ const n = Math.min(3, x.c); x.c -= n; botLog(`${c.n}: entfernt ${n} Marke(n) von ${x.n}`); if(isPwOnly(x) && x.c <= 0) moveCard(x.u, "gy"); commit(); } return true; }
   if(/^put any number of creature cards from your hand onto the battlefield$/i.test(t)){ // Ghalta, Stampede Tyrant
     BOT.hand.filter(x => isCreature(x) && !x._imp).forEach(x => botPutBf(c, x, BOT.hand)); return true; }
   if((m = t.match(/^create X (\d+\/\d+ [^,]+?) creature tokens? and X (Food|Treasure|Clue) tokens?$/i))){ const n = c.lastX || 0; if(n){ botTokens(m[1], n); botTokens(m[2], n); } return true; } // Farmer Cotton
@@ -3456,6 +3466,11 @@ function botEtbMore(c, t){
     const x = BOT.library.filter(y => /\bArtifact\b/.test(y.type || "") && !isLand(y)).sort((a, b) => ((b.cmc || 0) <= mx ? 5 : 0) + threatScore(b) - ((a.cmc || 0) <= mx ? 5 : 0) - threatScore(a))[0];
     if(x){ BOT.library.splice(BOT.library.indexOf(x), 1); BOT.gy.push(x); botLog(`${c.n}: legt ${x.n} aus der Bibliothek in den Friedhof`); } shuffle(BOT.library); return true; }
   return false;
+}
+/* KI verbessern (20.12.2026): «Whenever an opponent attacks with creatures, if two or more of those creatures are attacking you …, draw a card» (Mangara) – ich greife eine KI an */
+function botOppAttacked(attackers, chosen){
+  if(claudeOn()) return; const by = {}; attackers.forEach(a => { const t = chosen.get(a.u); if(isBotId(t)) by[t] = (by[t] || 0) + 1; });
+  Object.entries(by).forEach(([id, n]) => { if(n < 2) return; withBot(id, () => { BOT.bf.filter(x => !x.fd && !x.noAb && /^Whenever an opponent attacks with creatures, if two or more of those creatures are attacking you(?: and\/or planeswalkers you control)?, draw a card\.?$/m.test(noReminder(x.o || ""))).forEach(x => { botDraw(1); botLog(`${x.n}: zieht 1`); }); botChanged(); }); });
 }
 /* Captain James T. Kirk: ohne Handkarten alle Modi, sonst beim Angriff mit drei oder mehr Kreaturen +1/+0, sonst ein Officer-Token */
 function botKirk(c, atk){
@@ -6631,6 +6646,7 @@ async function declareAttack(chosen, def){
   if(attackers.some(c => !c.tok && (/^Myriad\b/m.test(noReminder(c.o || "")) || (c.kw || []).some(k => /^myriad$/i.test(k))))) await myriad(attackers, chosen); // Nacht 06.12.2026 (Zweig): nur dann warten (Stapel-Reihenfolge der Angriffs-Auslöser)
   if(abilAuto() && [...S.bf, ...archActive()].some(x => !x.fd && ATK_JOIN_RE.some(r => r.test(x.o || "")))){ S.atkJoin = []; await queued(() => {}); joinAttack(attackers, chosen, def); }
   curseOnAttack(new Set([...chosen.values()]));
+  try{ botOppAttacked(attackers, chosen); }catch(e){ console.error(e); } // Mangara (KI verbessern 20.12.2026)
   new Set([...chosen.values()]).forEach(pid => { if(pid && pid !== me.id) abilEvent({kind:"playerAttacked", pid}); });
   if(usesStack()) await queued(() => {}); // Angriffs-Auslöser liegen auf dem Stapel: erst verrechnen, dann blocken
   if(TURN.active === me.id && TURN.phase !== 3) setPhase(3);
@@ -19885,7 +19901,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.20-5";
+const APP_VERSION = "2026.12.20-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
