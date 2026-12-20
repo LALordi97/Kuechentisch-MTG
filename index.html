@@ -3194,6 +3194,33 @@ function botPreAttack(){
 }
 function botLandBack(c){ if(c && c.landO){ Object.assign(c, c.landO); delete c.landO; } }
 /* Opfer-Fähigkeiten von Artefakten und Ländern: Clue, Food, Expedition Map, Mind Stone, Bauble, Tormod's Crypt, Wasteland; dazu Karakas */
+/* KI verbessern (20.12.2026): weitere aktivierte Fähigkeiten der KI mit Restmana – aus dem Friedhof (Reassembling Skeleton), aus der Hand (Faerie Macabre),
+   Kreatur opfern gegen Artefakte/Verzauberungen (Shattered Acolyte, Cankerbloom), -1/-1 gegen meine kleinen Kreaturen (Vilis), Scattershot Archer gegen Flieger */
+function botActExtra(reserve = 0){
+  if(claudeOn()) return false; let done = false;
+  const pay = (mc, life = 0) => { const n = mc ? parseCost(mc).generic + parseCost(mc).req.length : 0, p = mc ? planPayment(mc) : {srcs:[], life:0}; if(!p || n && manaUnits().length - n < reserve || life && BOT.life - life < 10) return false; if(mc) payPlan(p); BOT.life -= life; return true; };
+  for(const c of BOT.gy.slice()){ const m = noReminder(String(c.o || "")).match(/^((?:\{[^}]+\})+): Return this card from your graveyard to the battlefield( tapped)?\.?$/m); // Reassembling Skeleton
+    if(!m || !isCreature(c) || !BOT.gy.includes(c) || botNoGyCast(c) || !pay(m[1])) continue; botLog(`aktiviert ${c.n} im Friedhof`); botPutBf(c, c, BOT.gy, !!m[2]); done = true; }
+  for(const c of BOT.hand.slice()){ if(!/^Discard this card: Exile up to two target cards from graveyards\.?$/m.test(noReminder(String(c.o || ""))) || !meTargetable()) continue; // Faerie Macabre
+    const v = y => (isCreature(y) ? threatScore(y) : 0) + (/^(?:Flashback|Escape|Unearth|Embalm|Eternalize|Disturb|Jump-start|Retrace|Harmonize)\b/im.test(y.o || "") ? 5 : 0) + (/from your graveyard/i.test(y.o || "") ? 3 : 0);
+    const two = S.gy.filter(y => v(y) >= 5).sort((a, b) => v(b) - v(a)).slice(0, 2); if(!two.length) continue;
+    BOT.hand.splice(BOT.hand.indexOf(c), 1); BOT.gy.push(c); two.forEach(y => moveCard(y.u, "ex")); botLog(`wirft ${c.n} ab: verbannt ${two.map(y => y.n).join(", ")} aus deinem Friedhof`); done = true; }
+  for(const c of BOT.bf.slice()){
+    if(!BOT.bf.includes(c) || c.fd || c.noAb || c.phased || abilLocked(c) || botAbilOff(c)) continue; const o = noReminder(String(c.o || "")); let m;
+    if((m = o.match(/^((?:\{[^}]+\})*), ?Sacrifice this creature: (?:(Destroy|Exile) target ((?:noncreature )?(?:artifact|enchantment)(?: or (?:noncreature )?(?:artifact|enchantment))?)\.?|Choose one —)$/m))){ // Shattered Acolyte, Cankerbloom
+      const modal = !m[2]; let kinds = m[3] ? m[3] : ""; if(modal){ const L = o.split("\n").filter(l => /^•\s*Destroy target (artifact|enchantment)\.?$/i.test(l.trim())); if(!L.length) continue; kinds = L.map(l => l.match(/(artifact|enchantment)/i)[1]).join(" or "); }
+      const nonc = /noncreature/i.test(kinds), x = bestTarget(S.bf.filter(y => !y.fd && !isLand(y) && kinds.split(" or ").some(k => new RegExp(`\\b${k.replace(/noncreature /i, "")}\\b`, "i").test(y.type || "")) && !(nonc && isCreature(y)) && myTargetable(y, c) && (m[2] === "Exile" || !kwHas(y, "indestructible"))), null, aeScore);
+      if(!x || aeScore(x) < 3 || !pay(m[1].replace(/, $/, ""))) continue;
+      botLog(`opfert ${c.n}: ${m[2] || "Destroy"} ${x.n}`); botSac(c); moveCard(x.u, m[2] === "Exile" ? "ex" : "gy"); done = true; continue; }
+    if((m = o.match(/^((?:\{[^}]+\})+), Pay (\d+) life: Target creature gets -1\/-1 until end of turn\.?$/m))){ // Vilis, Broker of Blood
+      for(let i = 0; i < 3; i++){ const x = myCreatures().filter(y => tough(y) <= 1 && myTargetable(y, c) && threatScore(y) >= 1).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!x || !pay(m[1], +m[2])) break;
+        botLog(`aktiviert ${c.n}: ${x.n} bekommt -1/-1 (${m[2]} Leben)`); applyRemovalToMe({n:c.n, type:c.type, o:""}, {kind:"damage", shrink:true, amount:1}); done = true; } continue; }
+    if(/^\{T\}: This creature deals 1 damage to each creature with flying\.?$/m.test(o) && !c.tap && (!c.sick || botHaste(c))){ // Scattershot Archer
+      const dies = l => l.filter(y => kwHas(y, "flying") && tough(y) <= 1 && !kwHas(y, "indestructible")), my = dies(myCreatures()).reduce((a, y) => a + threatScore(y), 0), own = dies(BOT.bf.filter(isCreature)).reduce((a, y) => a + threatScore(y), 0);
+      if(my < 2 || my <= own + 1) continue; c.tap = true; dies(myCreatures()).forEach(y => moveCard(y.u, "gy")); dies(BOT.bf.filter(isCreature)).forEach(y => botToZone(y, "gy")); botLog(`aktiviert ${c.n}: 1 Schaden an jede fliegende Kreatur`); done = true; }
+  }
+  if(done){ botScan(); botChanged(); commit(); } return done;
+}
 function botSacAbils(reserve = 0){
   if(claudeOn()) return;
   const lands = () => BOT.bf.filter(isLand).length;
@@ -3208,6 +3235,10 @@ function botSacAbils(reserve = 0){
       if(m[3].toLowerCase() === "land"){
         if(/^Destroy target nonbasic land$/i.test(t)){ const mine = S.bf.filter(isLand), x = mine.filter(y => !y.fd && !/\bBasic\b/.test(y.type || "") && myTargetable(y, c) && !kwHas(y, "indestructible")).sort((a, b) => iceLandScore(b) - iceLandScore(a) || manaOf(b) - manaOf(a))[0]; if(x && lands() >= 4 && (mine.length <= 4 || manaOf(x) >= 2)) go = () => { moveCard(x.u, "gy"); botLog(`${c.n}: zerstört dein Land ${x.n}`); }; } // Wasteland
         else if(/^Draw a card$/i.test(t) && lands() >= 7 && BOT.hand.length <= 1) go = () => { botDraw(1); botLog(`${c.n}: zieht 1`); }; // Fiery Islet
+        else if(/^Destroy target land\. Its controller may search their library for a basic land card, put it onto the battlefield, then shuffle$/i.test(t)){ // Ghost Quarter (KI verbessern 20.12.2026): nur gegen starke Länder, ich bekomme ein Standardland
+          const x = S.bf.filter(y => isLand(y) && !y.fd && !/\bBasic\b/.test(y.type || "") && myTargetable(y, c) && !kwHas(y, "indestructible") && (iceLandScore(y) >= 4 || manaOf(y) >= 2 || /\bLegendary\b/.test(y.type || "") || /\bfor each\b/i.test(y.o || ""))).sort((a, b) => iceLandScore(b) - iceLandScore(a) || manaOf(b) - manaOf(a))[0];
+          if(x && lands() >= 4) go = () => { moveCard(x.u, "gy"); botLog(`${c.n}: zerstört dein Land ${x.n}`); const b = S.library.find(y => isLand(y) && /\bBasic\b/.test(y.type || "")); if(b){ moveCard(b.u, "bf"); S.library = shuffle(S.library.filter(y => y !== b)); botLog(`du suchst ${b.n} (Standardland) und mischst`); commit(); } }; }
+        else if(/^Put your commander into your hand from the command zone$/i.test(t)){ const cm = (BOT.cz || []).find(y => isCreature(y) || /\bPlaneswalker\b/.test(y.type || "")); if(cm && (BOT.cmdCasts || 0) >= 2 && lands() >= 5) go = () => { BOT.cz.splice(BOT.cz.indexOf(cm), 1); cm.cmdr = true; BOT.hand.push(cm); botLog(`${c.n}: ${cm.n} aus der Kommandozone auf die Hand`); }; } // Command Beacon (KI verbessern 20.12.2026)
       } else if(/^Exile (?:target player's|each opponent's) graveyard$/i.test(t)){ if(S.gy.length && meTargetable() && (S.gy.some(y => isCreature(y) && threatScore(y) >= 6) || S.gy.some(y => /^(?:Flashback|Escape|Unearth|Harmonize|Dredge)\b/im.test(y.o || "")) || S.gy.length >= 10)) go = () => { const n = S.gy.length; S.gy.slice().forEach(y => moveCard(y.u, "ex")); botLog(`${c.n}: dein Friedhof ins Exil (${n} Karten)`); }; } // Tormod's Crypt, Nihil Spellbomb, Soul-Guide Lantern
       else if(/^Look at (?:the top card of target player's library|a card at random in target player's hand)\. (?:You )?draw a card at the beginning of the next turn's upkeep$/i.test(t)) go = () => { BOT.delayDraw = (BOT.delayDraw || 0) + 1; botLog(`${c.n}: zieht im nächsten Versorgungssegment`); }; // Mishra's Bauble
       else { const keep = /^(?:Whenever|At the beginning)/m.test(o) && BOT.hand.length > 1 || manaOf(c) > 0 && lands() < 6 || /^You gain/i.test(t) && BOT.life > 12; if(keep) continue;
@@ -3825,7 +3856,7 @@ function botFx1(src, t, ev, dry){
   if((k = t.match(R("(?:this creature|it) deals # damage to (?:that player|them)")))) return run(() => { const f = ev.pid || ev.victim; if(f && f !== BOT_ID) botHurt(f, num(k[1]), src); });
   if((k = t.match(R("(?:this creature|it) deals # damage to (?:target player|target opponent|target player or planeswalker|target opponent or planeswalker)")))) return run(() => { const f = botFoe(); if(f) botHurt(f, num(k[1]), src); });
   if((k = t.match(R("(?:this creature|it) deals # damage to any target")))) return run(() => botDmgAny(src, num(k[1])));
-  if((k = t.match(R("(?:you )?create # (tapped )?(Treasure|Food|Clue|Blood|Map|Gold) tokens?")))) return run(() => { botTokens(k[3][0].toUpperCase() + k[3].slice(1).toLowerCase(), num(k[1]), !!k[2]); });
+  if((k = t.match(R("(?:you )?create # (tapped )?(Treasure|Food|Clue|Blood|Map|Gold|Powerstone|Lander) tokens?")))) return run(() => { botTokens(k[3][0].toUpperCase() + k[3].slice(1).toLowerCase(), num(k[1]), !!k[2]); });
   if(/^create a Food token or a Treasure token$/i.test(t)) return run(() => botTokens("Treasure", 1)); // Tireless Provisioner
   if((k = t.match(R("(?:you )?create # (tapped )?(\\d+\\/\\d+) ([A-Za-z, ]+?) creature tokens?(?: named [A-Z]\\w+)?(?: with ([a-z, ]+?))?( that's tapped and attacking)?(?:(?: and| with)? \"[^\"]+\")?")))){ if(k[6]) return false; return run(() => { botTokens(`${k[3]} ${k[4].replace(/,? and /g, " ").replace(/\b(?:legendary) /i, "")}`, num(k[1]), !!k[2], k[5] || ""); }); }
   if(/^create a token that's a copy of this creature$/i.test(t)) return run(() => { const z = newCard({n:src.n, type:String(src.type || "").replace(/^Legendary /, ""), o:src.o, mc:src.mc, cmc:src.cmc, pw:src.pw, tg:src.tg, kw:[...(src.kw || [])], img:src.img || null, tok:true}); z.sick = true; BOT.bf.push(z); botEnterState(z); botLog(`${src.n}: Token-Kopie von sich`); });
@@ -4185,6 +4216,10 @@ function botFx(src, text, ev, dry){
 }
 /* Sonderfälle, die nicht in die Satzmuster passen */
 function botTrigSpecial(src, l, kind, ev){
+  if(kind === "dmg" && ev.c === src && /^Whenever this creature deals combat damage to a player, exile up to two target cards from that player's graveyard\.?$/i.test(l)){ // Skullsnatcher (KI verbessern 20.12.2026)
+    if(ev.victim === me.id && meTargetable()){ const v = y => (isCreature(y) ? threatScore(y) : 0) + (/^(?:Flashback|Escape|Unearth|Embalm|Eternalize|Disturb|Jump-start|Retrace|Harmonize)\b/im.test(y.o || "") ? 5 : 0) + (isLand(y) ? -1 : 1); const two = S.gy.slice().sort((a, b) => v(b) - v(a)).slice(0, 2); if(two.length){ two.forEach(y => moveCard(y.u, "ex")); botLog(`${src.n}: verbannt ${two.map(y => y.n).join(", ")} aus deinem Friedhof`); } } return true; }
+  if(kind === "cast" && ev.pid === BOT_ID && ev.c !== src && /^Whenever you cast a spell, choose up to one —$/i.test(l) && /^• Return target nonland permanent to its owner's hand\.?$/m.test(noReminder(src.o || ""))){ // Hullbreaker Horror (KI verbessern 20.12.2026)
+    const rem = {kind:"bounce", any:true}, sc = remScore(rem), x = bestTarget(remPool(rem).filter(y => myTargetable(y, src)), remFits(rem, false), sc); if(x && sc(x) >= 2.5) applyRemovalToMe(src, rem); return true; }
   if(kind === "leave" && ev.c === src && /^When this creature leaves the battlefield, target opponent loses life equal to its power\.?$/i.test(l)){ const n = Math.max(0, ev.p || 0), id = botFoe(); if(n && id){ botHurt(id, n, src, true); } return true; } // Rapacious Guest (KI verbessern 20.12.2026)
   if(kind === "die" && ev.c === src && /^When this creature dies, choose one —$/i.test(l)){ botEtbModal(src); return true; } // Shambling Ghast (KI verbessern 19.12.2026)
   if(kind === "odraw" && /^Whenever an opponent draws a card, if it isn't that player's turn, create a tapped Treasure token\./i.test(l)){ if(TURN.active !== ev.pid){ botTokens("Treasure", 1, true); botLog(`${src.n}: ein getapptes Treasure`); } return true; } // Tataru Taru (KI verbessern 19.12.2026)
@@ -5764,6 +5799,7 @@ function heurMain2(){
   BOT.bf.filter(x => x.construct && !x.tap).forEach(x => { x.tap = true; const p = manaUnits().length - 2 >= reserve && planPayment("{2}"); if(!p){ x.tap = false; return; } payPlan(p); const z = newCard({n:"Construct", type:"Token Artifact Creature — Construct", pw:0, tg:0, kw:[], o:"This token gets +1/+1 for each artifact you control.", tok:true}); z.sick = true; BOT.bf.push(z); botLog(`${x.n}: Construct-Token (${power(z)}/${tough(z)})`); botChanged(); }); // Urza's Saga (KI verbessern 17.12.2026)
   botTransformAbils(reserve); // KI verbessern (19.12.2026)
   botActivate(reserve); botActMore(reserve); botSacAbils(reserve); // botSacAbils: KI verbessern (16.12.2026)
+  botActExtra(reserve); // KI verbessern (20.12.2026)
   botCycle(reserve); // KI verbessern (01.12.2026)
   botScavenge(reserve); // KI verbessern (06.12.2026)
   botFbCast(reserve); // KI verbessern (19.12.2026)
@@ -17388,7 +17424,8 @@ const LOCAL_TOKENS = {
   blood: {n:"Blood", type:"Token Artifact — Blood", o:"{1}, {T}, Discard a card, Sacrifice this token: Draw a card."},
   map: {n:"Map", type:"Token Artifact — Map", o:"{1}, {T}, Sacrifice this token: Target creature you control explores. Activate only as a sorcery."},
   gold: {n:"Gold", type:"Token Artifact — Gold", o:"Sacrifice this token: Add one mana of any color."},
-  powerstone: {n:"Powerstone", type:"Token Artifact — Powerstone", o:"{T}: Add {C}. This mana can't be spent to cast a nonartifact spell."}
+  powerstone: {n:"Powerstone", type:"Token Artifact — Powerstone", o:"{T}: Add {C}. This mana can't be spent to cast a nonartifact spell."},
+  lander: {n:"Lander", type:"Token Artifact — Lander", o:"{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."} // Biotech Specialist, Horizon Explorer (20.12.2026)
 };
 /* Anointed Procession, Parallel Lives: doppelt so viele Token */
 const IRON_THRONE_RE = /^Commander creatures you own have "Whenever an artifact or creature you control is put into a graveyard from the battlefield, each opponent loses 1 life\."/im;
@@ -19750,7 +19787,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.20-2";
+const APP_VERSION = "2026.12.20-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
