@@ -7291,6 +7291,15 @@ function receiveHit(m){
   mycoSync();
   commit();
 }
+/* KI verbessern (20.12.2026): Mother of Runes der KI gibt einer bedrohten Kreatur Schutz vor der Farbe meiner Quelle (Farbe aus der Karte gleichen Namens bei mir) */
+function botProtectResponse(c, m){
+  if(claudeOn() || !c || !isCreature(c) || !/^(?:destroy|exile|damage|bounce|minus|second|third|bottom|shuffleIn|elk|frog|treasure|beastbind)$/.test(m.kind || "") || !m.src) return false;
+  if(m.kind === "damage" && (c.tg == null || (parseInt(m.amount, 10) || 0) < tough(c))) return false; if(m.kind === "destroy" && kwHas(c, "indestructible")) return false;
+  const nm = String(m.src), src = [...S.gy, ...S.bf, ...S.hand, ...S.ex, ...(Array.isArray(STACK) ? STACK.map(e => e && e.c).filter(Boolean) : [])].find(y => y && y.n === nm); if(!src) return false; const cols = colorsOfMc(src.mc || ""); if(!cols.length) return false;
+  if(threatScore(c) < 3 && !c.cmdr) return false;
+  const mo = BOT.bf.find(x => !x.fd && !x.noAb && !x.phased && !x.tap && !(isCreature(x) && x.sick && !botHaste(x)) && !abilLocked(x) && !botAbilOff(x) && /^\{T\}: Target creature you control gains protection from the color of your choice until end of turn\.?$/m.test(noReminder(x.o || ""))); if(!mo) return false;
+  const col = cols[0], word = Object.keys(COLW).find(k => COLW[k] === col); mo.tap = true; botPumpEot(c, 0, 0, [`protection from ${word}`]); botLog(`aktiviert ${mo.n}: ${c.n} erhält Schutz vor ${word} – ${nm} hat kein Ziel mehr`); return true;
+}
 /* KI verbessern (20.12.2026): wird eine Kreatur der KI gleich zerstört, verbannt, unter die Bibliothek gelegt oder verwandelt, opfert die KI sie vorher
    mit einem kostenlosen Opfer-Ausgang (Viscera Seer, Carrion Feeder, Goblin Bombardment, Ashnod's Altar, Warren Soultrader, Yawgmoth, Razaketh …) */
 const SAC_OUTLET_RE = /^(?:Pay (\d+) life, )?Sacrifice (a|another) (creature|creature or artifact|artifact or creature): (.+?)\.?$/m;
@@ -7316,7 +7325,7 @@ function receiveHitBot(m){
   if(m.kind === "dieExile"){ const i = BOT.gy.findIndex(x => x.u === m.card); if(i >= 0){ const g = BOT.gy.splice(i, 1)[0]; BOT.ex.push(g); sendLog({from:"", text:hitText(m, `${g.n} wird stattdessen verbannt`), sys:true}); } else { const c = BOT.bf.find(x => x.u === m.card); if(c) c.dieEx = turnKey(); } botChanged(); return; } // Nacht 23.11.2026
   const amt = Math.max(0, Math.min(99, parseInt(m.amount, 10) || 0));
   let txt;
-  if(m.card){ const c = BOT.bf.find(x => x.u === m.card); if(!c) return; if(botSacInResponse(c, m)){ botChanged(); commit(); return; } txt = applyHitToCard(c, m, true); } // botSacInResponse: KI verbessern (20.12.2026)
+  if(m.card){ const c = BOT.bf.find(x => x.u === m.card); if(!c) return; if(botProtectResponse(c, m) || botSacInResponse(c, m)){ botChanged(); commit(); return; } txt = applyHitToCard(c, m, true); } // botSacInResponse, botProtectResponse: KI verbessern (20.12.2026)
   else if(m.kind === "loseMonarch"){ if(!BOT.monarch) return; BOT.monarch = false; txt = "die KI ist nicht mehr Monarch"; }
   else if(m.kind === "loseInit"){ if(!BOT.initiative) return; BOT.initiative = false; txt = "die KI verliert die Initiative"; }
   else if(m.kind === "poison"){ BOT.poison += amt; txt = `${amt} Giftmarke(n) an die KI (jetzt ${BOT.poison})`; botPoisonCheck(); }
@@ -19991,7 +20000,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.20-12";
+const APP_VERSION = "2026.12.20-13";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
