@@ -1,12 +1,15 @@
-// Schnellprüfung: Syntax, doppelte case-Labels pro switch, doppelte Funktionsnamen
+// Schnellprüfung: Syntax, doppelte case-Labels pro switch, doppelte Funktionsnamen, Code hinter //-Kommentaren
 const fs = require('fs'), acorn = require('acorn');
 const html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 let bad = 0;
 for(const src of scripts){
   let ast;
-  try{ ast = acorn.parse(src, {ecmaVersion:'latest', locations:true}); }
+  const cmts = [];
+  try{ ast = acorn.parse(src, {ecmaVersion:'latest', locations:true, onComment:(block, text, start, end, sl) => { if(!block) cmts.push({text, line:sl && sl.line}); }}); }
   catch(e){ console.log('SYNTAX', e.message); bad++; continue; }
+  // Code hinter einem //-Kommentar (20.12.2026: so war seit dem 19.12. botQ für die Phasen der KI auskommentiert)
+  cmts.forEach(c => { if(/\b[A-Za-z_]\w*\(\{/.test(c.text) || /\);\s*[A-Za-z_]\w*\(/.test(c.text)){ console.log(`CODE IM KOMMENTAR Zeile ${c.line}: //${c.text.slice(0, 100)}`); bad++; } });
   const fnNames = {};
   (function walk(n){
     if(!n || typeof n.type !== 'string') return;
