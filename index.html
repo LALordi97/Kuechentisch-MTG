@@ -3941,6 +3941,7 @@ function botFx1(src, t, ev, dry){
   if(/^each opponent loses life equal to that card's mana value$/i.test(t)) return run(() => { const n = (ev._rev && ev._rev.cmc) || 0; botFoes().forEach(id => botHurt(id, n, src, true)); }); // Yuriko
   if((k = t.match(/^if this is the (second|third|fourth) time this ability has resolved this turn, (.+)$/i))) return !/transform/i.test(k[2]) && botFx1(src, k[2], ev, true) && run(() => { if((ev._res || 0) === {second:2, third:3, fourth:4}[k[1].toLowerCase()]) botFx1(src, k[2], ev, false); });
   if(/^proliferate(?: twice)?$/i.test(t)) return run(() => { botProliferate(src); if(/twice/i.test(t)) botProliferate(src); });
+  if((k = t.match(/^discover (\d+)$/i))) return run(() => botDiscover(src, +k[1])); // KI verbessern (21.12.2026): Oteclán, Trumpeting Carnosaur u. a.
   if(/^the Ring tempts you$/i.test(t)) return run(() => botRing(src)); // KI verbessern (17.12.2026)
   if((k = t.match(/^adapt (\d+)$/i))) return run(() => { if(self() && !(src.c > 0)){ botPlus(src, +k[1]); botLog(`${src.n}: Adapt ${k[1]} (${src.c} Marken)`); } }); // Evolution Witness
   if((k = t.match(R("each player mills # cards?")))) return run(() => { const n = num(k[1]), got = BOT.library.splice(0, n); BOT.gy.push(...got); botFoes().forEach(id => botMillFoe(id, n, src)); }); // Syr Konrad
@@ -4067,6 +4068,7 @@ function botLater(r){ (BOT.later = BOT.later || []).push(r); }
 function botLaterRun(){
   const l = BOT.later || []; if(!l.length) return; BOT.later = [];
   l.forEach(r => {
+    if(r.sac){ const x = BOT.bf.find(y => y.u === r.u); if(x){ botSac(x); botLog(`opfert ${x.n} (${r.src || "Endsegment"})`); } return; } // City of the Daleks (21.12.2026)
     if(r.mine){ const x = S.ex.find(y => y.u === r.u); if(x){ moveCard(x.u, "bf"); botLog(`${x.n} kommt zu dir zurück`); } return; }
     const z = [BOT.gy, BOT.ex].find(a => a.some(y => y.u === r.u)), x = z && z.find(y => y.u === r.u); if(!x) return;
     if(r.to === "hand"){ z.splice(z.indexOf(x), 1); BOT.hand.push(x); botLog(`${x.n} kehrt auf die Hand zurück`); } else { botPutBf({n:r.src || x.n}, x, z, false); if(r.ctr && isCreature(x)) botPlus(x, r.ctr); }
@@ -4360,6 +4362,13 @@ function botGiveBack(c, zone){
   const to = c.ow.id, x = {...c}; delete x.ow; botLog(`${c.n} geht an ${c.ow.name || "seinen Besitzer"} zurück (${zone === "hand" ? "Hand" : zone === "ex" ? "Exil" : zone === "library" ? "Bibliothek" : "Friedhof"})`);
   if(to === me.id){ const k = newCard(x); k.img = x.img || null; delete k.ow; ({hand:S.hand, ex:S.ex, library:S.library}[zone] || S.gy).push(k); setTimeout(commit, 0); }
   else if(isBotId(to)) withBot(to, () => { ({hand:BOT.hand, ex:BOT.ex, library:BOT.library}[zone] || BOT.gy).push(newCard(x)); }); else sendTo(to, {t:"give", card:x, zone, where:"top"});
+}
+/* Discover N der KI (21.12.2026): Karten oben verbannen bis zu einer Nichtland-Karte mit Manawert ≤ N; bleibende Karten kommen gratis ins Spiel (wie gewirkt, ohne Zauber-Auslöser),
+   Spontanzauber/Hexereien gehen auf die Hand (die zweite Wahl von Discover); der Rest zufällig unter die Bibliothek */
+function botDiscover(src, n){
+  const i = BOT.library.findIndex(y => !isLand(y) && (y.cmc || 0) <= n); const rev = BOT.library.splice(0, i < 0 ? BOT.library.length : i + 1), x = i < 0 ? null : rev.pop();
+  BOT.library.push(...shuffle(rev)); if(!x){ botLog(`${src.n}: Discover ${n} findet nichts`); return; }
+  BOT.hand.push(x); if(isPermanentType(x)){ botLog(`${src.n}: Discover ${n} – wirkt ${x.n} gratis`); botPutBf(src, x, BOT.hand); } else botLog(`${src.n}: Discover ${n} – ${x.n} auf die Hand`);
 }
 function botSteal(src, x){ // x liegt bei mir oder bei einer anderen KI
   if(S.bf.includes(x)){ giveControl(x.u, BOT_ID); const c = BOT.bf.find(y => y.n === x.n && y.ow && y.ow.id === (x.ow ? x.ow.id : me.id)); botLog(`${src.n}: übernimmt ${x.n}`); return c; }
@@ -8023,7 +8032,7 @@ function planeBotFx(card, t){
   if(/^reveal cards from the top of your library until you reveal a creature card\. Put that card onto the battlefield and the rest on the bottom of your library in a random order$/i.test(t)){ const i = BOT.library.findIndex(isCreature); if(i < 0) return true; // Grove of the Dreampods
     const rev = BOT.library.splice(0, i + 1), x = rev.pop(); BOT.library.push(...shuffle(rev)); BOT.hand.push(x); botPutBf(card, x, BOT.hand); return true; }
   if(/^put your choice of a vigilance, menace, or trample counter on target creature you control$/i.test(t)){ const x = ownBest(); if(x){ const k = !kwHas(x, "trample") ? "Trample" : !kwHas(x, "menace") ? "Menace" : "Vigilance"; x.kw = [...(x.kw || []), k]; botLog(`${card.n}: ${x.n} erhält eine ${k}-Marke`); } return true; } // Ketria
-  if(/^it deals damage equal to the number of pressure counters on it to each creature and each planeswalker$/i.test(t)){ const n = card.c || 0; if(n > 0){ myCreatures().filter(y => !kwHas(y, "indestructible") && tough(y) <= archDmg(n, false)).forEach(y => moveCard(y.u, "gy")); botDieAll(BOT.bf.filter(y => isCreature(y) && !kwHas(y, "indestructible") && tough(y) <= n)); botLog(`${card.n}: ${n} Schaden an jede Kreatur`); } return true; } // Mount Keralia
+  if(/^it deals damage equal to the number of pressure counters on it to each creature and each planeswalker$/i.test(t)){ const n = card.c || 0, safe = id => S.pc && (S.pc.keraliaSafe || []).includes(id); if(n > 0){ if(!safe(me.id)) myCreatures().filter(y => !kwHas(y, "indestructible") && tough(y) <= archDmg(n, false)).forEach(y => moveCard(y.u, "gy")); if(!safe(BOT_ID)) botDieAll(BOT.bf.filter(y => isCreature(y) && !kwHas(y, "indestructible") && tough(y) <= n)); botLog(`${card.n}: ${n} Schaden an jede Kreatur`); } return true; } // Mount Keralia
   if(/^chaos ensues$/i.test(t)){ if((PC.chaosDepth || 0) > 1) return true; PC.chaosDepth = (PC.chaosDepth || 0) + 1; try{ planeBotEvent({kind:"chaos", c:card}); } finally { PC.chaosDepth--; } return true; } // Norn's Seedcore, Oteclán
   if((m = t.match(/^each player returns all (creature|land) cards from their graveyard to the battlefield( tapped)?$/i))){ const k = m[1].toLowerCase(), f = k === "land" ? isLand : isCreature, tap = !!m[2]; // Orzhova, Inys Haen
     S.gy.filter(f).forEach(y => { moveCard(y.u, "bf"); const z = S.bf.find(q => q.u === y.u); if(z && tap) z.tap = true; }); botAlive().forEach(id => withBot(id, () => BOT.gy.filter(f).forEach(y => botPutBf(card, y, BOT.gy, tap)))); botLog(`${card.n}: alle ${k === "land" ? "Länder" : "Kreaturen"} aus den Friedhöfen ins Spiel`); commit(); return true; }
@@ -8041,6 +8050,24 @@ function planeBotFx(card, t){
   if(/^reveal cards from the top of your planar deck until you reveal five plane cards\. Put a plane card from among them on top of your planar deck, then put the rest of the revealed cards on the bottom in a random order$/i.test(t)){ if(!S.pc || !Array.isArray(S.pc.deck)) return true; // Interplanar Tunnel: die KI nimmt eine Ebene, deren Wirkungen sie kennt
     const rev = []; while(S.pc.deck.length && rev.filter(p => !p.phen).length < 5) rev.push(S.pc.deck.shift()); const pl = rev.filter(p => !p.phen); if(!pl.length){ S.pc.deck.push(...rev); return true; }
     const pick = pl.find(p => planeAuto(p)) || pl[0]; S.pc.deck.unshift(pick); S.pc.deck.push(...shuffle(rev.filter(p => p !== pick))); botLog(`${card.n}: legt ${pick.n} oben auf das Ebenen-Deck`); commit(); return true; }
+  // Paket E (KI verbessern 21.12.2026)
+  if(/^put a shadow counter on target creature$/i.test(t)){ const x = ownBest(y => !kwHas(y, "defender") && !kwHas(y, "shadow")); if(x){ x.kwc = [...(x.kwc || []), "shadow"]; botLog(`${card.n}: ${x.n} erhält eine Schatten-Marke`); } return true; } // The Lux Foundation Library
+  if(/^prevent all damage that planes named Mount Keralia would deal this game to permanents you control$/i.test(t)){ (S.pc ? (S.pc.keraliaSafe = S.pc.keraliaSafe || []) : []).push(BOT_ID); botLog(`${card.n}: Mount Keralia schadet den bleibenden Karten der KI nicht mehr`); return true; } // Mount Keralia
+  if(/^target creature gains all creature types until end of turn$/i.test(t)){ const x = ownBest(); if(x){ x.allTypesKey = turnKey(); botLog(`${card.n}: ${x.n} hat bis Zugende alle Kreaturentypen`); } return true; } // Velis Vel
+  // Paket D (KI verbessern 21.12.2026)
+  if(/^gain control of target creature you own$/i.test(t)){ const x = S.bf.filter(y => isCreature(y) && !y.fd && y.ow && y.ow.id === BOT_ID && myTargetable(y, card)).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(x) botSteal(card, x); return true; } // Glen Elendra
+  if(/^destroy up to one target creature\. Its controller reveals cards from the top of their library until they reveal a creature card\. That player puts that card onto the battlefield, then puts the rest on the bottom of their library in a random order$/i.test(t)){ // Jalira's Showroom: nur gegen eine klar überdurchschnittliche Kreatur von mir
+    const x = mineBest(y => !kwHas(y, "indestructible"), 6); if(!x) return true; botLog(`${card.n} zerstört ${x.n}`); moveCard(x.u, "gy");
+    const i = S.library.findIndex(isCreature); if(i >= 0){ const rev = S.library.slice(0, i), y = S.library[i]; moveCard(y.u, "bf"); S.library = S.library.filter(z => !rev.includes(z)); S.library.push(...shuffle(rev)); act(`${card.n}: ${y.n} kommt aus der Bibliothek ins Spiel`); } commit(); return true; }
+  if(/^choose target creature\. Each player except that creature's controller creates a token that's a copy of that creature$/i.test(t)){ const x = myCreatures().filter(y => myTargetable(y, card)).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!x) return true; // Glimmervoid Basin: meine beste Kreatur, jede KI bekommt eine Kopie
+    botAlive().forEach(id => withBot(id, () => { const z = newCard({n:x.n, type:String(x.type || ""), o:x.o, mc:x.mc, cmc:x.cmc, pw:x.pwO ?? x.pw, tg:x.tgO ?? x.tg, kw:[...(x.kw || [])], img:x.img || null, tok:true}); z.sick = true; BOT.bf.push(z); botEnterState(z); botLog(`${card.n}: Token-Kopie von ${x.n}`); botEtb(z); })); commit(); return true; }
+  if(/^proliferate for each Pirate you control$/i.test(t)){ const n = Math.min(10, BOT.bf.filter(y => isCreature(y) && typeMatch(y, "Pirate")).length); for(let i = 0; i < n; i++) botProliferate(card); if(n) botLog(`${card.n}: ${n}× Wuchern`); return true; } // Raiders' Allegiance
+  if(/^create X 3\/3 black Dalek artifact creature tokens with menace, where X is one plus the number of cards exiled with [^,]+$/i.test(t)){ botTokens("3/3 black Dalek artifact creature", 1 + (card.exN || 0), false, "menace"); return true; } // Gardens of Tranquil Repose
+  if(/^for each opponent, you create a 3\/3 black Dalek artifact creature token with menace that attacks that opponent this turn if able\. Those tokens gain haste\. Sacrifice them at the beginning of the next end step$/i.test(t)){ // City of the Daleks
+    const before = new Set(BOT.bf); botTokens("3/3 black Dalek artifact creature", Math.max(1, botFoes().length), false, "menace haste"); BOT.bf.filter(y => !before.has(y)).forEach(y => botLater({u:y.u, sac:true, src:card.n})); return true; }
+  if(/^target Dalek you control deals damage equal to its power to target creature you don't control$/i.test(t)){ const d = ownBest(y => typeMatch(y, "Dalek")); if(!d) return true; const n = power(d), x = mineBest(y => !kwHas(y, "indestructible") && tough(y) <= archDmg(n, false)); if(x){ botLog(`${card.n}: ${d.n} fügt ${x.n} ${n} Schaden zu`); moveCard(x.u, "gy"); } return true; } // Dalek Intensive Care
+  if(/^exile a non-Dalek creature you control\. If you do, create a 3\/3 black Dalek artifact creature token with menace\. It gains haste until end of turn$/i.test(t)){ const s = BOT.bf.filter(y => isCreature(y) && !y.fd && !typeMatch(y, "Dalek") && (y.tok || threatScore(y) < 3.5)).sort((a, b) => threatScore(a) - threatScore(b))[0]; if(!s) return true; // Dalek Intensive Care: nur Schwaches tauschen
+    botToZone(s, "ex"); const before = new Set(BOT.bf); botTokens("3/3 black Dalek artifact creature", 1, false, "menace"); BOT.bf.filter(y => !before.has(y)).forEach(y => botPumpEot(y, 0, 0, ["haste"])); botLog(`${card.n}: ${s.n} verbannt, dafür ein 3/3-Dalek mit Eile`); return true; }
   return false;
 }
 function planeBotEvent(ev){
@@ -12145,6 +12172,7 @@ function typeMatch(c, t){
   const ty = String(c.type || "") + offBfType(c) + ((c.kwc || []).includes("shadow") ? " Wraith" : "") + (c.vacSpirit ? " Spirit" : ""); // Minas Morgul: mit Schatten-Marke ein Wraith (Nacht 08.12.2026)
   if(/\bLand\b/.test(ty) && !/\bBasic\b/.test(ty) && typeof S !== "undefined" && S && Array.isArray(S.bf) && moonActive() && /^(Plains|Island|Swamp|Mountain|Forest)$/i.test(t)) return String(t).toLowerCase() === moonType().toLowerCase();
   if(new RegExp(`\\b${t}\\b`, "i").test(ty)) return true;
+  if(c.allTypesKey && typeof turnKey === "function" && c.allTypesKey === turnKey() && /\bCreature\b/.test(ty) && !/^(?:Land|Artifact|Enchantment|Creature|Planeswalker|Instant|Sorcery|Legendary|Basic|Snow|Token|Equipment|Aura|Vehicle|Saga|Plains|Island|Swamp|Mountain|Forest|Desert|Gate|Cave|Treasure|Food|Clue|Battle)$/i.test(t)) return true; // Velis Vel: alle Kreaturentypen bis Zugende (21.12.2026)
   if(/^This land is every nonbasic land type/im.test(c.o || "") && /^(Cave|Desert|Gate|Lair|Locus|Mine|Power-Plant|Sphere|Tower|Urza's|Town|Planet)$/i.test(t)) return true;
   { const am = String(c.o || "").match(/is also an? ([A-Z][a-z]+(?:,? (?:and )?(?:an? )?[A-Z][a-z]+)*)\.?$/m); if(am && am[1].split(/,\s*(?:and\s+)?(?:an?\s+)?|\s+and\s+(?:an?\s+)?/).some(z => z.toLowerCase() === String(t).toLowerCase())) return true; }
   if(typeof S !== "undefined" && S && Array.isArray(S.bf) && c.u && S.bf.some(x => x.eq === c.u && new RegExp(`and is an? ${t} in addition to its other types`, "i").test(x.o || ""))) return true;
@@ -20136,7 +20164,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.21-2";
+const APP_VERSION = "2026.12.21-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
