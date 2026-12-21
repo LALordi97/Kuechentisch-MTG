@@ -7978,6 +7978,35 @@ function planeBotFx(card, t){
     PC.chaosDepth = (PC.chaosDepth || 0) + 1;
     try{ rev.filter(p => !p.phen || m).forEach(p => { const pc = planeCard(p); botLog(`${card.n}: deckt ${p.n} auf`); noReminder(String(p.o || "")).split("\n").forEach(l0 => { const mm = l0.trim().replace(/^[^—]{1,40} — /, "").match(/^(?:When|Whenever) chaos ensues, (.+)$/i); if(!mm) return; const x = mm[1].trim(); let ok = false; try{ ok = planeBotFx(pc, x) || botFx(pc, x, {kind:"chaos", pid:BOT_ID}); }catch(e){ console.error(e); } botLog(ok ? `${p.n}: ${x.slice(0, 90)}` : `${p.n}: «${x}» bitte von Hand ausführen`); }); }); }
     finally{ PC.chaosDepth--; } S.pc.deck.push(...rev); commit(); return true; }
+  // Paket C (KI verbessern 21.12.2026): Ebenenwechsel und Phänomene
+  if((m = t.match(/^put an? (scroll|charge) counter on (?:it|[^,]+?), then (you gain life equal to the number of scroll counters on it|add \{R\} for each charge counter on it)$/i))){ card.c = (card.c || 0) + 1; card.cn = m[1].toLowerCase(); // Aretopolis, Kilnspire District
+    if(/gain life/i.test(m[2])){ BOT.life += card.c; botLog(`${card.n}: erhält ${card.c} Leben (Leben ${BOT.life})`); } else { botFloatAdd(card, ["R"], card.c); botLog(`${card.n}: ${card.c} {R}`); } return true; }
+  if(/^select target player at random\. That player discards a card\. If that player discards a land card this way, they lose 3 life$/i.test(t)){ // Furnace Layer
+    const ids = [...(S.life > 0 ? [me.id] : []), ...botAlive()], id = ids[Math.floor(Math.random() * ids.length)]; if(!id) return true; let land = false;
+    if(id === me.id){ const h = S.hand.slice().sort((a, b) => threatScore(a) - threatScore(b))[0]; if(h){ land = isLand(h); moveCard(h.u, "gy"); botLog(`${card.n}: zufällig du – du wirfst ${h.n} ab`); } if(land) botHurt(me.id, 3, card, true); }
+    else withBot(id, () => { const x = botWorstCard(); if(x){ land = isLand(x); BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botLog(`wirft ${x.n} ab (${card.n})`); if(land){ BOT.life -= 3; botLog(`verliert 3 Leben (Leben ${BOT.life})`); } } });
+    commit(); return true; }
+  if(/^reveal cards from the top of your library until you reveal a creature card\. Put that card onto the battlefield and the rest on the bottom of your library in a random order$/i.test(t)){ const i = BOT.library.findIndex(isCreature); if(i < 0) return true; // Grove of the Dreampods
+    const rev = BOT.library.splice(0, i + 1), x = rev.pop(); BOT.library.push(...shuffle(rev)); BOT.hand.push(x); botPutBf(card, x, BOT.hand); return true; }
+  if(/^put your choice of a vigilance, menace, or trample counter on target creature you control$/i.test(t)){ const x = ownBest(); if(x){ const k = !kwHas(x, "trample") ? "Trample" : !kwHas(x, "menace") ? "Menace" : "Vigilance"; x.kw = [...(x.kw || []), k]; botLog(`${card.n}: ${x.n} erhält eine ${k}-Marke`); } return true; } // Ketria
+  if(/^it deals damage equal to the number of pressure counters on it to each creature and each planeswalker$/i.test(t)){ const n = card.c || 0; if(n > 0){ myCreatures().filter(y => !kwHas(y, "indestructible") && tough(y) <= archDmg(n, false)).forEach(y => moveCard(y.u, "gy")); botDieAll(BOT.bf.filter(y => isCreature(y) && !kwHas(y, "indestructible") && tough(y) <= n)); botLog(`${card.n}: ${n} Schaden an jede Kreatur`); } return true; } // Mount Keralia
+  if(/^chaos ensues$/i.test(t)){ if((PC.chaosDepth || 0) > 1) return true; PC.chaosDepth = (PC.chaosDepth || 0) + 1; try{ planeBotEvent({kind:"chaos", c:card}); } finally { PC.chaosDepth--; } return true; } // Norn's Seedcore, Oteclán
+  if((m = t.match(/^each player returns all (creature|land) cards from their graveyard to the battlefield( tapped)?$/i))){ const k = m[1].toLowerCase(), f = k === "land" ? isLand : isCreature, tap = !!m[2]; // Orzhova, Inys Haen
+    S.gy.filter(f).forEach(y => { moveCard(y.u, "bf"); const z = S.bf.find(q => q.u === y.u); if(z && tap) z.tap = true; }); botAlive().forEach(id => withBot(id, () => BOT.gy.filter(f).forEach(y => botPutBf(card, y, BOT.gy, tap)))); botLog(`${card.n}: alle ${k === "land" ? "Länder" : "Kreaturen"} aus den Friedhöfen ins Spiel`); commit(); return true; }
+  if((m = t.match(/^destroy all (nonland permanents|creatures)$/i))){ const f = /creatures/i.test(m[1]) ? isCreature : y => !isLand(y); // Sanctum of Serra, Planewide Disaster
+    S.bf.filter(y => !y.fd && f(y) && !kwHas(y, "indestructible")).forEach(y => moveCard(y.u, "gy")); botAlive().forEach(id => withBot(id, () => botDieAll(BOT.bf.filter(y => f(y) && !kwHas(y, "indestructible"))))); botLog(`${card.n}: zerstört alle ${/creatures/i.test(m[1]) ? "Kreaturen" : "nicht-Land bleibenden Karten"}`); commit(); return true; }
+  if((m = t.match(/^bolster (\d+)$/i))){ const x = BOT.bf.filter(y => isCreature(y) && !y.phased).sort((a, b) => tough(a) - tough(b))[0]; if(x){ botPlus(x, +m[1]); botLog(`${card.n}: ${x.n} erhält ${m[1]} +1/+1-Marke(n)`); } return true; } // The Great Aerie
+  if(/^you may reveal the top card of your library\. If a permanent card is revealed this way, you may put it onto the battlefield\. If you revealed a card but didn't put it onto the battlefield, put it on the bottom of your library$/i.test(t)){ const x = BOT.library[0]; if(!x) return true; // The Maelstrom
+    if(isPermanentType(x)){ BOT.library.shift(); BOT.hand.push(x); botPutBf(card, x, BOT.hand); } else { BOT.library.push(BOT.library.shift()); botLog(`${card.n}: ${x.n} unter die Bibliothek`); } return true; }
+  if(/^you may sacrifice a creature\. If you do, reveal cards from the top of your library until you reveal a creature card, put that card onto the battlefield, then shuffle all other cards revealed this way into your library$/i.test(t)){ // The Aether Flues: nur Token oder Schwaches opfern
+    const s = BOT.bf.filter(y => isCreature(y) && !y.fd && (y.tok || threatScore(y) < 2)).sort((a, b) => threatScore(a) - threatScore(b))[0], i = BOT.library.findIndex(isCreature); if(!s || i < 0) return true;
+    botSac(s); botLog(`${card.n}: opfert ${s.n}`); const rev = BOT.library.splice(0, i + 1), x = rev.pop(); BOT.library.push(...rev); BOT.library = shuffle(BOT.library); BOT.hand.push(x); botPutBf(card, x, BOT.hand); return true; }
+  if(/^you may exchange life totals with target player$/i.test(t)){ const c0 = [...(S.life > 0 && meTargetable() ? [{id:me.id, life:S.life}] : []), ...botAlive().filter(id => id !== BOT_ID).map(id => ({id, life:botOf(id).life}))].sort((a, b) => b.life - a.life)[0]; // Cliffside Market
+    if(!c0 || c0.life < BOT.life + 5) return true; const mine = BOT.life; BOT.life = c0.life; if(c0.id === me.id){ S.life = mine; act(`tauscht das Leben mit ${botName()} (${card.n}): jetzt ${S.life}`); } else botOf(c0.id).life = mine; botLog(`${card.n}: tauscht das Leben mit ${displayName(c0.id)} (jetzt ${BOT.life})`); commit(); return true; }
+  if(/^starting with you, each player may put a permanent card from their hand onto the battlefield$/i.test(t)){ const x = BOT.hand.filter(y => isPermanentType(y) && !isLand(y) && !y._imp).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0]; if(x) botPutBf(card, x, BOT.hand); if(S.life > 0) toast(`<b>${esc(card.n)}:</b> du darfst eine bleibende Karte aus deiner Hand ins Spiel bringen (von Hand).`); return true; } // Reality Shaping
+  if(/^reveal cards from the top of your planar deck until you reveal five plane cards\. Put a plane card from among them on top of your planar deck, then put the rest of the revealed cards on the bottom in a random order$/i.test(t)){ if(!S.pc || !Array.isArray(S.pc.deck)) return true; // Interplanar Tunnel: die KI nimmt eine Ebene, deren Wirkungen sie kennt
+    const rev = []; while(S.pc.deck.length && rev.filter(p => !p.phen).length < 5) rev.push(S.pc.deck.shift()); const pl = rev.filter(p => !p.phen); if(!pl.length){ S.pc.deck.push(...rev); return true; }
+    const pick = pl.find(p => planeAuto(p)) || pl[0]; S.pc.deck.unshift(pick); S.pc.deck.push(...shuffle(rev.filter(p => p !== pick))); botLog(`${card.n}: legt ${pick.n} oben auf das Ebenen-Deck`); commit(); return true; }
   return false;
 }
 function planeBotEvent(ev){
@@ -20034,7 +20063,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.21-1";
+const APP_VERSION = "2026.12.21-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
