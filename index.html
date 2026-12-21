@@ -8019,6 +8019,10 @@ function planeBotFx(card, t){
     const rev = []; while(S.pc.deck.length && rev.filter(p => !p.phen).length < 5) rev.push(S.pc.deck.shift()); const pl = rev.filter(p => !p.phen); if(!pl.length){ S.pc.deck.push(...rev); return true; }
     const pick = pl.find(p => planeAuto(p)) || pl[0]; S.pc.deck.unshift(pick); S.pc.deck.push(...shuffle(rev.filter(p => p !== pick))); botLog(`${card.n}: legt ${pick.n} oben auf das Ebenen-Deck`); commit(); return true; }
   if(/^creatures can't attack you until a player planeswalks$/i.test(t)){ if(S.pc){ S.pc.noAtk = BOT_ID; botLog(`${card.n}: Kreaturen können die KI nicht angreifen, bis ein Spieler die Ebene wechselt`); commit(); } return true; } // Agyrem (Paket F)
+  if(/^exchange control of two target permanents that share a card type$/i.test(t)){ let best = null; // Cliffside Market (Paket F): meine beste gegen die schwächste der KI vom selben Kartentyp, nur bei klarem Gewinn
+    for(const ty of ["Creature", "Artifact", "Enchantment", "Planeswalker"]){ const has = y => new RegExp(`\\b${ty}\\b`).test(y.type || ""), x = S.bf.filter(y => !y.fd && has(y) && myTargetable(y, card)).sort((a, b) => threatScore(b) - threatScore(a))[0], o = BOT.bf.filter(y => !y.fd && !y.phased && has(y)).sort((a, b) => threatScore(a) - threatScore(b))[0];
+      if(x && o && threatScore(x) - threatScore(o) >= 3 && (!best || threatScore(x) - threatScore(o) > best.d)) best = {x, o, d:threatScore(x) - threatScore(o)}; }
+    if(best){ botSteal(card, best.x); BOT.bf.splice(BOT.bf.indexOf(best.o), 1); receiveGive({t:"give", card:{...best.o, ow:best.o.ow || {id:BOT_ID, name:botName()}}, zone:"bf"}); botLog(`${card.n}: tauscht ${best.o.n} gegen ${best.x.n}`); commit(); } return true; }
   // Paket E (KI verbessern 21.12.2026)
   if(/^put a shadow counter on target creature$/i.test(t)){ const x = ownBest(y => !kwHas(y, "defender") && !kwHas(y, "shadow")); if(x){ x.kwc = [...(x.kwc || []), "shadow"]; botLog(`${card.n}: ${x.n} erhält eine Schatten-Marke`); } return true; } // The Lux Foundation Library
   if(/^prevent all damage that planes named Mount Keralia would deal this game to permanents you control$/i.test(t)){ (S.pc ? (S.pc.keraliaSafe = S.pc.keraliaSafe || []) : []).push(BOT_ID); botLog(`${card.n}: Mount Keralia schadet den bleibenden Karten der KI nicht mehr`); return true; } // Mount Keralia
@@ -20094,7 +20098,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.21-5";
+const APP_VERSION = "2026.12.21-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

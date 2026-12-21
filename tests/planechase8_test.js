@@ -53,5 +53,11 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   ev('TURN = {active:me.id, n:31, starter:me.id, phase:2}'); await ev('declareAttack(new Map([[window.__a.u, BOT_ID]]))'); check(!w.__a.tap && ev('BOT.life') === 20, 'Agyrem: mein Angriff auf die KI wird abgewiesen');
   ev('S.pc.deck = [{n:"Naar Isle", o:"", type:"Plane — Test"}]'); await ev('planeswalk()'); check(!ev('S.pc.noAtk'), 'Agyrem: endet mit dem Ebenenwechsel');
 
+  // Paket F: Cliffside Market (Kontrolltausch)
+  reset(); mine('Drache', 'Creature — Dragon', 'Flying', '{4}{R}{R}', 6, 6, 6); w.__t = kr('Saproling', 1, 1, 'Token Creature — Saproling'); ev('window.__t.tok = true; window.__t.cmc = 0');
+  fx('Cliffside Market', 'exchange control of two target permanents that share a card type.'); await wait(20);
+  check(ev('BOT.bf.some(c => c.n === "Drache")') && ev('S.bf.some(c => c.n === "Saproling")') && !ev('S.bf.some(c => c.n === "Drache")'), 'Cliffside Market: Saproling gegen meinen Drachen');
+  reset(); mine('Elfe', 'Creature — Elf', '', '{G}', 1, 1, 1); kr('Bär', 2, 2); fx('Cliffside Market', 'exchange control of two target permanents that share a card type.'); check(ev('S.bf.map(c => c.n).join()') === 'Elfe', 'Cliffside Market: kein Tausch ohne klaren Gewinn');
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
