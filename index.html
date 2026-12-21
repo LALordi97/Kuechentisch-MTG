@@ -4065,6 +4065,7 @@ function botLater(r){ (BOT.later = BOT.later || []).push(r); }
 function botLaterRun(){
   const l = BOT.later || []; if(!l.length) return; BOT.later = [];
   l.forEach(r => {
+    if(r.sac){ const x = BOT.bf.find(y => y.u === r.u); if(x){ botSac(x); botLog(`opfert ${x.n} (${r.src || "Endsegment"})`); } return; } // City of the Daleks (21.12.2026)
     if(r.mine){ const x = S.ex.find(y => y.u === r.u); if(x){ moveCard(x.u, "bf"); botLog(`${x.n} kommt zu dir zurück`); } return; }
     const z = [BOT.gy, BOT.ex].find(a => a.some(y => y.u === r.u)), x = z && z.find(y => y.u === r.u); if(!x) return;
     if(r.to === "hand"){ z.splice(z.indexOf(x), 1); BOT.hand.push(x); botLog(`${x.n} kehrt auf die Hand zurück`); } else { botPutBf({n:r.src || x.n}, x, z, false); if(r.ctr && isCreature(x)) botPlus(x, r.ctr); }
@@ -8007,6 +8008,20 @@ function planeBotFx(card, t){
   if(/^reveal cards from the top of your planar deck until you reveal five plane cards\. Put a plane card from among them on top of your planar deck, then put the rest of the revealed cards on the bottom in a random order$/i.test(t)){ if(!S.pc || !Array.isArray(S.pc.deck)) return true; // Interplanar Tunnel: die KI nimmt eine Ebene, deren Wirkungen sie kennt
     const rev = []; while(S.pc.deck.length && rev.filter(p => !p.phen).length < 5) rev.push(S.pc.deck.shift()); const pl = rev.filter(p => !p.phen); if(!pl.length){ S.pc.deck.push(...rev); return true; }
     const pick = pl.find(p => planeAuto(p)) || pl[0]; S.pc.deck.unshift(pick); S.pc.deck.push(...shuffle(rev.filter(p => p !== pick))); botLog(`${card.n}: legt ${pick.n} oben auf das Ebenen-Deck`); commit(); return true; }
+  // Paket D (KI verbessern 21.12.2026)
+  if(/^gain control of target creature you own$/i.test(t)){ const x = S.bf.filter(y => isCreature(y) && !y.fd && y.ow && y.ow.id === BOT_ID && myTargetable(y, card)).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(x) botSteal(card, x); return true; } // Glen Elendra
+  if(/^destroy up to one target creature\. Its controller reveals cards from the top of their library until they reveal a creature card\. That player puts that card onto the battlefield, then puts the rest on the bottom of their library in a random order$/i.test(t)){ // Jalira's Showroom: nur gegen eine klar überdurchschnittliche Kreatur von mir
+    const x = mineBest(y => !kwHas(y, "indestructible"), 6); if(!x) return true; botLog(`${card.n} zerstört ${x.n}`); moveCard(x.u, "gy");
+    const i = S.library.findIndex(isCreature); if(i >= 0){ const rev = S.library.slice(0, i), y = S.library[i]; moveCard(y.u, "bf"); S.library = S.library.filter(z => !rev.includes(z)); S.library.push(...shuffle(rev)); act(`${card.n}: ${y.n} kommt aus der Bibliothek ins Spiel`); } commit(); return true; }
+  if(/^choose target creature\. Each player except that creature's controller creates a token that's a copy of that creature$/i.test(t)){ const x = myCreatures().filter(y => myTargetable(y, card)).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!x) return true; // Glimmervoid Basin: meine beste Kreatur, jede KI bekommt eine Kopie
+    botAlive().forEach(id => withBot(id, () => { const z = newCard({n:x.n, type:String(x.type || ""), o:x.o, mc:x.mc, cmc:x.cmc, pw:x.pwO ?? x.pw, tg:x.tgO ?? x.tg, kw:[...(x.kw || [])], img:x.img || null, tok:true}); z.sick = true; BOT.bf.push(z); botEnterState(z); botLog(`${card.n}: Token-Kopie von ${x.n}`); botEtb(z); })); commit(); return true; }
+  if(/^proliferate for each Pirate you control$/i.test(t)){ const n = Math.min(10, BOT.bf.filter(y => isCreature(y) && typeMatch(y, "Pirate")).length); for(let i = 0; i < n; i++) botProliferate(card); if(n) botLog(`${card.n}: ${n}× Wuchern`); return true; } // Raiders' Allegiance
+  if(/^create X 3\/3 black Dalek artifact creature tokens with menace, where X is one plus the number of cards exiled with [^,]+$/i.test(t)){ botTokens("3/3 black Dalek artifact creature", 1 + (card.exN || 0), false, "menace"); return true; } // Gardens of Tranquil Repose
+  if(/^for each opponent, you create a 3\/3 black Dalek artifact creature token with menace that attacks that opponent this turn if able\. Those tokens gain haste\. Sacrifice them at the beginning of the next end step$/i.test(t)){ // City of the Daleks
+    const before = new Set(BOT.bf); botTokens("3/3 black Dalek artifact creature", Math.max(1, botFoes().length), false, "menace haste"); BOT.bf.filter(y => !before.has(y)).forEach(y => botLater({u:y.u, sac:true, src:card.n})); return true; }
+  if(/^target Dalek you control deals damage equal to its power to target creature you don't control$/i.test(t)){ const d = ownBest(y => typeMatch(y, "Dalek")); if(!d) return true; const n = power(d), x = mineBest(y => !kwHas(y, "indestructible") && tough(y) <= archDmg(n, false)); if(x){ botLog(`${card.n}: ${d.n} fügt ${x.n} ${n} Schaden zu`); moveCard(x.u, "gy"); } return true; } // Dalek Intensive Care
+  if(/^exile a non-Dalek creature you control\. If you do, create a 3\/3 black Dalek artifact creature token with menace\. It gains haste until end of turn$/i.test(t)){ const s = BOT.bf.filter(y => isCreature(y) && !y.fd && !typeMatch(y, "Dalek") && (y.tok || threatScore(y) < 3.5)).sort((a, b) => threatScore(a) - threatScore(b))[0]; if(!s) return true; // Dalek Intensive Care: nur Schwaches tauschen
+    botToZone(s, "ex"); const before = new Set(BOT.bf); botTokens("3/3 black Dalek artifact creature", 1, false, "menace"); BOT.bf.filter(y => !before.has(y)).forEach(y => botPumpEot(y, 0, 0, ["haste"])); botLog(`${card.n}: ${s.n} verbannt, dafür ein 3/3-Dalek mit Eile`); return true; }
   return false;
 }
 function planeBotEvent(ev){
@@ -20063,7 +20078,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.21-2";
+const APP_VERSION = "2026.12.21-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
