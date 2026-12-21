@@ -5980,7 +5980,7 @@ function winsFight(a, b){ // a überlebt und tötet b
 function botDefenders(){
   const out = [];
   if(S.life > 0) out.push({id:me.id, blk:myCreatures(), life:S.life});
-  if(!(typeof archOn === "function" && archOn())) botAlive().filter(id => id !== BOT_ID).forEach(id => out.push({id, blk:BOTS[id].bf.filter(c => isCreature(c) && !c.fd), life:BOTS[id].life}));
+  if(!(typeof archOn === "function" && archOn())) botAlive().filter(id => id !== BOT_ID && !(pcOn() && S.pc.noAtk === id)).forEach(id => out.push({id, blk:BOTS[id].bf.filter(c => isCreature(c) && !c.fd), life:BOTS[id].life})); // Agyrem (21.12.2026)
   return out;
 }
 /* Ghostly Prison, Propaganda: die KI zahlt {N} pro Angreifer oder greift mit weniger an */
@@ -6718,6 +6718,7 @@ function openAttackDialog(preTarget){
 /* Angriff ausführen (aus dem Dialog oder per Mindslaver-Befehl) */
 async function declareAttack(chosen, def){
   const attackers = S.bf.filter(c => chosen.has(c.u)); if(!attackers.length) return;
+  if(pcOn() && S.pc.noAtk && [...chosen.values()].includes(S.pc.noAtk)){ toast(`<b>Agyrem:</b> Kreaturen können ${esc(displayName(S.pc.noAtk))} nicht angreifen, bis ein Spieler die Ebene wechselt.`); return; } // KI verbessern (21.12.2026)
   { const al = attackers.length > 1 && attackers.find(c => !c.noAb && ALONE_RE.test(noReminder(c.o || ""))); if(al){ toast(`<b>${esc(al.n)}</b> kann nur allein angreifen.`); return; } } // Master of Cruelties (Nacht 05.12.2026)
   attackers.forEach(c => { if(!kwHas(c, "vigilance")){ c.tap = true; tapEvent(c); } });
   closeModal();
@@ -7873,6 +7874,7 @@ async function planeswalk(depth = 0){
   if(!pcOn() || !S.pc.deck.length || depth > 10) return;
   const old = S.pc.cur, bot = planeCtrlBot(); // im Zug einer KI gehören ihr die Auslöser (Etappe 2)
   if(S.pc.noCast){ delete S.pc.noCast; act("darf wieder Zauber wirken (Ebenenwechsel)"); } // Eloren Wilds (21.12.2026)
+  if(S.pc.noAtk){ delete S.pc.noAtk; } // Agyrem (21.12.2026)
   if(old){ if(bot) planeBotEvent({kind:"planeswalkAway", c:old}); else abilEvent({kind:"planeswalkAway", c:old}, [old]); S.pc.deck.push(old._p || {n:old.n, o:old.o, type:old.type, img:old.img}); }
   const p = S.pc.deck.shift(); const card = planeCard(p); S.pc.cur = card; S.pc.walks = (S.pc.walks || 0) + 1;
   if(bot){ botLog(`${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} ${p.n}`); commit(); if(!PC.quiet) toast(`${botName()} ${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} ${p.n}`);
@@ -8016,6 +8018,7 @@ function planeBotFx(card, t){
   if(/^reveal cards from the top of your planar deck until you reveal five plane cards\. Put a plane card from among them on top of your planar deck, then put the rest of the revealed cards on the bottom in a random order$/i.test(t)){ if(!S.pc || !Array.isArray(S.pc.deck)) return true; // Interplanar Tunnel: die KI nimmt eine Ebene, deren Wirkungen sie kennt
     const rev = []; while(S.pc.deck.length && rev.filter(p => !p.phen).length < 5) rev.push(S.pc.deck.shift()); const pl = rev.filter(p => !p.phen); if(!pl.length){ S.pc.deck.push(...rev); return true; }
     const pick = pl.find(p => planeAuto(p)) || pl[0]; S.pc.deck.unshift(pick); S.pc.deck.push(...shuffle(rev.filter(p => p !== pick))); botLog(`${card.n}: legt ${pick.n} oben auf das Ebenen-Deck`); commit(); return true; }
+  if(/^creatures can't attack you until a player planeswalks$/i.test(t)){ if(S.pc){ S.pc.noAtk = BOT_ID; botLog(`${card.n}: Kreaturen können die KI nicht angreifen, bis ein Spieler die Ebene wechselt`); commit(); } return true; } // Agyrem (Paket F)
   // Paket E (KI verbessern 21.12.2026)
   if(/^put a shadow counter on target creature$/i.test(t)){ const x = ownBest(y => !kwHas(y, "defender") && !kwHas(y, "shadow")); if(x){ x.kwc = [...(x.kwc || []), "shadow"]; botLog(`${card.n}: ${x.n} erhält eine Schatten-Marke`); } return true; } // The Lux Foundation Library
   if(/^prevent all damage that planes named Mount Keralia would deal this game to permanents you control$/i.test(t)){ (S.pc ? (S.pc.keraliaSafe = S.pc.keraliaSafe || []) : []).push(BOT_ID); botLog(`${card.n}: Mount Keralia schadet den bleibenden Karten der KI nicht mehr`); return true; } // Mount Keralia
@@ -20091,7 +20094,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.21-4";
+const APP_VERSION = "2026.12.21-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
