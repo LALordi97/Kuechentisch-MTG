@@ -22,6 +22,7 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   const kr = (n, pw, tg, type = 'Creature — Bear', o = '') => { w.__k = ev('newCard')({n, type, o, mc:'{2}', cmc:2, pw, tg, img:null}); ev('BOT.bf.push(window.__k)'); return w.__k; };
 
   reset(); mine('Riese', 'Creature — Giant', '', '{4}{G}', 5, 5, 5); mine('Elfe', 'Creature — Elf', '{T}: Add {G}.', '{G}', 1, 1, 1);
+  const pcSet = () => ev('PC.quiet = true; S.pc = {on:true, deck:[], cur:planeCard({n:"Test", o:"", type:"Plane — Test"}), rollKey:null, rolls:0, walks:0}');
   const fx = (n, t) => { w.__p = ev('newCard')({...PL[n], img:null}); return W(`planeBotFx(window.__p, ${JSON.stringify(t)})`); };
 
   reset(); const st = mine('Wurm', 'Creature — Wurm', '', '{5}{G}', 6, 6, 6); ev(`S.bf.find(c => c.n === "Wurm").ow = {id:BOT_ID, name:"KI"}`); mine('Elfe', 'Creature — Elf', '', '{G}', 1, 1, 1);
@@ -40,6 +41,12 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   reset(); kr('Dalek', 3, 3, 'Artifact Creature — Dalek'); mine('Bär', 'Creature — Bear', '', '{1}{G}', 2, 3, 3); fx('Dalek Intensive Care', "target Dalek you control deals damage equal to its power to target creature you don't control."); check(ev('S.gy.some(c => c.n === "Bär")'), 'Dalek Intensive Care: Dalek tötet meinen Bären');
   reset(); w.__t = kr('Saproling', 1, 1, 'Token Creature — Saproling'); ev('window.__t.tok = true; window.__t.cmc = 0'); fx('Dalek Intensive Care', 'exile a non-Dalek creature you control. If you do, create a 3/3 black Dalek artifact creature token with menace. It gains haste until end of turn.');
   check(ev('BOT.bf.map(c => c.n).join()').includes('Dalek') && !ev('BOT.bf.some(c => c.n === "Saproling")'), 'Dalek Intensive Care: Saproling gegen Dalek getauscht');
+
+  // Paket E
+  reset(); w.__x = kr('Bär', 2, 2); fx('The Lux Foundation Library', 'put a shadow counter on target creature.'); check(W('kwHas(window.__x, "shadow")') && !ev('canBlock(newCard({n:"Y", type:"Creature — Bear", o:"", pw:2, tg:2, img:null}), window.__x)'), 'The Lux Foundation Library: Schatten-Marke, nicht mehr blockbar');
+  reset(); pcSet(); kr('Elfe', 1, 1); mine('Elfe', 'Creature — Elf', '', '{G}', 1, 1, 1); fx('Mount Keralia', 'prevent all damage that planes named Mount Keralia would deal this game to permanents you control.'); ev('window.__p.c = 2');
+  W(`planeBotFx(window.__p, "Mount Keralia deals damage equal to the number of pressure counters on it to each creature and each planeswalker.")`); check(ev('S.gy.length') === 1 && ev('BOT.bf.length') === 1, 'Mount Keralia: KI geschützt, meine Elfe stirbt');
+  reset(); w.__x = kr('Bär', 2, 2); fx('Velis Vel', 'target creature gains all creature types until end of turn.'); check(W('typeMatch(window.__x, "Goblin") && typeMatch(window.__x, "Elf")') && !W('typeMatch(window.__x, "Equipment")'), 'Velis Vel: alle Kreaturentypen');
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

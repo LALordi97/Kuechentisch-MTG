@@ -33,5 +33,10 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   reset(); dragon('Ancient Copper Dragon'); w.__o = ev('newCard')({n:'Bär', type:'Creature — Bear', o:'', pw:2, tg:2, img:null}); ev('BOT.bf.push(window.__o)'); W('botTrig("dmg", {c:window.__o, much:2, victim:me.id, pid:me.id, first:true, atk:[window.__o]})');
   check(ev('BOT.bf.filter(c => /Treasure/.test(c.n)).length') === 0, 'Ancient Copper Dragon: nur bei eigenem Kampfschaden');
   ev('BOT_D20 = null');
+  // Discover der KI
+  reset(); ev('BOT.library = [newCard({n:"L1", type:"Basic Land — Forest", o:"", img:null}), newCard({n:"Riese", type:"Creature — Giant", o:"", pw:5, tg:5, mc:"{4}{G}", cmc:5, img:null}), newCard({n:"Bär", type:"Creature — Bear", o:"", pw:2, tg:2, mc:"{1}{G}", cmc:2, img:null}), newCard({n:"L2", type:"Basic Land — Forest", o:"", img:null})]');
+  w.__s = ev('newCard')({n:'Quelle', type:'Creature — Dinosaur', o:'When this creature enters, discover 3.', img:null}); check(W('botFx(window.__s, "discover 3", {kind:"enter", pid:BOT_ID})') && ev('BOT.bf.some(c => c.n === "Bär")') && ev('BOT.library.length') === 3, 'Discover 3: Bär gratis ins Spiel, Rest unter die Bibliothek');
+  reset(); ev('BOT.library = [newCard({n:"Blitz", type:"Instant", o:"Lightning Bolt deals 3 damage to any target.", mc:"{R}", cmc:1, img:null})]'); W('botFx(window.__s, "discover 3", {kind:"enter", pid:BOT_ID})'); check(ev('BOT.hand.some(c => c.n === "Blitz")'), 'Discover 3: Spontanzauber auf die Hand');
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
