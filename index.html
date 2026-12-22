@@ -2441,7 +2441,7 @@ function manaUnits(){
     if(isCreature(c) && c.sick && !isLand(c)) return;
     if(botManaOff(c)) return; // KI verbessern (16.12.2026)
     if(DRUM_RE.test(c.o || "") && !isLand(c)){ const x = botDrumTap([...drums, c]); if(!x) return; drums.push(x); } // Springleaf Drum
-    const n = botManaN(c) + (isLand(c) && darkPowerOn() ? 1 : 0) + (isLand(c) && BOT.monarch && manaOf(c) ? BOT.bf.filter(x => REGAL_RE.test(x.o || "")).length : 0); if(!n) return; // Regal Behemoth (Nacht 29.11.2026)
+    const n = botManaN(c) + (isLand(c) && darkPowerOn() ? 1 : 0) + (isLand(c) && BOT.loft === turnKey() ? 1 : 0) /* Selesnya Loft Gardens (22.12.2026) */ + (botManaN(c) > 0 ? planeManaX(c) : 0) /* Eloren Wilds, Fertile Lands (22.12.2026) */ + (isLand(c) && BOT.monarch && manaOf(c) ? BOT.bf.filter(x => REGAL_RE.test(x.o || "")).length : 0); if(!n) return; // Regal Behemoth (Nacht 29.11.2026)
     const cols = srcColors(c);
     for(let i = 0; i < n; i++) units.push({c, cols});
   });
@@ -3677,8 +3677,8 @@ function botTrigText(src, l, kind, ev){
   }
   if(kind === "enter"){
     if(x === src) { m = l.match(/^Whenever this creature or another ([^.]*?)(?: you control)? enters, (.+)$/i); return m && botDescFits(x, m[1].replace(/ or planeswalker$/i, "")) ? m[2] : (m = l.match(/^Whenever an? ([^.,]*?)(?: you control)?( with [^,]+?)? enters(?: the battlefield)?(?: under your control)?, (.+)$/i)) && !/opponent/i.test(m[0].split(" enters")[0]) && botDescFits(x, m[1]) && botWithFits(x, m[2]) ? m[3] : null; }
-    if(!(m = l.match(/^Whenever (?:this creature or another|another|an?) ([^.]*?)( you control| an opponent controls|)( with [^,]+?)? enters(?: the battlefield)?(?: under your control)?( tapped)?, (.+)$/i))) return null;
-    const own = BOT.bf.includes(x); if(/you control/i.test(m[2]) && !own || /opponent/i.test(m[2]) && own || m[4] && !x.tap) return null;
+    if(!(m = l.match(/^Whenever (?:this creature or another|another|an?) ([^.]*?)( you control| an opponent controls|)( with [^,]+?)? enters(?: the battlefield)?(?: under your control)?( tapped| untapped)?, (.+)$/i))) return null;
+    const own = BOT.bf.includes(x); if(/you control/i.test(m[2]) && !own || /opponent/i.test(m[2]) && own || m[4] === " tapped" && !x.tap || m[4] === " untapped" && x.tap) return null; // « untapped»: Charismatic Conqueror (KI verbessern 22.12.2026)
     return botDescFits(x, m[1]) && botWithFits(x, m[3]) ? m[5] : null;
   }
   if(kind === "die"){
@@ -3833,12 +3833,14 @@ function botPumpEot(x, p, t, kw = []){ x.pump = {p:((x.pump && x.pump.p) || 0) +
 function botTokN(n, desc){
   if(!(n > 0) || !BOT || !Array.isArray(BOT.bf)) return n; let k = n;
   BOT.bf.forEach(x => { if(x.fd || x.noAb || !/tokens?/.test(x.o || "")) return; if(/^If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead\.?$/m.test(noReminder(x.o))) k *= 2; else if(/treasure/i.test(desc) && /^If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token\.?$/m.test(noReminder(x.o))) k += 1; });
+  k *= 2 ** planeDbl("tok"); // Selesnya Loft Gardens (Planechase 22.12.2026)
   return Math.min(200, k);
 }
 function botCtrN(n, x){
   if(!(n > 0) || !BOT || !Array.isArray(BOT.bf)) return n; let k = n; const cre = isCreature(x);
   BOT.bf.forEach(y => { if(y.fd || y.noAb || !/that many plus one/.test(y.o || "")) return; const m = noReminder(y.o).match(/^If one or more (?:\+1\/\+1 )?counters would be put on (an artifact or creature|a creature|a permanent|an Army, Goblin, or Orc) you control, that many plus one/m); if(m && (/permanent|artifact/.test(m[1]) || cre && (!/Army/.test(m[1]) || ["Army", "Goblin", "Orc"].some(t => typeMatch(x, t))))) k += 1; });
   BOT.bf.forEach(y => { if(y.fd || y.noAb || !/twice that many/.test(y.o || "")) return; const o = noReminder(y.o); if(cre && /^If one or more \+1\/\+1 counters would be put on a creature you control, twice that many/m.test(o) || /^If an effect would put one or more counters on a permanent you control, it puts twice that many/m.test(o) || /^If you would put one or more counters on a permanent or player, put twice that many/m.test(o)) k *= 2; });
+  k *= 2 ** planeDbl("ctr"); // Selesnya Loft Gardens (Planechase 22.12.2026)
   return Math.min(500, k);
 }
 /* zusätzliches Auslösen: Roaming Throne, Delney, Harmonic Prodigy, Isshin, Drivnod, Veyran, Ancient Greenwarden */
@@ -4250,6 +4252,7 @@ function botFx(src, text, ev, dry){
   else if((m = t.match(/^draw a card\. If you do, discard a card$/i))) t = "draw a card. discard a card"; // Jeskai Ascendancy (Plündern)
   else if((m = t.match(/^discard a card\. If you do, draw (a|two) cards?$/i))){ if(dry) return true; if(!BOT.hand.some(x => !x._imp && (isLand(x) || (x.cmc || 0) > BOT.bf.filter(isLand).length + 2))) return true; t = `discard a card. draw ${m[1]} card${m[1] === "a" ? "" : "s"}`; } // Artist's Talent
   const tx = /^(?:put X [^.]+\. Then draw half X|each creature gets -X)/i.test(t) ? t : botFxText(src, t, ev); if(tx === null) return false; if(!tx) return true; t = tx;
+  if((m = t.match(/^they may tap that permanent\. If they don't, you create (.+)$/i))){ if(dry) return true; botMayTap(src, ev, m[1]); return true; } // Charismatic Conqueror (KI verbessern 22.12.2026)
   if((m = t.match(/^draw a card unless that player pays \{(\d+)\}$/i))){ if(dry) return true; botTax(src, ev.pid, +m[1], 1, "die KI zieht eine Karte", () => { botDraw(1); botLog(`${src.n}: zieht 1`); }); return true; } // Rhystic Study, Mystic Remora, Esper Sentinel
   if(/\b(?:may pay|unless|instead|choose|if you do)\b/i.test(t)) return !dry && botEtbTarget(src, t);
   if(/^(?:(?:look at|reveal) the top \w+ cards of your library\. |sacrifice it\. When you do, |put X [^.]+\. Then draw half X|each creature gets -X)/i.test(t)){ if(!botFx1(src, t, ev, true)) return !dry && botEtbTarget(src, t); if(!dry) botFx1(src, t, ev, false); return true; }
@@ -4418,6 +4421,19 @@ function botOppMayDraw(src){
   const id = botFoes().includes(me.id) ? me.id : botFoes()[0]; if(id == null) return;
   if(id === me.id) queued(async () => { if(await confirmMay({n:`${src.n} (${displayName(BOT_ID)})`, o:""}, "eine Karte ziehen")){ draw(1); act(`zieht eine Karte (${src.n})`); commit(); } });
   else if(isBotId(id)) withBot(id, () => { botDraw(1); botLog(`zieht eine Karte (${src.n})`); });
+}
+/* KI verbessern (22.12.2026): Charismatic Conqueror der KI – «they may tap that permanent. If they don't, you create …»: ich entscheide im Dialog, Mitspieler über «mayTap»,
+   eine andere KI tappt nur Artefakte ohne Kreatur und ohne {T}-Fähigkeit (wie bei meinem Conqueror) */
+function botMayTap(src, ev, desc){
+  const id = BOT_ID, c = ev && ev.c, pid = ev && ev.pid; if(!c || pid == null) return;
+  const k = String(desc).replace(/\.$/, "").match(/^(?:an?|one) (\d+\/\d+ .+?) creature token(?: with (.+))?$/i);
+  const give = () => withBot(id, () => { if(BOT.life <= 0) return; if(k) botTokens(k[1], 1, false, k[2]); botLog(`${src.n}: ${displayName(pid)} tappt ${c.n} nicht – ${k ? `${k[1]}-Token` : desc}`); botScan(); botChanged(); commit(); });
+  const tapped = who => withBot(id, () => { botLog(`${src.n}: ${who} tappt ${c.n}`); botChanged(); });
+  if(pid === me.id) queued(async () => { if(!S.bf.includes(c) || c.tap){ give(); return; }
+    const ok = await confirmMay({n:`${src.n} (${displayName(id)})`, o:""}, `${c.n} tappen (sonst bekommt ${displayName(id)} ${k ? `ein ${k[1]}-Token${k[2] ? ` mit ${k[2]}` : ""}` : "ein Token"})`);
+    if(ok && S.bf.includes(c) && !c.tap){ c.tap = true; act(`tappt ${c.n} (${src.n})`); commit(); tapped(displayName(me.id)); } else give(); });
+  else if(isBotId(pid)){ let ok = false; withBot(pid, () => { const x = BOT.bf.find(y => y.u === c.u); ok = !!x && !x.tap && !isCreature(x) && !/\{T\}/.test(String(x.o || "")); if(ok){ x.tap = true; botChanged(); } }); if(ok) tapped(displayName(pid)); else give(); }
+  else requestOpp(pid, {kind:"mayTap", u:c.u, src:`${src.n} (${displayName(id)})`}, 60000).then(r => { if(r && r.tapped) tapped(displayName(pid)); else give(); });
 }
 function botTax(src, pid, cost, k, what, fn){
   const id = BOT_ID, go = paid => { const left = k - (Math.max(0, Math.min(k, +paid || 0))); if(left > 0) withBot(id, () => { if(BOT.life <= 0) return; BOT_TRIG_D++; try{ fn(left); } finally { BOT_TRIG_D--; } botScan(); botChanged(); commit(); }); else withBot(id, () => botLog(`${src.n}: ${displayName(pid)} zahlt`)); };
@@ -6955,6 +6971,7 @@ const ARBITER_ATK_RE = /^Each opponent who cast a spell this turn can't attack w
 function arbiterOn(re){ return typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.some(x => !x.fd && !x.noAb && re.test(x.o || "")); }
 function arbiterLock(pid, kind){ if(!pid || pid === me.id || isBotId(pid)) return; const re = kind === "atk" ? ARBITER_ATK_RE : ARBITER_CAST_RE; const a = S.bf.find(x => !x.fd && !x.noAb && re.test(x.o || "")); if(!a) return; S.locks = Array.isArray(S.locks) ? S.locks : []; const k = turnKey(); if(S.locks.some(l => l && l.key === k && l.pid === pid && !!l.noAttack === (kind === "atk") && l.src === a.n)) return; S.locks.push(kind === "atk" ? {key:k, noAttack:true, pid, src:a.n} : {key:k, pid, src:a.n}); act(`${a.n}: ${oppByPid(pid)} ${kind === "atk" ? "kann diesen Zug nicht mehr angreifen" : "kann diesen Zug keine Zauber mehr wirken"}`); commit(); }
 function botCastLocked(spell){
+  if(pcOn() && S.pc.noCast === BOT_ID && !isLand(spell)) return true; // Eloren Wilds: ich habe die KI gewählt (Planechase 22.12.2026)
   if(botRuleLocked(spell)) return true; // Deafening Silence, Rule of Law, Voice of Victory … (KI verbessern 17.12.2026)
   if(arbiterOn(ARBITER_CAST_RE) && BOT.atkKey === turnKey()) return true; // Angelic Arbiter
   if([...S.bf, ...archActive()].some(x => !x.fd && /^Each opponent can't cast more than one spell each turn/im.test(x.o || "")) && (OPP_COUNT[`oppCast|${BOT_ID}|${turnKey()}`] || 0) >= 1) return true;
@@ -7839,7 +7856,7 @@ async function planeFetch(onProg){
 function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
-const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
+const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -7911,6 +7928,14 @@ function planeBotFx(card, t){
   if((m = t.match(/^it deals (\d+) damage to each creature$/i))){ const n = +m[1]; myCreatures().filter(y => !kwHas(y, "indestructible") && tough(y) <= archDmg(n, false)).forEach(y => moveCard(y.u, "gy")); botDieAll(BOT.bf.filter(y => isCreature(y) && !kwHas(y, "indestructible") && tough(y) <= n)); botLog(`${card.n}: ${n} Schaden an jede Kreatur`); return true; } // Astral Arena
   if((m = t.match(/^put (three|two|X) \+1\/\+1 counters on target creature you control(?:, where X is (?:the number of artifacts you control|that creature's mana value))?\. It (?:gains first strike until end of turn|becomes a [A-Z][a-z]+ in addition to its other types)$/i)) || (m = t.match(/^put (X) \+1\/\+1 counters on target creature, where X is that creature's mana value$/i))){ // Alesha's Arena, Antarctic Research Base, Feeding Grounds
     const x = ownBest(); if(!x) return true; const n = m[1] === "X" ? (/artifacts/.test(t) ? BOT.bf.filter(y => /\bArtifact\b/.test(y.type || "")).length : (x.cmc || 0)) : nWord(m[1]); botPlus(x, n); if(/first strike/i.test(t)) botPumpEot(x, 0, 0, ["first strike"]); botLog(`${card.n}: ${x.n} erhält ${n} +1/+1-Marke(n)`); return true; }
+  if(/^until end of turn, whenever you tap a land for mana, add one mana of any type that land produced$/i.test(t)){ BOT.loft = turnKey(); botLog(`${card.n}: Länder der KI geben bis Zugende ein Mana mehr`); return true; } // Selesnya Loft Gardens (22.12.2026)
+  if(/^(?:you may )?put a fate counter on target permanent$/i.test(t)){ const fate = Array.isArray(S.fate) ? S.fate : [], x = BOT.bf.filter(y => !y.fd && !isLand(y) && !fate.some(f => f[0] === BOT_ID && f[1] === y.u)).sort((a, b) => threatScore(b) - threatScore(a))[0]; // Norn's Dominion: die beste eigene Nichtland-Karte schützen (22.12.2026)
+    if(x){ S.fate = [...fate, [BOT_ID, x.u]]; botLog(`${card.n}: Schicksalsmarke auf ${x.n}`); commit(); } return true; }
+  if(/^destroy each nonland permanent without a fate counter on it, then remove all fate counters from all permanents$/i.test(t)){ const fate = Array.isArray(S.fate) ? S.fate : [], has = (pid, c) => fate.some(f => f[0] === pid && f[1] === c.u); let n = 0; // Norn's Dominion: die KI wechselt weg (22.12.2026)
+    S.bf.filter(c => !c.fd && !isLand(c) && !has(me.id, c) && !kwHas(c, "indestructible")).forEach(c => { n++; moveCard(c.u, "gy"); });
+    botAlive().forEach(id => withBot(id, () => { const l = BOT.bf.filter(c => !c.fd && !isLand(c) && !has(id, c) && !kwHas(c, "indestructible")); n += l.length; botDieAll(l); botChanged(); }));
+    liveOpps().filter(o => !isBotId(o.id)).forEach(o => (Array.isArray((others[o.id] || {}).bf) ? others[o.id].bf : []).filter(c => c && !c.fd && !isLand(c) && !has(o.id, c)).forEach(c => { n++; hitOpponent(o.id, {kind:"destroy", card:c.u, src:card.n}); }));
+    S.fate = []; botLog(`${card.n}: zerstört ${n} bleibende Karte(n) ohne Schicksalsmarke, alle Schicksalsmarken entfernt`); commit(); return true; }
   if(/^untap each creature you control$/i.test(t)){ BOT.bf.filter(isCreature).forEach(y => { y.tap = false; }); botLog(`${card.n}: enttappt die Kreaturen der KI`); return true; } // Edge of Malacol
   if((m = t.match(/^creatures you control gain (indestructible|flying) until end of turn$/i))) return ownAll(0, 0, [m[1].toLowerCase()]); // Gavony, Ten Wizards Mountain
   if(/^each creature you control gets \+2\/\+2, gains trample, and becomes a Werewolf in addition to its other types until end of turn$/i.test(t)) return ownAll(2, 2, ["trample"]); // Kessig
@@ -8625,7 +8650,7 @@ const DANNY_RE = /^Creatures you control have "Whenever one or more counters are
 const VORINCLEX_HALF_RE = /^If an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down\.?$/m;
 function vorinclexMine(){ return typeof S !== "undefined" && S && Array.isArray(S.bf) ? S.bf.filter(x => !x.fd && !x.noAb && VORINCLEX_RE.test(x.o || "")) : []; }
 /* Doubling Season und Vorinclex für beliebige Marken auf meinen bleibenden Karten (Loyalität usw.) */
-function anyCtrMult(n, c){ n = +n || 0; if(!(n > 0) || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return n; const d = S.bf.filter(x => !x.fd && x !== c && (DSEASON_RE.test(x.o || "") || (!x.noAb && VORINCLEX_RE.test(x.o || "")))); if(!d.length) return n; const r = n * 2 ** d.length; act(`${d.map(x => x.n).join(", ")}: ${r} statt ${n} Marken${c ? ` auf ${c.n}` : ""}`); return r; }
+function anyCtrMult(n, c){ n = +n || 0; if(!(n > 0) || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return n; const d = S.bf.filter(x => !x.fd && x !== c && (DSEASON_RE.test(x.o || "") || (!x.noAb && VORINCLEX_RE.test(x.o || "")))); const pd = planeDbl("ctr"); if(!d.length && !pd) return n; const r = n * 2 ** (d.length + pd); act(`${d.map(x => x.n).concat(pd ? [S.pc.cur.n] : []).join(", ")}: ${r} statt ${n} Marken${c ? ` auf ${c.n}` : ""}`); return r; }
 /* Vorinclex: Gegner (KI) legen nur halb so viele Marken */
 function oppCtrHalf(n, c){ n = +n || 0; if(!(n > 0) || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return n; const v = S.bf.filter(x => !x.fd && !x.noAb && VORINCLEX_HALF_RE.test(x.o || "")); if(!v.length) return n; let r = n; v.forEach(() => { r = Math.floor(r / 2); }); if(typeof botLog === "function") botLog(`${v.map(x => x.n).join(", ")}: ${r} statt ${n} Marken${c ? ` auf ${c.n}` : ""}`); return r; }
 function meCtrPlus(n, kind){ n = +n || 0; if(!(n > 0) || typeof S === "undefined" || !S || !Array.isArray(S.bf)) return n; const w = S.bf.filter(x => !x.fd && !x.noAb && CONSTRICTOR2_RE.test(x.o || "")); const v = vorinclexMine(); if(!w.length && !v.length) return n; const r = (n + w.length) * 2 ** v.length; act(`${[...w, ...v].map(x => x.n).join(", ")}: ${r} statt ${n} ${kind || "Marken"}`); return r; }
@@ -8638,9 +8663,10 @@ function plusCtrN0(c, n, entering){
   const cre = isCreature(c), mods = S.bf.filter(x => !x.fd && !(entering && x === c));
   const plus = mods.filter(x => { if(CONSTRICTOR_RE.test(x.o || "")) return cre || /\bArtifact\b/.test(c.type || ""); const m = String(x.o || "").match(PLUS1_RE); if(m) return cre || m[1].toLowerCase() === "permanent"; const t = String(x.o || "").match(PLUS1_TYPES_RE); return !!t && cre && t[1].split(/,\s*(?:or\s+)?|\s+or\s+/).filter(Boolean).some(ty => typeMatch(c, ty)); });
   const dbl = mods.filter(x => (cre && TWICE_CTR_RE.test(x.o || "")) || DSEASON_RE.test(x.o || "") || (!x.noAb && VORINCLEX_RE.test(x.o || "")));
-  if(!plus.length && !dbl.length) return n;
-  const n0 = n; n += plus.length; n *= 2 ** dbl.length;
-  act(`${[...plus, ...dbl].map(x => x.n).join(", ")}: ${n} statt ${n0} +1/+1-Marke${n0 > 1 ? "n" : ""} auf ${c.n}`);
+  const pd = planeDbl("ctr"), pdN = pd ? Array(pd).fill(0).map(() => S.pc.cur.n) : []; // Selesnya Loft Gardens (22.12.2026)
+  if(!plus.length && !dbl.length && !pd) return n;
+  const n0 = n; n += plus.length; n *= 2 ** (dbl.length + pd);
+  act(`${[...plus, ...dbl].map(x => x.n).concat(pdN).join(", ")}: ${n} statt ${n0} +1/+1-Marke${n0 > 1 ? "n" : ""} auf ${c.n}`);
   return n;
 }
 function putMinusCounters(c, n){
@@ -9325,9 +9351,21 @@ const ZERO_OPT = {cost:0, sac:false, life:0, pain:0};
 /* A Display of My Dark Power: bis zu meinem nächsten Zug gibt jedes Land beim Tappen ein Mana mehr (eines Typs, den es erzeugt hat) */
 const darkPowerOn = () => typeof S !== "undefined" && !!S && !!S.darkPower;
 function manaChoices(c){
-  const r = manaChoices1(c);
-  if(Array.isArray(r) && c && isLand(c) && darkPowerOn() && S.bf && S.bf.includes(c)) return r.map(o => !o.noTap && !o.sac && (o.add || []).length ? {...o, add:[...o.add, o.add[0]], extra:[o.extra, "A Display of My Dark Power +1"].filter(Boolean).join(", ")} : o);
+  let r = manaChoices1(c);
+  if(Array.isArray(r) && c && isLand(c) && darkPowerOn() && S.bf && S.bf.includes(c)) r = r.map(o => !o.noTap && !o.sac && (o.add || []).length ? {...o, add:[...o.add, o.add[0]], extra:[o.extra, "A Display of My Dark Power +1"].filter(Boolean).join(", ")} : o);
+  if(Array.isArray(r) && c && planeManaX(c) && S.bf && S.bf.includes(c)) r = r.map(o => !o.noTap && !o.sac && (o.add || []).length ? {...o, add:[...o.add, o.add[0]], extra:[o.extra, `${S.pc.cur.n} +1`].filter(Boolean).join(", ")} : o); // Eloren Wilds, The Fertile Lands of Saulvinia (Planechase 22.12.2026)
+  if(Array.isArray(r) && c && isLand(c) && loftOn() && S.bf && S.bf.includes(c)) r = r.map(o => !o.noTap && !o.sac && (o.add || []).length ? {...o, add:[...o.add, o.add[0]], extra:[o.extra, "Selesnya Loft Gardens +1"].filter(Boolean).join(", ")} : o); // Planechase (22.12.2026)
   return r;
+}
+/* Planechase (22.12.2026): Selesnya Loft Gardens – Chaos: bis Zugende gibt jedes Land des Würfelnden beim Tappen ein Mana mehr (S.loft bzw. BOT.loft = turnKey());
+   Dauereffekte für alle: Token und Marken verdoppelt (planeDbl in makeTokens, plusCtrN0, anyCtrMult, botTokN, botCtrN) */
+const PLANE_MANA_RE = /^Whenever a player taps an? (permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/im;
+function planeManaX(c){ if(!c || typeof S === "undefined" || !S || !pcOn()) return 0; return planeActive().filter(x => { const m = noReminder(x.o || "").match(PLANE_MANA_RE); return !!m && (m[1] === "permanent" || isLand(c)); }).length; }
+const loftOn = () => typeof S !== "undefined" && !!S && S.loft === turnKey();
+function planeDbl(kind){
+  if(typeof S === "undefined" || !S || !pcOn()) return 0;
+  const re = kind === "tok" ? /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/im : /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/im;
+  return planeActive().filter(x => re.test(noReminder(x.o || ""))).length;
 }
 function manaChoices1(c){
   let r0 = manaChoicesD(c);
@@ -10508,7 +10546,12 @@ function matchStep2(p, src, full, SELF){
   { const LE = /Each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield/i;
     if(/^each player exiles all creature cards from their graveyard(?:, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield)?$/i.test(p) && LE.test(full || p)) return [{t:"livingEnd"}];
     if(/^(?:then )?(?:sacrifices all creatures they control|puts all cards they exiled this way onto the battlefield)$/i.test(p) && LE.test(full || "")) return [{t:"skip"}]; }
-  if(/^put a fate counter on target permanent$/i.test(p)) return [{t:"fateMark"}];
+  if(/^(?:you may )?put a fate counter on target permanent$/i.test(p)) return [{t:"fateMark"}]; // «you may»: Norn's Dominion (Planechase 22.12.2026)
+  // Planechase für mich (22.12.2026): Ebenenwechsel und Chaos als Wirkung, Sanctum of Serra, Eloren Wilds
+  if(/^(?:then )?planeswalk$/i.test(p)) return [{t:"pcWalk"}];
+  if(/^chaos ensues$/i.test(p)) return [{t:"pcChaos"}];
+  if(/^you may have your life total become 20$/i.test(p)) return [{t:"life20"}];
+  if(/^target player can't cast spells until a player planeswalks$/i.test(p)) return [{t:"pcNoCast"}];
   if(/^destroy each nonland permanent without a fate counter on it$/i.test(p)) return [{t:"oStone"}];
   if(/^(?:then )?remove all fate counters from all permanents$/i.test(p)) return [{t:"skip"}];
   // Nacht 11.11.2026: Fallaji Archaeologist, Golos, Field of Ruin
@@ -11265,6 +11308,7 @@ function matchStep2(p, src, full, SELF){
   if(/^(?:when you do, )?put any number of target creature cards with total mana value x or less from graveyards onto the battlefield under your control(?:, where x is the result)?$/i.test(p)) return [{t:"brassReturn"}];
   // A Display of My Dark Power (Archenemy)
   if(/^until your next turn, whenever a player taps a land for mana, that player adds one mana of any type that land produced$/i.test(p)) return [{t:"darkPower"}];
+  if(/^until end of turn, whenever you tap a land for mana, add one mana of any type that land produced$/i.test(p)) return [{t:"loftMana"}]; // Selesnya Loft Gardens (Planechase 22.12.2026)
   // Afterlife from the Loam
   if(/^for each player, choose up to one target creature card in that player's graveyard$/i.test(p) && /Put those cards onto the battlefield under your control\. They're Zombies in addition to their other types/i.test(full || "")) return [{t:"loamAfterlife"}];
   if((/^put those cards onto the battlefield under your control$/i.test(p) || /^they're zombies in addition to their other types$/i.test(p)) && /For each player, choose up to one target creature card in that player's graveyard/i.test(full || "")) return [{t:"skip"}];
@@ -14370,6 +14414,7 @@ async function runSteps(steps, src, ctx = {}){
           else { const r = await requestOpp(e.pid, {kind:"giveFromGy", u:c.u, src:src.n}); act(`${src.n}: ${c.n} aus dem Friedhof von ${oppByPid(e.pid)} ${r && r.ok ? "kommt unter deiner Kontrolle ins Spiel" : "nicht gefunden"}`); } }
         commit(); break;
       }
+      case "loftMana": { S.loft = turnKey(); act(`${src.n}: bis Zugende gibt jedes deiner Länder beim Tappen ein Mana mehr`); break; }
       case "darkPower": { S.darkPower = {key:turnKey(), by:me.id}; act(`${src.n}: bis zu deinem nächsten Zug gibt jedes Land beim Tappen ein Mana mehr (du und die KI)`); toast(`<b>${esc(src.n)}:</b> Länder geben bis zu deinem nächsten Zug ein Mana mehr – bei dir beim Tappen, bei der KI in der Manaplanung. Menschliche Mitspieler zählen das Mana selbst dazu.`, 8000); commit(); break; }
       case "loamAfterlife": {
         const zomb = c => { if(!c) return; if(!/\bZombie\b/.test(c.type || "")) c.type = /—/.test(c.type || "") ? `${c.type} Zombie` : `${c.type || "Creature"} — Zombie`; delete c._ab; };
@@ -17045,6 +17090,12 @@ async function runSteps(steps, src, ctx = {}){
         for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"livingEnd", src:src.n}); if(!r) act(`${src.n}: ${o.name} antwortet nicht – bitte von Hand ausführen`); }
         commit(); break;
       }
+      case "pcWalk": { if(pcOn() && S.pc.deck.length){ act(`${src.n}: Ebenenwechsel`); commit(); await planeswalk(); } break; } // Planechase (22.12.2026)
+      case "pcChaos": { if(!pcOn() || !S.pc.cur || (PC.myChaos || 0) > 1) break; PC.myChaos = (PC.myChaos || 0) + 1; // «chaos ensues» als Wirkung (Norn's Seedcore, Oteclán)
+        try{ act(`${src.n}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:S.pc.cur}); if(planePeekOn()) await planePeek(false); } finally { PC.myChaos--; } break; }
+      case "life20": { if(S.lifeLock || S.life >= 20) break; if(!(await confirmMay(src, `Lebenspunkte auf 20 setzen (jetzt ${S.life})`))) break; act(`${src.n}: Lebenspunkte werden 20 (vorher ${S.life})`); S.life = 20; commit(); break; } // Sanctum of Serra
+      case "pcNoCast": { if(!pcOn()) break; const t = await pickTarget(`${src.n}: welcher Spieler kann keine Zauber wirken, bis jemand die Ebene wechselt?`, "target player", false); if(!t || t.kind !== "player") break; // Eloren Wilds
+        S.pc.noCast = t.pid; act(`${src.n}: ${t.pid === me.id ? "du" : oppByPid(t.pid)} kann keine Zauber wirken, bis ein Spieler die Ebene wechselt`); commit(); break; }
       case "fateMark": {
         const t = await pickTarget(`${src.n}: Schicksalsmarke auf …`, "target permanent", false); if(!t || t.kind !== "card") break;
         S.fate = Array.isArray(S.fate) ? S.fate : []; S.fate.push([t.mine ? me.id : t.pid, t.card.u]);
@@ -17757,7 +17808,7 @@ async function makeTokens(st, src, ctx){
   let n = st.n === "that many" ? (ctx.much ?? 1) : nWord(st.n, ctx);
   if(n == null){ n = await askNumber(`${src.n}: Wie viele Token?`, st.desc); ctx.X = n; }
   if(!n) return;
-  if(!st._mf) { const dbl = S.bf.filter(x => !x.fd && (() => { const m = String(x.o || "").match(TOKEN_DOUBLER_RE); return m && (!m[1] || (/creature/i.test(st.desc || "") && !/^(treasure|food|clue|blood|map|gold|powerstone|incubator)$/i.test(String(st.desc || "").trim()))); })()).length;
+  if(!st._mf) { const dbl = S.bf.filter(x => !x.fd && (() => { const m = String(x.o || "").match(TOKEN_DOUBLER_RE); return m && (!m[1] || (/creature/i.test(st.desc || "") && !/^(treasure|food|clue|blood|map|gold|powerstone|incubator)$/i.test(String(st.desc || "").trim()))); })()).length + planeDbl("tok"); // Selesnya Loft Gardens (22.12.2026)
     if(dbl){ const n0 = n; n *= 2 ** dbl; act(`Token verdoppelt (${dbl}×): ${n0} → ${n}`); } }
   // Academy Manufactor: statt Clue, Food oder Treasure je einen von allen dreien
   if(!st._mf && !st.named && /^(clue|food|treasure)$/i.test(String(st.desc || "").trim()) && S.bf.some(x => !x.fd && MANUFACTOR_RE.test(x.o || ""))){
@@ -20098,7 +20149,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.21-6";
+const APP_VERSION = "2026.12.22-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
