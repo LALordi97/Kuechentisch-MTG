@@ -5995,7 +5995,7 @@ function winsFight(a, b){ // a überlebt und tötet b
 /* Wen greift die KI an? Dich oder eine andere KI – wer am meisten Schaden im Verhältnis zum Leben einsteckt, zuerst wer tödlich getroffen wird */
 function botDefenders(){
   const out = [];
-  if(S.life > 0) out.push({id:me.id, blk:myCreatures(), life:S.life});
+  if(S.life > 0 && !(pcOn() && S.pc.noAtk === me.id)) out.push({id:me.id, blk:myCreatures(), life:S.life}); // Agyrem für mich (Planechase 22.12.2026)
   if(!(typeof archOn === "function" && archOn())) botAlive().filter(id => id !== BOT_ID && !(pcOn() && S.pc.noAtk === id)).forEach(id => out.push({id, blk:BOTS[id].bf.filter(c => isCreature(c) && !c.fd), life:BOTS[id].life})); // Agyrem (21.12.2026)
   return out;
 }
@@ -7856,7 +7856,7 @@ async function planeFetch(onProg){
 function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
-const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
+const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -10550,6 +10550,10 @@ function matchStep2(p, src, full, SELF){
   // Planechase für mich (22.12.2026): Ebenenwechsel und Chaos als Wirkung, Sanctum of Serra, Eloren Wilds
   if(/^(?:then )?planeswalk$/i.test(p)) return [{t:"pcWalk"}];
   if(/^chaos ensues$/i.test(p)) return [{t:"pcChaos"}];
+  if(/^creatures can't attack you until a player planeswalks$/i.test(p)) return [{t:"pcNoAtk"}]; // Agyrem
+  if(/^target land becomes a 4\/4 creature that's still a land$/i.test(p)) return [{t:"murasa"}]; // Murasa
+  if(/^target red, green, or white creature you control gets \+1\/\+1 until end of turn for each land you control$/i.test(p)) return [{t:"xLands"}, {t:"pump", who:"target red, green, or white creature you control", p:"+X", tg:"+X", kw:""}]; // Naya
+  if(/^put a \+1\/\+1 counter on each creature you control of that type$/i.test(p)) return [{t:"ctrChosenType"}]; // Littjara
   if(/^you may have your life total become 20$/i.test(p)) return [{t:"life20"}];
   if(/^target player can't cast spells until a player planeswalks$/i.test(p)) return [{t:"pcNoCast"}];
   if(/^destroy each nonland permanent without a fate counter on it$/i.test(p)) return [{t:"oStone"}];
@@ -11356,7 +11360,7 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^search your library(?: and\/or graveyard)? for (.+?)(?:,|\band\b) (.+)$/i)) || (m = p.match(/^search your library(?: and\/or graveyard)? for (.+)$/i))) return [W({t:"search", what:m[1], rest:m[2] || "", gy:/and\/or graveyard/i.test(p)})];
   if((m = p.match(/^(?:look at|reveal) the top (a|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+) cards? of your library(.*)$/i))) return [W({t:"dig", n:m[1], hint:m[2] ? m[2].trim() : ""})];
   if((m = p.match(/^(scry|surveil) (\d+|x|one|two|three)$/i))) return [W({t:"dig", n:m[2], mode:m[1].toLowerCase()})];
-  if((m = p.match(/^mill (a card|one|two|three|four|five|\d+|x)(?: cards?)?$/i))) return [W({t:"mill", n:m[1] === "a card" ? 1 : m[1]})];
+  if((m = p.match(/^mill (a card|one|two|three|four|five|six|seven|eight|nine|ten|\d+|x)(?: cards?)?$/i))) return [W({t:"mill", n:m[1] === "a card" ? 1 : m[1]})];
   if((m = p.match(/^put the top (a|one|two|three|\d+|x) cards? of your library into your graveyard$/i))) return [W({t:"mill", n:m[1]})];
   if(/^shuffle(?: your library)?$/i.test(p)) return [may ? {t:"shuffle", may:true, text:"die Bibliothek mischen"} : {t:"shuffle"}];
   if((m = p.match(/^put (a|one|two|three|\d+) cards? from your hand on top of your library(?: in any order)?$/i))) return [W({t:"handTop", n:m[1]})];
@@ -17090,6 +17094,14 @@ async function runSteps(steps, src, ctx = {}){
         for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"livingEnd", src:src.n}); if(!r) act(`${src.n}: ${o.name} antwortet nicht – bitte von Hand ausführen`); }
         commit(); break;
       }
+      case "pcNoAtk": { if(!pcOn()) break; S.pc.noAtk = me.id; act(`${src.n}: Kreaturen können dich nicht angreifen, bis ein Spieler die Ebene wechselt`); commit(); break; } // Agyrem (Planechase 22.12.2026)
+      case "murasa": { const t = await pickTarget(`${src.n}: welches Land wird eine 4/4-Kreatur?`, "target land", false); if(!t || t.kind !== "card" || !t.card) break; // Murasa
+        const mk = x => { if(!x || !isLand(x)) return false; if(!isCreature(x)) x.type = "Creature " + x.type; x.pw = 4; x.tg = 4; return true; };
+        if(t.mine){ if(mk(t.card)){ act(`${src.n}: ${t.card.n} wird eine 4/4-Kreatur (bleibt ein Land)`); commit(); } break; }
+        if(isBotId(t.pid)){ let ok = false; withBot(t.pid, () => { ok = mk(BOT.bf.find(x => x.u === t.card.u)); botChanged(); }); if(ok){ act(`${src.n}: ${t.card.n} (${displayName(t.pid)}) wird eine 4/4-Kreatur (bleibt ein Land)`); commit(); } break; }
+        act(`${src.n}: ${t.card.n} (${oppByPid(t.pid)}) wird eine 4/4-Kreatur – bitte am Tisch von ${oppByPid(t.pid)} von Hand`); commit(); break; }
+      case "xLands": { ctx.X = S.bf.filter(isLand).length; break; } // Naya
+      case "ctrChosenType": { const ty = ctx.chosen || src.chosen; if(!ty) break; const l = S.bf.filter(x => isCreature(x) && typeMatch(x, ty)); l.forEach(x => { if(x.cn && x.cn !== "+1/+1") return; x.c = (x.c || 0) + plusCtrN(x, 1); x.cn = "+1/+1"; abilEvent({kind:"countersOn", c:x}); }); act(`${src.n}: +1/+1-Marke auf ${l.length} ${ty}`); commit(); break; } // Littjara
       case "pcWalk": { if(pcOn() && S.pc.deck.length){ act(`${src.n}: Ebenenwechsel`); commit(); await planeswalk(); } break; } // Planechase (22.12.2026)
       case "pcChaos": { if(!pcOn() || !S.pc.cur || (PC.myChaos || 0) > 1) break; PC.myChaos = (PC.myChaos || 0) + 1; // «chaos ensues» als Wirkung (Norn's Seedcore, Oteclán)
         try{ act(`${src.n}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:S.pc.cur}); if(planePeekOn()) await planePeek(false); } finally { PC.myChaos--; } break; }
@@ -20149,7 +20161,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.22-1";
+const APP_VERSION = "2026.12.22-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
