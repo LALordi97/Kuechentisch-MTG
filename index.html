@@ -7811,7 +7811,7 @@ function planeActive(){ return pcOn() && S.pc.cur ? [S.pc.cur] : []; }
 function planeCtrlBot(){ return pcOn() && typeof BOTS !== "undefined" && typeof TURN !== "undefined" && TURN && TURN.active && TURN.active !== me.id && botIds().includes(TURN.active) ? TURN.active : null; }
 function planeMine(){ return pcOn() && !planeCtrlBot() ? planeActive() : []; }
 function planeBot(id){ return pcOn() && planeCtrlBot() === id ? planeActive() : []; }
-const PLANE_ALL_PT_RE = /^All creatures get \+(\d+)\/\+(\d+)(?: and have ([a-z ,]+?))?\.?$/im, PLANE_ALL_KW_RE = /^All creatures (?:are (?:white|blue|black|red|green) and )?have ([a-z ,]+?)\.?$/im, PLANE_MV_RE = /^Each creature with mana value (\d+) or less gets \+(\d+)\/\+(\d+)\.?$/im;
+const PLANE_ALL_PT_RE = /^All creatures get ([+-]\d+)\/([+-]\d+)(?: and have ([a-z ,]+?))?\.?$/im, PLANE_ALL_KW_RE = /^All creatures (?:are (?:white|blue|black|red|green) and )?have ([a-z ,]+?)\.?$/im, PLANE_MV_RE = /^Each creature with mana value (\d+) or less gets \+(\d+)\/\+(\d+)\.?$/im;
 const PLANE_LESS_RE = /^((?:white|blue|black|red|green|colorless|creature|artifact|enchantment|instant|sorcery|planeswalker|legendary)(?: (?:creature|artifact|enchantment))?) spells cost \{(\d+)\} less to cast\.?$/i;
 function planeNoBlock(c){ if(!pcOn() || !c) return false; return planeActive().some(x => { const o = noReminder(x.o || ""); let m; return /^Creatures can't block\.?$/im.test(o) || ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]); }); }
 function planeNoAttack(c){ if(!pcOn() || !c) return false; return planeActive().some(x => { const o = noReminder(x.o || ""); let m; return ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]) || (/^Creatures without flying or islandwalk can't attack\.?$/im.test(o) && !kwHas(c, "flying") && !kwHas(c, "islandwalk") && !/\bislandwalk\b/i.test(c.o || "")); }); }
@@ -10310,7 +10310,8 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^you may put an? ((?:[A-Z][a-z]+, )*[A-Z][a-z]+,? or [A-Z][a-z]+) creature card from your hand onto the battlefield tapped and attacking that opponent$/))) return [{t:"kaalia", types:m[1].split(/,\s*(?:or\s+)?|\s+or\s+/).filter(Boolean)}]; // Kaalia of the Vast
   if(/^until end of turn, gain control of target nonlegendary creature an opponent controls with power less than or equal to the amassed Army's power$/i.test(p)) return [{t:"threaten", who:"target nonlegendary creature an opponent controls", armyPow:true}]; // Grishnákh
   // Nacht 24.11.2026
-  p = p.replace(/^each other player sacrifices a creature of their choice$/i, "each opponent sacrifices a creature of their choice"); // Grave Pact
+  p = p.replace(/^each other player sacrifices (a creature|a nonland permanent) of their choice$/i, "each opponent sacrifices $1 of their choice"); // Grave Pact; Tember City (Planechase 22.12.2026)
+  p = p.replace(/^draw an additional card$/i, "draw a card"); // Panopticon (Planechase 22.12.2026)
   { const self = new RegExp(`^(?:${SELF}|it|this \\w+)$`, "i");
     if((m = p.match(/^(.+?) deals damage equal to the sacrificed creature's power to (any target|target creature|target player|target creature or player)$/i)) && self.test(m[1])) return [{t:"damage", n:"X", who:m[2], xexpr:"the sacrificed creature's power"}]; // Fling
     if((m = p.match(/^(.+?) deals damage to (target player or planeswalker|target player|any target|target creature) equal to (the number of .+)$/i)) && self.test(m[1])) return [{t:"damage", n:"X", who:m[2], xexpr:m[3]}]; } // Goblin War Strike
@@ -17999,6 +18000,8 @@ function interveningIf(text, src, opts){
   const c = m[1].toLowerCase(); let ok = null;
   let k;
   if(/^it isn't a mana ability$/.test(c)) ok = true; // Rings of Brighthearth: Mana-Fähigkeiten lösen gar nicht erst aus
+  else if(/^you have no cards in hand$/.test(c)) ok = S.hand.length === 0; // Academy at Tolaria West (Planechase 22.12.2026)
+  else if(/^there is no monarch$/.test(c)) ok = !S.monarch && !botIds().some(id => botOf(id).monarch) && !Object.entries(others).some(([id, o]) => id !== me.id && o && o.monarch); // Paliano (Planechase 22.12.2026)
   else if(/^it isn't being declared as an attacker$/.test(c)) ok = !(opts && opts.ev && opts.ev.c && ATK_SEEN.has(opts.ev.c.u));
   else if((k = c.match(/^you have exactly (\w+) cards in your hand$/))) ok = S.hand.length === (nWord(k[1]) || NUMW2[k[1]] || +k[1]); // Triskaidekaphile (Nacht 02.12.2026)
   else if(/^an opponent lost life this turn$/.test(c)) ok = liveOpps().some(o => lifeLostThisTurn(o.id) > 0); // Vampire Socialite (Nacht 02.12.2026)
@@ -20161,7 +20164,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.22-2";
+const APP_VERSION = "2026.12.22-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
