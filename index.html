@@ -2398,6 +2398,7 @@ const NECRO_RE = /^Pay 1 life: Exile the top card of your library face down\. Pu
 function botNecro(){ const c = BOT.bf.find(x => !x.fd && !x.noAb && NECRO_RE.test(x.o || "")); if(!c) return; const n = Math.max(0, Math.min(BOT.life - 8, 7 - BOT.hand.filter(x => !x._imp).length, BOT.library.length - 5)); if(!n) return; BOT.life -= n; BOT.hand.push(...BOT.library.splice(0, n)); botLog(`${c.n}: zahlt ${n} Leben und nimmt ${n} Karten auf die Hand (Leben ${BOT.life})`); }
 function srcColors(c){
   { const mo = c && BOT && isLand(c) ? botMoon(c) : ""; if(mo) return [mo]; } // Blood Moon (KI verbessern 17.12.2026)
+  if(c && isLand(c) && planeTruga()) return [...COLORS]; // Truga Jungle (Planechase 22.12.2026)
   if(c.impC && c.impC.length) return c.impC.slice(); // Chrome Mox (KI verbessern 16.12.2026)
   let cols = (c.pm || []).filter(x => COLORS.includes(x) || x === "C");
   if(!cols.length){
@@ -5095,7 +5096,7 @@ const FLASHBACK_MANA_RE = /^Flashback ((?:\{[^}]+\})+)\s*$/m, EMBALM_RE = /^(Emb
 const FB_GRANT1_RE = /^target instant or sorcery card in your graveyard gains flashback until end of turn\. The flashback cost is equal to its mana cost$/i;
 const FB_GRANTALL_RE = /^each instant and sorcery card in your graveyard gains flashback until end of turn\. The flashback cost is equal to its mana cost$/i;
 function botFbUseful(c){ return !!c && !isPermanentType(c) && /\b(Instant|Sorcery)\b/.test(c.type || "") && !!(drawCount(c) || digOf(c) || impulseOf(c) || removalOf(c) || (isDiscard(c) && S.hand.length) || (faceOnly(c) && faceDmg(c) > 0) || tokenSpellOf(c)); }
-function botFbGranted(c){ const g = BOT.fbG; return !!g && g.key === turnKey() && (g.all || (g.u || []).includes(c.u)); }
+function botFbGranted(c){ if(planeOtaria() && c && /\b(Instant|Sorcery)\b/.test(c.type || "")) return true; /* Otaria (Planechase 22.12.2026) */ const g = BOT.fbG; return !!g && g.key === turnKey() && (g.all || (g.u || []).includes(c.u)); }
 function botFbPick(not){ return BOT.gy.filter(c => c !== not && botFbUseful(c) && !botFbGranted(c)).sort((a, b) => (removalOf(b) ? 1 : 0) - (removalOf(a) ? 1 : 0) || (b.cmc || 0) - (a.cmc || 0))[0] || null; }
 function botFbGrant(src, all){
   const k = turnKey(); if(!BOT.fbG || BOT.fbG.key !== k) BOT.fbG = {key:k, all:false, u:[]};
@@ -7856,7 +7857,7 @@ async function planeFetch(onProg){
 function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
-const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
+const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -8756,6 +8757,7 @@ function condFires(cond, src, ev){
   }
   if(ev.kind === "attack"){
     if(/^you attack$/i.test(s)) return ev.first;
+    { const we = s.match(/^(?:you|your team) attacks? with exactly (\w+) creatures$/i); if(we) return !!ev.first && (S.attacking || []).length === (nWord(we[1]) || +we[1] || -1); } // Valor's Reach (Planechase 22.12.2026)
     { const wn = s.match(/^you attack with (\w+) or more creatures$/i); if(wn) return !!ev.first && (S.attacking || []).length >= (nWord(wn[1]) || +wn[1] || 99); } // Twenty-Toed Toad (Nacht 02.12.2026)
     m = s.match(/^(?:a|another|one or more)\s+(.*?)\s*creatures? you control attacks?$/i);
     if(!m) return false;
@@ -9361,6 +9363,8 @@ function manaChoices(c){
    Dauereffekte für alle: Token und Marken verdoppelt (planeDbl in makeTokens, plusCtrN0, anyCtrMult, botTokN, botCtrN) */
 const PLANE_MANA_RE = /^Whenever a player taps an? (permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/im;
 function planeManaX(c){ if(!c || typeof S === "undefined" || !S || !pcOn()) return 0; return planeActive().filter(x => { const m = noReminder(x.o || "").match(PLANE_MANA_RE); return !!m && (m[1] === "permanent" || isLand(c)); }).length; }
+const planeTruga = () => typeof S !== "undefined" && !!S && pcOn() && planeActive().some(x => /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/im.test(noReminder(x.o || ""))); // Truga Jungle
+const planeOtaria = () => typeof S !== "undefined" && !!S && pcOn() && planeActive().some(x => /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/im.test(noReminder(x.o || ""))); // Otaria
 const loftOn = () => typeof S !== "undefined" && !!S && S.loft === turnKey();
 function planeDbl(kind){
   if(typeof S === "undefined" || !S || !pcOn()) return 0;
@@ -9394,6 +9398,7 @@ function manaChoicesD(c){
   if(c && isLand(c) && typeof S !== "undefined" && S.bf && S.bf.includes(c)) S.gy.forEach(g => { const m = String(g.o || "").match(/As long as this card is in your graveyard, lands you control have "(\{T\}: Add [^"]+)"/i); if(m) grants.push(m[1]); });
   if(c && isCreature(c) && typeof S !== "undefined" && S.bf && S.bf.includes(c) && ((c.c || 0) !== 0 || (c.kwc || []).length)) S.bf.forEach(x => { if(x.fd) return; const m = String(x.o || "").match(/Each creature you control with a counter on it has "(\{T\}: Add [^"]+)"/i); if(m) grants.push(m[1]); });
   if(c && c.u && typeof S !== "undefined" && S.bf && S.bf.includes(c)) S.bf.forEach(x => { if(x.eq !== c.u) return; const m = String(x.o || "").match(/(?:Equipped|Enchanted) creature has "(\{T\}: Add [^"]+)"/i); if(m) grants.push(m[1]); });
+  if(c && isLand(c) && planeTruga()) grants.push("{T}: Add one mana of any color."); // Truga Jungle (Planechase 22.12.2026)
   if(!grants.length) return base;
   const extra = grants.flatMap(g => manaChoices0({...newCard({n:c.n, type:"Artifact", o:g}), u:c.u}) || []);
   return [...(base || []), ...extra];
@@ -10551,6 +10556,8 @@ function matchStep2(p, src, full, SELF){
   // Planechase für mich (22.12.2026): Ebenenwechsel und Chaos als Wirkung, Sanctum of Serra, Eloren Wilds
   if(/^(?:then )?planeswalk$/i.test(p)) return [{t:"pcWalk"}];
   if(/^chaos ensues$/i.test(p)) return [{t:"pcChaos"}];
+  if((m = p.match(/^([A-Z][a-z]+)s you control gain haste and get \+X\/\+X until end of turn$/)) && new RegExp(`the number of ${m[1]}s you control\\.?$`).test(String(full || "").trim())) return [{t:"tribePumpX", ty:m[1]}]; // Riptide Island («where X is …» schneidet matchStep ab)
+  if(/^those creatures gain double strike until end of turn$/i.test(p)) return [{t:"atkKw", kw:"Double strike"}]; // Valor's Reach
   if(/^creatures can't attack you until a player planeswalks$/i.test(p)) return [{t:"pcNoAtk"}]; // Agyrem
   if(/^target land becomes a 4\/4 creature that's still a land$/i.test(p)) return [{t:"murasa"}]; // Murasa
   if(/^target red, green, or white creature you control gets \+1\/\+1 until end of turn for each land you control$/i.test(p)) return [{t:"xLands"}, {t:"pump", who:"target red, green, or white creature you control", p:"+X", tg:"+X", kw:""}]; // Naya
@@ -17103,6 +17110,8 @@ async function runSteps(steps, src, ctx = {}){
         act(`${src.n}: ${t.card.n} (${oppByPid(t.pid)}) wird eine 4/4-Kreatur – bitte am Tisch von ${oppByPid(t.pid)} von Hand`); commit(); break; }
       case "xLands": { ctx.X = S.bf.filter(isLand).length; break; } // Naya
       case "ctrChosenType": { const ty = ctx.chosen || src.chosen; if(!ty) break; const l = S.bf.filter(x => isCreature(x) && typeMatch(x, ty)); l.forEach(x => { if(x.cn && x.cn !== "+1/+1") return; x.c = (x.c || 0) + plusCtrN(x, 1); x.cn = "+1/+1"; abilEvent({kind:"countersOn", c:x}); }); act(`${src.n}: +1/+1-Marke auf ${l.length} ${ty}`); commit(); break; } // Littjara
+      case "tribePumpX": { const l = S.bf.filter(x => isCreature(x) && typeMatch(x, st.ty)), n = l.length; l.forEach(x => { x.pump = {p:((x.pump && x.pump.p) || 0) + n, t:((x.pump && x.pump.t) || 0) + n}; x.tkw = [...(x.tkw || []), "Haste"]; }); act(`${src.n}: ${n} ${st.ty} erhalten +${n}/+${n} und Eile bis Zugende`); commit(); break; } // Riptide Island
+      case "atkKw": { const l = S.bf.filter(x => (S.attacking || []).includes(x.u)); l.forEach(x => { x.tkw = [...(x.tkw || []), st.kw]; }); if(l.length) act(`${src.n}: ${l.map(x => x.n).join(", ")} erhalten ${st.kw} bis Zugende`); commit(); break; } // Valor's Reach
       case "pcWalk": { if(pcOn() && S.pc.deck.length){ act(`${src.n}: Ebenenwechsel`); commit(); await planeswalk(); } break; } // Planechase (22.12.2026)
       case "pcChaos": { if(!pcOn() || !S.pc.cur || (PC.myChaos || 0) > 1) break; PC.myChaos = (PC.myChaos || 0) + 1; // «chaos ensues» als Wirkung (Norn's Seedcore, Oteclán)
         try{ act(`${src.n}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:S.pc.cur}); if(planePeekOn()) await planePeek(false); } finally { PC.myChaos--; } break; }
@@ -18861,7 +18870,7 @@ function abilMenuItems(c, zone){
   if(zone === "gy" && !isLand(c) && S.bf.some(x => !x.fd && /Each nonland card in your graveyard has escape/i.test(x.o || ""))){
     items.push({l:`Mit Escape wirken (${c.mc || "{0}"} + drei andere Karten verbannen)`, f:() => queued(() => breachCast(c))});
   }
-  if(zone === "gy" && /\b(Instant|Sorcery)\b/.test(c.type || "") && !abs.some(a => a.kind === "flashback") && (S.fbAll === turnKey() || c.fbKey === turnKey()))
+  if(zone === "gy" && /\b(Instant|Sorcery)\b/.test(c.type || "") && !abs.some(a => a.kind === "flashback") && (S.fbAll === turnKey() || c.fbKey === turnKey() || planeOtaria())) // Otaria (Planechase 22.12.2026)
     abs = [...abs, {kind:"flashback", cost:c.mc || "{0}"}];
   if(zone === "gy"){
     abs.filter(a => a.kind === "flashback").forEach(a => items.push({l:`Mit Flashback wirken (${a.cost})`, f:() => queued(async () => {
@@ -20164,7 +20173,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.22-3";
+const APP_VERSION = "2026.12.22-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
