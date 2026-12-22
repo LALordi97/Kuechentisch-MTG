@@ -7845,6 +7845,7 @@ function planeActive(){ return pcOn() && S.pc.cur ? [S.pc.cur] : []; }
 function planeCtrlBot(){ return pcOn() && typeof BOTS !== "undefined" && typeof TURN !== "undefined" && TURN && TURN.active && TURN.active !== me.id && botIds().includes(TURN.active) ? TURN.active : null; }
 function planeMine(){ return pcOn() && !planeCtrlBot() ? planeActive() : []; }
 function planeBot(id){ return pcOn() && planeCtrlBot() === id ? planeActive() : []; }
+const PLANE_FLY_RE = /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?(?:\nCreatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?)?$/im; // The Zephyr Maze
 const PLANE_ALL_PT_RE = /^All creatures get ([+-]\d+)\/([+-]\d+)(?: and have ([a-z ,]+?))?\.?$/im, PLANE_ALL_KW_RE = /^All creatures (?:are (?:white|blue|black|red|green) and )?have ([a-z ,]+?)\.?$/im, PLANE_MV_RE = /^Each creature with mana value (\d+) or less gets \+(\d+)\/\+(\d+)\.?$/im;
 const PLANE_LESS_RE = /^((?:white|blue|black|red|green|colorless|creature|artifact|enchantment|instant|sorcery|planeswalker|legendary)(?: (?:creature|artifact|enchantment))?) spells cost \{(\d+)\} less to cast\.?$/i;
 function planeNoBlock(c){ if(!pcOn() || !c) return false; return planeActive().some(x => { const o = noReminder(x.o || ""); let m; return /^Creatures can't block\.?$/im.test(o) || ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]); }); }
@@ -7866,7 +7867,8 @@ function planeAllBoost(c){
   const r = {p:0, t:0}; if(!c || !pcOn() || !isCreature(c)) return r;
   planeActive().forEach(x => { const o = noReminder(x.o || ""); let m;
     if((m = o.match(PLANE_ALL_PT_RE))){ r.p += +m[1]; r.t += +m[2]; }
-    if((m = o.match(PLANE_MV_RE)) && (c.cmc || 0) <= +m[1]){ r.p += +m[2]; r.t += +m[3]; } });
+    if((m = o.match(PLANE_MV_RE)) && (c.cmc || 0) <= +m[1]){ r.p += +m[2]; r.t += +m[3]; }
+    if((m = o.match(PLANE_FLY_RE))){ const fly = kwHas(c, "flying"); m[0].split("\n").forEach(l => { const k = l.trim().match(/^Creatures (with|without) flying get ([+-]\d+)\/([+-]\d+)\.?$/i); if(k && (k[1].toLowerCase() === "with") === fly){ r.p += +k[2]; r.t += +k[3]; } }); } }); // The Zephyr Maze (Planechase 22.12.2026)
   return r;
 }
 function planeAllKw(c, k){
@@ -7890,7 +7892,7 @@ async function planeFetch(onProg){
 function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
-const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
+const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -10051,6 +10053,11 @@ function matchStep(p, src, full){
   const ifDid = /^(If you do|When you do),\s*/i.test(p), ifNot = /^If (you|the player|that player|they) (don't|doesn't),\s*/i.test(p);
   p = p.replace(/^(If you do|When you do|If (?:you|the player|that player|they) (?:don't|doesn't)),\s*/i, "");
   const wx = p.match(/,?\s*where X is (.+)$/i); if(wx){ xexpr = wx[1]; p = p.slice(0, wx.index).trim(); }
+  { const f = String(full || ""); // Planechase (22.12.2026): Wirkungen über zwei Sätze – Ketria, The Great Aerie
+    if(/^exile cards from the top of your library until you exile a nonland permanent card$/i.test(p) && /Put that card onto the battlefield or into your hand/i.test(f)) return [{t:"ketriaDig", src:p}];
+    if(/^put that card onto the battlefield or into your hand$/i.test(p) && /until you exile a nonland permanent card\. Put that card/i.test(f)) return [{t:"skip", src:p}];
+    if(/^choose up to one target creature you control and up to one target creature an opponent controls$/i.test(p) && /Each of those creatures deals damage equal to its toughness to the other/i.test(f)) return [{t:"toughFight", src:p}];
+    if(/^each of those creatures deals damage equal to its toughness to the other$/i.test(p) && /up to one target creature an opponent controls\. Each of those/i.test(f)) return [{t:"skip", src:p}]; }
   const res = matchStep2(p, src, full, SELF);
   res.forEach(s => { if(!s.src && s.t !== "manual") s.src = p; if(xexpr) s.xexpr = xexpr; if(ifDid) s.ifDid = true; if(ifNot) s.ifNot = true; });
   return res;
@@ -10589,6 +10596,8 @@ function matchStep2(p, src, full, SELF){
   // Planechase für mich (22.12.2026): Ebenenwechsel und Chaos als Wirkung, Sanctum of Serra, Eloren Wilds
   if(/^(?:then )?planeswalk$/i.test(p)) return [{t:"pcWalk"}];
   if(/^chaos ensues$/i.test(p)) return [{t:"pcChaos"}];
+  if((m = p.match(/^bolster (\d+|X)$/i))) return [{t:"bolster", n:m[1]}]; // The Great Aerie (Planechase 22.12.2026)
+  if((m = p.match(/^put your choice of an? ([a-z ]+?), ([a-z ]+?), or ([a-z ]+?) counter on target creature you control$/i))) return [{t:"kwCtrChoice", ks:[m[1], m[2], m[3]].map(x => x.toLowerCase())}]; // Ketria
   if((m = p.match(/^([A-Z][a-z]+)s you control gain haste and get \+X\/\+X until end of turn$/)) && new RegExp(`the number of ${m[1]}s you control\\.?$`).test(String(full || "").trim())) return [{t:"tribePumpX", ty:m[1]}]; // Riptide Island («where X is …» schneidet matchStep ab)
   if(/^those creatures gain double strike until end of turn$/i.test(p)) return [{t:"atkKw", kw:"Double strike"}]; // Valor's Reach
   if(/^creatures can't attack you until a player planeswalks$/i.test(p)) return [{t:"pcNoAtk"}]; // Agyrem
@@ -17145,6 +17154,21 @@ async function runSteps(steps, src, ctx = {}){
       case "ctrChosenType": { const ty = ctx.chosen || src.chosen; if(!ty) break; const l = S.bf.filter(x => isCreature(x) && typeMatch(x, ty)); l.forEach(x => { if(x.cn && x.cn !== "+1/+1") return; x.c = (x.c || 0) + plusCtrN(x, 1); x.cn = "+1/+1"; abilEvent({kind:"countersOn", c:x}); }); act(`${src.n}: +1/+1-Marke auf ${l.length} ${ty}`); commit(); break; } // Littjara
       case "tribePumpX": { const l = S.bf.filter(x => isCreature(x) && typeMatch(x, st.ty)), n = l.length; l.forEach(x => { x.pump = {p:((x.pump && x.pump.p) || 0) + n, t:((x.pump && x.pump.t) || 0) + n}; x.tkw = [...(x.tkw || []), "Haste"]; }); act(`${src.n}: ${n} ${st.ty} erhalten +${n}/+${n} und Eile bis Zugende`); commit(); break; } // Riptide Island
       case "atkKw": { const l = S.bf.filter(x => (S.attacking || []).includes(x.u)); l.forEach(x => { x.tkw = [...(x.tkw || []), st.kw]; }); if(l.length) act(`${src.n}: ${l.map(x => x.n).join(", ")} erhalten ${st.kw} bis Zugende`); commit(); break; } // Valor's Reach
+      case "bolster": { const n = st.n === "X" ? (ctx.X || 0) : +st.n; const l = S.bf.filter(isCreature); if(!l.length || !(n > 0)) break; const lo = Math.min(...l.map(tough)), cand = l.filter(x => tough(x) === lo); // Bolster: Kreatur mit der geringsten Widerstandskraft (bei Gleichstand wählen)
+        let x = cand[0]; if(cand.length > 1){ const pk = await pickCards(`${src.n}: Bolster ${n} – welche Kreatur?`, cand, 1); if(pk && pk[0]) x = pk[0]; }
+        x.c = (x.cn && x.cn !== "+1/+1" ? 0 : (x.c || 0)) + plusCtrN(x, n); x.cn = "+1/+1"; abilEvent({kind:"countersOn", c:x}); act(`${src.n}: Bolster ${n} auf ${x.n}`); commit(); break; }
+      case "kwCtrChoice": { const t = await pickTarget(`${src.n}: welche eigene Kreatur?`, "target creature you control", false); if(!t || t.kind !== "card" || !t.mine) break;
+        const k = await abilModal(`${src.n}: welche Marke auf ${t.card.n}?`, (box, done) => { const r = document.createElement("div"); r.className = "row"; st.ks.forEach(k => r.append(btn(k[0].toUpperCase() + k.slice(1), () => done(k), "small"))); box.append(r); }); if(!k) break;
+        t.card.kwc = [...(t.card.kwc || []), k]; act(`${src.n}: ${k}-Marke auf ${t.card.n}`); commit(); break; } // Ketria
+      case "ketriaDig": { const i = S.library.findIndex(x => isPermanentType(x) && !isLand(x)); if(i < 0){ act(`${src.n}: keine bleibende Nichtland-Karte in der Bibliothek`); break; }
+        const ex = S.library.slice(0, i + 1), x = ex[i]; ex.forEach(y => moveCard(y.u, "ex"));
+        const bf = await abilModal(`${src.n}: ${x.n}`, (box, done) => { const r = document.createElement("div"); r.className = "row"; r.append(btn("Ins Spiel", () => done(true), "primary"), btn("Auf die Hand", () => done(false), "small")); box.append(r); });
+        moveCard(x.u, bf ? "bf" : "hand"); act(`${src.n}: verbannt ${ex.length} Karte(n), ${x.n} ${bf ? "kommt ins Spiel" : "auf die Hand"}`); commit(); break; } // Ketria
+      case "toughFight": { const a = await pickTarget(`${src.n}: eigene Kreatur (bis zu eine)`, "target creature you control", true); const mine = a && a.kind === "card" && a.mine ? a.card : null; // The Great Aerie
+        const o = await pickTarget(`${src.n}: gegnerische Kreatur (bis zu eine)`, "target creature you don't control", true); const opp = o && o.kind === "card" && !o.mine ? o : null; if(!mine || !opp) break;
+        const ta = tough(mine), tb = isBotId(opp.pid) ? tough(opp.card) : (Number(opp.card.tg) || 0) + (Number(opp.card.c) || 0);
+        hitOpponent(opp.pid, {kind:"damage", amount:ta, card:opp.card.u, src:mine.n}); const r = applyHitToCard(mine, {kind:"damage", amount:tb, src:opp.card.n}, false);
+        act(`${src.n}: ${mine.n} (${ta}) und ${opp.card.n} (${tb}) fügen einander Schaden in Höhe ihrer Widerstandskraft zu${r ? " – " + r : ""}`); commit(); break; }
       case "pcWalk": { if(pcOn() && S.pc.deck.length){ act(`${src.n}: Ebenenwechsel`); commit(); await planeswalk(); } break; } // Planechase (22.12.2026)
       case "pcChaos": { if(!pcOn() || !S.pc.cur || (PC.myChaos || 0) > 1) break; PC.myChaos = (PC.myChaos || 0) + 1; // «chaos ensues» als Wirkung (Norn's Seedcore, Oteclán)
         try{ act(`${src.n}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:S.pc.cur}); if(planePeekOn()) await planePeek(false); } finally { PC.myChaos--; } break; }
@@ -20206,7 +20230,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.22-4";
+const APP_VERSION = "2026.12.22-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
