@@ -7859,7 +7859,7 @@ async function planeFetch(onProg){
 function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
-const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
+const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -10563,6 +10563,7 @@ function matchStep2(p, src, full, SELF){
   // Planechase für mich (22.12.2026): Ebenenwechsel und Chaos als Wirkung, Sanctum of Serra, Eloren Wilds
   if(/^(?:then )?planeswalk$/i.test(p)) return [{t:"pcWalk"}];
   if(/^chaos ensues$/i.test(p)) return [{t:"pcChaos"}];
+  if(/^return up to three target creature cards in your graveyard to the battlefield with a flying counter on each of them$/i.test(p)) return [{t:"phoenixNest"}]; // Phoenix Nest (Planechase 22.12.2026)
   if((m = p.match(/^bolster (\d+|X)$/i))) return [{t:"bolster", n:m[1]}]; // The Great Aerie (Planechase 22.12.2026)
   if((m = p.match(/^put your choice of an? ([a-z ]+?), ([a-z ]+?), or ([a-z ]+?) counter on target creature you control$/i))) return [{t:"kwCtrChoice", ks:[m[1], m[2], m[3]].map(x => x.toLowerCase())}]; // Ketria
   if((m = p.match(/^([A-Z][a-z]+)s you control gain haste and get \+X\/\+X until end of turn$/)) && new RegExp(`the number of ${m[1]}s you control\\.?$`).test(String(full || "").trim())) return [{t:"tribePumpX", ty:m[1]}]; // Riptide Island («where X is …» schneidet matchStep ab)
@@ -12660,6 +12661,7 @@ const KW_ANTHEM_RE = /^Creatures you control get \+(\d+)\/\+(\d+) and have ((?:f
 function tribalKw(c, k){
   if(!c || typeof S === "undefined" || !S || !Array.isArray(S.bf) || !S.bf.includes(c) || !isCreature(c)) return false;
   for(const x of [...S.bf, ...archActive(), ...planeMine()]){ if(x.fd || !x.o) continue; const g = noReminder(x.o).match(KW_ANTHEM_RE); if(g && g[3].split(/,\s*(?:and\s+)?|\s+and\s+/).map(z => z.trim().toLowerCase()).includes(k)) return true; }
+  if(k === "lifelink" && planeMine().some(x => /^Creatures you control with flying have lifelink\.?$/im.test(noReminder(x.o || ""))) && kwHas(c, "flying")) return true; // Phoenix Nest (Planechase 22.12.2026)
   for(const x of [...S.bf, ...planeMine()]){
     if(x.fd || !x.o) continue;
     if(/^Each creature you control has vigilance if it's white, hexproof if it's blue, lifelink if it's black, first strike if it's red, and trample if it's green/im.test(x.o)){ const col = {vigilance:"W", hexproof:"U", lifelink:"B", "first strike":"R", trample:"G"}[k]; if(col && colorsOfMc(c.mc).includes(col)) return true; }
@@ -17136,6 +17138,8 @@ async function runSteps(steps, src, ctx = {}){
         const ta = tough(mine), tb = isBotId(opp.pid) ? tough(opp.card) : (Number(opp.card.tg) || 0) + (Number(opp.card.c) || 0);
         hitOpponent(opp.pid, {kind:"damage", amount:ta, card:opp.card.u, src:mine.n}); const r = applyHitToCard(mine, {kind:"damage", amount:tb, src:opp.card.n}, false);
         act(`${src.n}: ${mine.n} (${ta}) und ${opp.card.n} (${tb}) fügen einander Schaden in Höhe ihrer Widerstandskraft zu${r ? " – " + r : ""}`); commit(); break; }
+      case "phoenixNest": { const l = S.gy.filter(isCreature); if(!l.length) break; const pk = (await pickCards(`${src.n}: bis zu drei Kreaturenkarten aus deinem Friedhof ins Spiel (mit Flugmarke)`, l, 3, {none:"Keine"})) || []; // Phoenix Nest
+        pk.slice(0, 3).forEach(x => { moveCard(x.u, "bf"); if(S.bf.includes(x)) x.kwc = [...(x.kwc || []), "flying"]; }); if(pk.length) act(`${src.n}: ${pk.map(x => x.n).join(", ")} kommen mit Flugmarke ins Spiel`); commit(); break; }
       case "pcWalk": { if(pcOn() && S.pc.deck.length){ act(`${src.n}: Ebenenwechsel`); commit(); await planeswalk(); } break; } // Planechase (22.12.2026)
       case "pcChaos": { if(!pcOn() || !S.pc.cur || (PC.myChaos || 0) > 1) break; PC.myChaos = (PC.myChaos || 0) + 1; // «chaos ensues» als Wirkung (Norn's Seedcore, Oteclán)
         try{ act(`${src.n}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:S.pc.cur}); if(planePeekOn()) await planePeek(false); } finally { PC.myChaos--; } break; }
@@ -20197,7 +20201,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.22-5";
+const APP_VERSION = "2026.12.22-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

@@ -1,0 +1,30 @@
+// Planechase (22.12.2026, Paket 9): Phoenix Nest für mich (Flieger mit Lebensverknüpfung, Chaos: bis zu drei Kreaturen mit Flugmarke zurück)
+const {JSDOM} = require('jsdom'); const fs = require('fs');
+let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
+const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
+const w = dom.window, d = w.document, $ = s => d.querySelector(s), ev = c => w.eval(c);
+w.addEventListener('error', e => console.log('ERR', e.message));
+let fails = 0; const check = (ok, msg) => { console.log((ok ? 'OK     ' : 'FEHLER ') + msg); if(!ok) fails++; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const P = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_planes.json'), 'utf8')).map(([n, type, o]) => [n, {n, type, o, img:null, phen:/Phenomenon/.test(type)}]));
+const open = () => !$('#modal').hidden;
+const click = async t => { const b = [...d.querySelectorAll('#modalBox button')].find(b => b.textContent.trim().startsWith(t)); if(b){ b.click(); await wait(40); } return !!b; };
+(async () => {
+  $('#lName').value = 'Lukas'; $('#lSolo').click(); await wait(30); ev('closeModal()'); ev('LOOK.autoPay = false');
+  ev('startBot("Test", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})))'); ev('injectBot(); commit()'); await wait(30);
+  const drain = async () => { for(let i = 0; i < 8 && open(); i++){ if(!(await click('Weiter')) && !(await click('Ja')) && !(await click('Abbrechen')) && !(await click('Kein')) && !(await click('Nein'))) break; await wait(60); } };
+  ev('PC.quiet = true');
+  const LOFT = P['Selesnya Loft Gardens'];
+  const start = (deck, act = 'me.id') => { w.__d = deck; ev(`S.bf = []; S.hand = []; S.gy = []; S.life = 20; S.pool = emptyPoolObj(); S.library = Array(20).fill(0).map(() => newCard({n:"Swamp", type:"Basic Land — Swamp", o:""})); BOT.bf = []; BOT.hand = []; TURN = {active:${act}, n:5, starter:me.id, phase:2}; pcStart(window.__d)`); };
+  const clickCard = async (name) => { const el = [...d.querySelectorAll('#modalBox .card')].find(e => !name || e.textContent.includes(name)); if(el){ el.click(); await wait(40); } return !!el; };
+  const rollPick = async (fn) => { ev('PC.roll = () => 0'); const pr = ev('planarRoll()'); await wait(300); await fn(); await wait(100); await drain(); const r = await pr; await wait(150); await drain(); return r; };
+  const roll = async f => { ev(`PC.roll = () => ${f}`); const pr = ev('planarRoll()'); await wait(300); await drain(); const r = await pr; await wait(200); await drain(); return r; };
+  w.__p = P['Phoenix Nest']; check(ev('planeAuto(window.__p)'), 'Phoenix Nest gilt als automatisch');
+  start([P['Phoenix Nest'], P['The Fourth Sphere']]); w.__v = ev('newCard')({n:'Vogel', type:'Creature — Bird', o:'Flying', pw:1, tg:1, img:null}); w.__b = ev('newCard')({n:'Bär', type:'Creature — Bear', o:'', pw:2, tg:2, img:null}); ev('S.bf.push(window.__v, window.__b)');
+  check(ev('kwHas(window.__v, "lifelink")') && !ev('kwHas(window.__b, "lifelink")'), 'Phoenix Nest: mein Flieger hat Lebensverknüpfung, der Bär nicht');
+  ev('S.gy = ["Riese", "Elfe", "Ork", "Wolf"].map(n => newCard({n, type:"Creature — Beast", o:"", pw:3, tg:3, img:null}))'); ev('S.bf = []; commit()');
+  await rollPick(async () => { for(const n of ['Riese', 'Elfe', 'Ork']){ await clickCard(n); } await click('OK'); await click('Fertig'); await click('Übernehmen'); });
+  const back = ev('S.bf.filter(c => ["Riese", "Elfe", "Ork", "Wolf"].includes(c.n)).map(c => c.n)');
+  check(back.length >= 1 && back.length <= 3 && ev('S.bf.filter(c => c.n !== "Vogel").every(c => kwHas(c, "flying") && kwHas(c, "haste"))'), `Chaos: ${back.length} Kreatur(en) mit Flugmarke und Eile zurück (${back.join()})`);
+  console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
+})();
