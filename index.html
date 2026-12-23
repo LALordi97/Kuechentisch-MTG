@@ -4266,6 +4266,7 @@ function botFx(src, text, ev, dry){
 let BOT_D20 = null; // Tests: fester W20-Wurf der KI (21.12.2026)
 function botTrigSpecial(src, l, kind, ev){
   let m0;
+  if(kind === "upkeep" && src && src._p && (m0 = String(l).match(/^At the beginning of your upkeep, put an? ([a-z]+) counter on .+?, then .+? deals damage to you equal to the number of \1 counters on it\.?$/i))){ src.cn = src.cn || m0[1].toLowerCase(); src.c = (src.c || 0) + 1; BOT.life -= src.c; botLog(`${src.n}: ${src.c}. ${m0[1]}-Marke, ${src.c} Schaden an der KI`); return true; } // Naar Isle (Planechase 23.12.2026)
   if(kind === "end" && /^At the beginning of your end step, if you gained life this turn, return up to one target creature card with mana value X or less from your graveyard to the battlefield, where X is the amount of life you gained this turn\.?$/i.test(l.replace(/^Infusion — /, ""))){ // Moseo (KI verbessern 20.12.2026)
     const x = botLifeT().up; if(x > 0){ const g = BOT.gy.filter(y => isCreature(y) && (y.cmc || 0) <= x).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(g) botPutBf(src, g, BOT.gy); } return true; }
   if(kind === "end" && /^At the beginning of your end step, if you gained life this turn, surveil 1\. If you put a card with mana value less than or equal to the amount of life you gained this turn into your graveyard this way, put that card into your hand\.?$/i.test(l)){ // Enlightened Confidant
@@ -10598,7 +10599,10 @@ function matchStep2(p, src, full, SELF){
   if(/^(?:then )?planeswalk$/i.test(p)) return [{t:"pcWalk"}];
   if(/^chaos ensues$/i.test(p)) return [{t:"pcChaos"}];
   if(/^return up to three target creature cards in your graveyard to the battlefield with a flying counter on each of them$/i.test(p)) return [{t:"phoenixNest"}]; // Phoenix Nest (Planechase 22.12.2026)
-  if((m = p.match(/^bolster (\d+|X)$/i))) return [{t:"bolster", n:m[1]}]; // The Great Aerie (Planechase 22.12.2026)
+  if((m = p.match(/^bolster (\d+|X)$/i))) return [{t:"bolster", n:m[1]}];
+  if(src && (src._p || /^Plane\b/.test(src.type || "")) && (m = p.match(/^(?:then )?.+? deals damage to you equal to the number of ([a-z]+) counters on it$/i)) && p.toLowerCase().startsWith(String(src.n).toLowerCase()) || src && (src._p || /^Plane\b/.test(src.type || "")) && (m = p.match(/^then (?:.+? )?deals damage to you equal to the number of ([a-z]+) counters on it$/i))) return [{t:"selfCtrDmgMe", k:m[1].toLowerCase()}]; // Naar Isle (Planechase 23.12.2026)
+  if(/^put a divinity counter on target green, white, or blue creature$/i.test(p) && /That creature has indestructible for as long as it has a divinity counter on it/i.test(String(full || ""))) return [{t:"bantDiv"}]; // Bant
+  if(/^that creature has indestructible for as long as it has a divinity counter on it$/i.test(p)) return [{t:"skip"}]; // The Great Aerie (Planechase 22.12.2026)
   if((m = p.match(/^put your choice of an? ([a-z ]+?), ([a-z ]+?), or ([a-z ]+?) counter on target creature you control$/i))) return [{t:"kwCtrChoice", ks:[m[1], m[2], m[3]].map(x => x.toLowerCase())}]; // Ketria
   if((m = p.match(/^([A-Z][a-z]+)s you control gain haste and get \+X\/\+X until end of turn$/)) && new RegExp(`the number of ${m[1]}s you control\\.?$`).test(String(full || "").trim())) return [{t:"tribePumpX", ty:m[1]}]; // Riptide Island («where X is …» schneidet matchStep ab)
   if(/^those creatures gain double strike until end of turn$/i.test(p)) return [{t:"atkKw", kw:"Double strike"}]; // Valor's Reach
@@ -10784,7 +10788,8 @@ function matchStep2(p, src, full, SELF){
       [/^Choose a creature type\. If you control more creatures of that type than each other player, you gain control of all creatures of that type/i, "peerPressure"],
       [/^look at the top card of your library\. If it's a land card, you may put it onto the battlefield tapped\. If you don't put the card onto the battlefield, put it into your hand/i, "risenReef"],
       [/^reveal cards from the top of your library until you reveal a creature card\. Put that card onto the battlefield and the rest on the bottom of your library in a random order/i, "untilCreatureBf"],
-      [/^Reveal cards from the top of your library until you reveal an? (?:instant or sorcery|artifact|land|noncreature|creature) card\. Put that card into your hand and the rest on the bottom of your library in a random order/i, "untilToHand"],
+      [/^reveal the top card of your library\. You may play it without paying its mana cost/i, "qsSea"], // Quicksilver Sea (Planechase 23.12.2026)
+      [/^Reveal cards from the top of your library until you reveal an? (?:instant or sorcery|artifact|land|noncreature|creature|historic) card\. Put that card into your hand and the rest on the bottom of your library in a random order/i, "untilToHand"],
       [/^for each opponent, create a 1\/1 red Goblin creature token that's tapped and attacking that player/i, "ainok"],
       [/^any number of target players each mill two cards\. If you're the monarch, each of those players mills ten cards instead/i, "courtCunning"],
       [/^target opponent mills two cards\. If two nonland cards that share a color were milled this way, repeat this process/i, "tutelage"],
@@ -12615,7 +12620,7 @@ function night28Kw(c, k){
 }
 function night27Kw(c, k){
   if(!c || k !== "indestructible" || typeof S === "undefined" || !S || !Array.isArray(S.bf) || !S.bf.includes(c)) return false;
-  return MYOJIN_RE.test(c.o || "") && (c.divinity || 0) > 0;
+  return (MYOJIN_RE.test(c.o || "") || c.bantDiv) && (c.divinity || 0) > 0; // c.bantDiv: Göttlichkeitsmarke von Bant (Planechase 23.12.2026)
 }
 function night26Kw(c, k){
   if(!c || typeof S === "undefined" || !S || !Array.isArray(S.bf) || !S.bf.includes(c)) return false;
@@ -13770,7 +13775,7 @@ async function runSteps(steps, src, ctx = {}){
         p.forEach(c => { moveCard(c.u, st.dest); if(st.tapped) c.tap = true; if(st.ctr && st.dest === "bf" && S.bf.includes(c)){ if(st.ctr < 0) putMinusCounters(c, -st.ctr); else { c.c = (c.c || 0) + plusCtrN(c, st.ctr); abilEvent({kind:"countersOn", c}); } } act(`holt ${c.n} aus dem Friedhof ${st.dest === "hand" ? "auf die Hand" : "ins Spiel"}${st.ctr ? ` (mit einer ${st.ctr > 0 ? "+1/+1" : "-1/-1"}-Marke)` : ""}`); });
         break;
       }
-      case "selfCounter": { const n = await needX(); if(S.bf.includes(src) && st.kind && !src.cn && !(src.c || 0) && !isCreature(src)) src.cn = st.kind; /* Marken-Art merken, nur bei Nicht-Kreaturen ohne Marken (Nacht 10.12.2026) */ if(S.bf.includes(src)){ src.c = (src.c || 0) + plusCtrN(src, n); act(`${src.n}: +${n} Marke (jetzt ${src.c})`); if(n > 0) abilEvent({kind:"countersOn", c:src}); } break; }
+      case "selfCounter": { const n = await needX(); if(src && src._p && pcOn() && S.pc.cur === src){ if(st.kind && !src.cn) src.cn = st.kind; src.c = (src.c || 0) + n; act(`${src.n}: +${n} ${src.cn || ""}-Marke (jetzt ${src.c})`); commit(); break; } /* Marke auf der Ebene: Naar Isle (Planechase 23.12.2026) */ if(S.bf.includes(src) && st.kind && !src.cn && !(src.c || 0) && !isCreature(src)) src.cn = st.kind; /* Marken-Art merken, nur bei Nicht-Kreaturen ohne Marken (Nacht 10.12.2026) */ if(S.bf.includes(src)){ src.c = (src.c || 0) + plusCtrN(src, n); act(`${src.n}: +${n} Marke (jetzt ${src.c})`); if(n > 0) abilEvent({kind:"countersOn", c:src}); } break; }
       case "itCounter": { const n = await needX(); const c = (st.tok && Array.isArray(ctx.lastTok) && ctx.lastTok[ctx.lastTok.length - 1]) || ctx.last || (ctx.target && ctx.target.mine && ctx.target.card) || (src.scheme && ctx.ev && ctx.ev.c) || null; if(c && S.bf.includes(c)){ c.c = (c.c || 0) + plusCtrN(c, n); act(`${c.n}: +${n} Marke`); if(n > 0) abilEvent({kind:"countersOn", c}); } break; }
       case "allCounter": { const n = await needX(); S.bf.filter(c => isCreature(c) && !(st.other && c === src)).forEach(c => { c.c = (c.c || 0) + plusCtrN(c, n); if(n > 0) abilEvent({kind:"countersOn", c}); }); act(`${src.n}: +${n} Marke auf jede deiner ${st.other ? "anderen " : ""}Kreaturen`); break; }
       case "targetCounter": {
@@ -15772,8 +15777,8 @@ async function runSteps(steps, src, ctx = {}){
         break;
       }
       case "untilToHand": {
-        const what = (String(src.o || "").match(/until you reveal an? (instant or sorcery|artifact|land|noncreature|creature) card\. Put that card into your hand/i) || [, "instant or sorcery"])[1];
-        const f = cardFilter(what); const rest = []; let hit = null;
+        const what = (String(src.o || "").match(/until you reveal an? (instant or sorcery|artifact|land|noncreature|creature|historic) card\. Put that card into your hand/i) || [, "instant or sorcery"])[1];
+        const f = what.toLowerCase() === "historic" ? PLANE_HIST : cardFilter(what), rest = []; let hit = null; // historic: New Argive (Planechase 23.12.2026)
         while(S.library.length){ const c = S.library.shift(); if(f(c)){ hit = c; break; } rest.push(c); }
         S.library.push(...shuffle(rest));
         if(hit){ S.hand.push(hit); act(`${src.n}: deckt ${rest.length + 1} Karte(n) auf und nimmt ${hit.n} auf die Hand`); } else act(`${src.n}: keine passende Karte gefunden`);
@@ -17157,6 +17162,16 @@ async function runSteps(steps, src, ctx = {}){
       case "ctrChosenType": { const ty = ctx.chosen || src.chosen; if(!ty) break; const l = S.bf.filter(x => isCreature(x) && typeMatch(x, ty)); l.forEach(x => { if(x.cn && x.cn !== "+1/+1") return; x.c = (x.c || 0) + plusCtrN(x, 1); x.cn = "+1/+1"; abilEvent({kind:"countersOn", c:x}); }); act(`${src.n}: +1/+1-Marke auf ${l.length} ${ty}`); commit(); break; } // Littjara
       case "tribePumpX": { const l = S.bf.filter(x => isCreature(x) && typeMatch(x, st.ty)), n = l.length; l.forEach(x => { x.pump = {p:((x.pump && x.pump.p) || 0) + n, t:((x.pump && x.pump.t) || 0) + n}; x.tkw = [...(x.tkw || []), "Haste"]; }); act(`${src.n}: ${n} ${st.ty} erhalten +${n}/+${n} und Eile bis Zugende`); commit(); break; } // Riptide Island
       case "atkKw": { const l = S.bf.filter(x => (S.attacking || []).includes(x.u)); l.forEach(x => { x.tkw = [...(x.tkw || []), st.kw]; }); if(l.length) act(`${src.n}: ${l.map(x => x.n).join(", ")} erhalten ${st.kw} bis Zugende`); commit(); break; } // Valor's Reach
+      case "selfCtrDmgMe": { const n = (src.cn === st.k || !src.cn) ? (src.c || 0) : 0; if(n > 0){ S.life -= n; act(`${src.n}: ${n} Schaden an dir (${st.k}-Marken)`); commit(); } break; } // Naar Isle (Planechase 23.12.2026)
+      case "bantDiv": { const t = await pickTarget(`${src.n}: grüne, weisse oder blaue Kreatur`, "target creature", false); if(!t || t.kind !== "card") break; // Bant (Planechase 23.12.2026)
+        if(!["G", "W", "U"].some(k => colorsOfMc(t.card.mc).includes(k))){ act(`${src.n}: ${t.card.n} ist nicht grün, weiss oder blau`); break; }
+        if(t.mine){ t.card.divinity = (t.card.divinity || 0) + 1; t.card.bantDiv = true; }
+        else if(isBotId(t.pid)){ t.card.kw = [...(t.card.kw || []), "Indestructible"]; t.card.divinity = true; botChanged(); }
+        else { act(`${src.n}: Göttlichkeitsmarke auf ${t.card.n} (${displayName(t.pid)}) – bitte dort von Hand: unzerstörbar`); break; }
+        act(`${src.n}: Göttlichkeitsmarke auf ${t.card.n} – unzerstörbar, solange sie liegt`); commit(); break; }
+      case "qsSea": { const t = S.library[0]; if(!t){ act(`${src.n}: Bibliothek leer`); break; } act(`${src.n}: deckt ${t.n} auf`); // Quicksilver Sea (Planechase 23.12.2026)
+        if(await confirmMay(src, isLand(t) ? `${t.n} spielen` : `${t.n} gratis wirken`)){ S.library.shift(); S.hand.push(t); t.payMc = ""; await play(t.u); delete t.payMc; const g = findCard(t.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.library.unshift(t); act(`${src.n}: ${t.n} bleibt oben auf der Bibliothek`); } }
+        commit(); break; }
       case "bolster": { const n = st.n === "X" ? (ctx.X || 0) : +st.n; const l = S.bf.filter(isCreature); if(!l.length || !(n > 0)) break; const lo = Math.min(...l.map(tough)), cand = l.filter(x => tough(x) === lo); // Bolster: Kreatur mit der geringsten Widerstandskraft (bei Gleichstand wählen)
         let x = cand[0]; if(cand.length > 1){ const pk = await pickCards(`${src.n}: Bolster ${n} – welche Kreatur?`, cand, 1); if(pk && pk[0]) x = pk[0]; }
         x.c = (x.cn && x.cn !== "+1/+1" ? 0 : (x.c || 0)) + plusCtrN(x, n); x.cn = "+1/+1"; abilEvent({kind:"countersOn", c:x}); act(`${src.n}: Bolster ${n} auf ${x.n}`); commit(); break; }
@@ -20237,7 +20252,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.23-1";
+const APP_VERSION = "2026.12.23-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
