@@ -10812,7 +10812,9 @@ function matchStep2(p, src, full, SELF){
       [/^reveal the top card of your library\. You may play it without paying its mana cost/i, "qsSea"],
       [/^you may reveal the top card of your library\. If a permanent card is revealed this way, you may put it onto the battlefield\. If you revealed a card but didn't put it onto the battlefield, put it on the bottom of your library/i, "maelstrom"], // The Maelstrom (Planechase 23.12.2026)
       [/^you may sacrifice a creature\. If you do, reveal cards from the top of your library until you reveal a creature card, put that card onto the battlefield, then shuffle all other cards revealed this way into your library/i, "aetherFlues"], // The Aether Flues
-      [/^each player returns all land cards from their graveyard to the battlefield tapped/i, "allLandsBack"], // Inys Haen // Quicksilver Sea (Planechase 23.12.2026)
+      [/^each player returns all land cards from their graveyard to the battlefield tapped/i, "allLandsBack"], // Inys Haen
+      [/^each player may return a blue card from their graveyard to their hand/i, "minamo"], // Minamo (Planechase 23.12.2026)
+      [/^creatures you control that are white, blue, and\/or black become artifacts in addition to their other types until end of turn\. Then each artifact creature you control gains vigilance, menace, and lifelink until end of turn/i, "esper"], // Esper // Quicksilver Sea (Planechase 23.12.2026)
       [/^Reveal cards from the top of your library until you reveal an? (?:instant or sorcery|artifact|land|noncreature|creature|historic) card\. Put that card into your hand and the rest on the bottom of your library in a random order/i, "untilToHand"],
       [/^for each opponent, create a 1\/1 red Goblin creature token that's tapped and attacking that player/i, "ainok"],
       [/^any number of target players each mill two cards\. If you're the monarch, each of those players mills ten cards instead/i, "courtCunning"],
@@ -17206,6 +17208,13 @@ async function runSteps(steps, src, ctx = {}){
         botIds().forEach(id => withBot(id, () => { const l = (BOT.gy || []).filter(isLand); l.forEach(c => { BOT.gy.splice(BOT.gy.indexOf(c), 1); c.tap = true; BOT.bf.push(c); }); if(l.length){ botLog(`${src.n}: ${l.length} Länder aus dem Friedhof getappt ins Spiel`); botChanged(); } }));
         if(liveOpps().some(o => !isBotId(o.id))) act(`${src.n}: die Mitspieler bringen ihre Länder aus dem Friedhof getappt ins Spiel (bitte von Hand)`);
         act(`${src.n}: ${mine.length} Länder aus deinem Friedhof getappt ins Spiel`); commit(); break; }
+      case "minamo": { const blue = c => colorsOfMc(c.mc).includes("U"); // Minamo (Planechase 23.12.2026): jeder Spieler darf eine blaue Karte zurückholen
+        const p = await pickCards(`${src.n}: eine blaue Karte aus deinem Friedhof auf die Hand?`, S.gy.filter(blue), 1, {none:"Keine"}); if(p && p[0]){ moveCard(p[0].u, "hand"); act(`${src.n}: ${p[0].n} zurück auf die Hand`); }
+        botIds().forEach(id => withBot(id, () => { const g = (BOT.gy || []).filter(blue).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0]; if(g){ BOT.gy.splice(BOT.gy.indexOf(g), 1); BOT.hand.push(g); botLog(`${src.n}: ${g.n} zurück auf die Hand`); botChanged(); } }));
+        if(liveOpps().some(o => !isBotId(o.id))) act(`${src.n}: die Mitspieler dürfen je eine blaue Karte aus dem Friedhof zurückholen (bitte von Hand)`);
+        commit(); break; }
+      case "esper": { const l = S.bf.filter(x => isCreature(x) && (/\bArtifact\b/.test(x.type || "") || ["W", "U", "B"].some(k => colorsOfMc(x.mc).includes(k)))); // Esper (Planechase 23.12.2026): Artefakt bis Zugende nur als Hinweis
+        l.forEach(x => { x.tkw = [...(x.tkw || []), "Vigilance", "Menace", "Lifelink"]; }); act(`${src.n}: ${l.length ? l.map(x => x.n).join(", ") + " werden Artefakte und erhalten Wachsamkeit, Bedrohlichkeit und Lebensverknüpfung bis Zugende" : "keine passende Kreatur"}`); commit(); break; }
       case "qsSea": { const t = S.library[0]; if(!t){ act(`${src.n}: Bibliothek leer`); break; } act(`${src.n}: deckt ${t.n} auf`); // Quicksilver Sea (Planechase 23.12.2026)
         if(await confirmMay(src, isLand(t) ? `${t.n} spielen` : `${t.n} gratis wirken`)){ S.library.shift(); S.hand.push(t); t.payMc = ""; await play(t.u); delete t.payMc; const g = findCard(t.u); if(g && g.z === "hand"){ S.hand.splice(g.i, 1); S.library.unshift(t); act(`${src.n}: ${t.n} bleibt oben auf der Bibliothek`); } }
         commit(); break; }
@@ -20289,7 +20298,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.23-3";
+const APP_VERSION = "2026.12.23-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
