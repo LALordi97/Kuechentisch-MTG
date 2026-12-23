@@ -3645,7 +3645,7 @@ function botEtbTarget(c, t){
    Eintreten wird über botScan() erkannt (neue Karten seit dem letzten Aufruf), Sterben in botToZone. Mit Claude als KI aus (dort verrechnet Claude die Auslöser selbst). */
 const BOT_SEEN = new WeakMap(); let BOT_TRIG_D = 0, BOT_DEAD = null, BOT_BID = 1; const BOT_CASTED = new WeakSet(); /* vom letzten Scan an gewirkte Karten (nicht abgeworfen) */ const BOT_TRIG_CNT = {key:"", n:0, once:{}, res:{}};
 const BOT_ABW_RE = /^[A-Z][\w'’ -]{1,40} — (?=(?:When|Whenever|At) )/; // Fähigkeitswort (Landfall —, Magecraft —, Flurry —)
-function botTrigLines(c){ return c.fd || c.noAb || c.phased ? [] : noReminder(String(c.o || "")).split("\n").map(l => l.trim().replace(BOT_ABW_RE, "")).filter(l => /^(?:When|Whenever|At) /.test(l)); }
+function botTrigLines(c){ return c.fd || c.noAb || c.phased ? [] : noReminder(String(c.o || "")).split("\n").map(l => l.trim().replace(BOT_ABW_RE, "")).filter(l => /^(?:When|Whenever|At) /.test(l) && !(c._p && planeEachLine(l))); } // Ebenen-Auslöser für jeden Spieler regelt planeEachBot (23.12.2026)
 function botNorm(c, l){
   l = String(l).replace(/(^|\. )This (?=(?:creature|artifact|enchantment|land|permanent|token|Equipment|Aura|Vehicle|Class|Spacecraft)\b)/g, "$1this "); // Satzanfang (KI verbessern 17.12.2026)
   const w0 = /^Legendary\b/.test(c.type || "") ? String(c.n || "").split(/[ ,]/)[0] : "", short = /^[A-ZÀ-Ý][\wÀ-ÿ'’-]{2,}$/.test(w0) && !/^(?:The|Captain|King|Queen)$/.test(w0) && !new RegExp(`\\b${w0}\\b`).test(c.type || "") ? `|${w0}` : ""; // «Edgar» für Edgar Markov
@@ -4300,7 +4300,7 @@ function botTrigSpecial(src, l, kind, ev){
 function botTrig(kind, ev = {}){
   if(claudeOn() || !BOT || !Array.isArray(BOT.bf) || typeof S === "undefined" || !S || !Array.isArray(S.bf) || BOT.life <= 0 || BOT_TRIG_D > 5) return;
   if(kind === "enter" && ev.c && botEtbOff(ev.c)) return; // Torpor Orb (KI verbessern 17.12.2026)
-  ev.kind = kind; const key = turnKey(); if(BOT_TRIG_CNT.key !== key){ BOT_TRIG_CNT.key = key; BOT_TRIG_CNT.n = 0; BOT_TRIG_CNT.once = {}; BOT_TRIG_CNT.res = {}; } if(BOT_TRIG_CNT.n > (kind === "life" ? 600 : 150)) return; // Schleifen abbrechen
+  ev.kind = kind; planeEachBot(kind, ev); const key = turnKey(); if(BOT_TRIG_CNT.key !== key){ BOT_TRIG_CNT.key = key; BOT_TRIG_CNT.n = 0; BOT_TRIG_CNT.once = {}; BOT_TRIG_CNT.res = {}; } if(BOT_TRIG_CNT.n > (kind === "life" ? 600 : 150)) return; // Schleifen abbrechen
   const srcs = [...BOT.bf, ...(BOT.emb || []), ...planeBot(BOT_ID)]; (BOT_DEAD || []).forEach(c => { if(!srcs.includes(c)) srcs.push(c); }); if((kind === "die" || kind === "leave") && ev.c && ev.own && !srcs.includes(ev.c)) srcs.push(ev.c);
   if(kind === "dmg" && ev.c && BOT.bf.includes(ev.c) && ev.victim && kwHas(ev.c, "trample")){ const qs = BOT.bf.filter(x => !x.fd && !x.noAb && /^Whenever one or more creatures you control with trample deal combat damage to a player, create an X\/X green Dinosaur Beast creature token with trample, where X is the amount of damage those creatures dealt to that player\.?$/m.test(noReminder(x.o || ""))); // Quartzwood Crasher (KI verbessern 20.12.2026): Schaden aller Trampler sammeln, dann ein Token
     if(qs.length){ const id = BOT_ID, key = ev.victim; BOT._qz = BOT._qz || {}; const first = !BOT._qz[key]; BOT._qz[key] = (BOT._qz[key] || 0) + (ev.much || 0); if(first) setTimeout(() => { if(!BOTS[id]) return; withBot(id, () => { const n = (BOT._qz || {})[key] || 0; delete BOT._qz[key]; if(n > 0) qs.filter(q => BOT.bf.includes(q)).forEach(q => { botTokens(`${n}/${n} green Dinosaur Beast`, 1, false, "trample"); botLog(`${q.n}: ${n}/${n} Dinosaurier`); }); botChanged(); commit(); }); }, 0); } }
@@ -7857,9 +7857,43 @@ async function planeFetch(onProg){
   return (PC.cache = out);
 }
 function planeCard(p){ const c = newCard({n:p.n, type:p.type || (p.phen ? "Phenomenon" : "Plane"), o:p.o, mc:"", cmc:0, img:p.img || null}); c._p = {n:p.n, o:p.o, type:p.type, phen:p.phen, img:p.img}; return c; }
+/* Planechase (23.12.2026): Auslöser der Ebene für jeden Spieler («Whenever a player casts …, that player …») – wirken für den, der handelt, egal wessen Zug.
+   Fields of Summer, Coal Hill School, Goldmeadow, Undercity Reaches, Immersturm. Ich: planeEachMine in abilEvent; KI: planeEachBot in botTrig. */
+const PLANE_EACH_RES = [/^Whenever a player casts an? (historic )?spell, that player (may gain \d+ life|gains \d+ life|draws a card|may draw a card)\.?$/i,
+  /^Whenever a land enters, that land's controller creates (an?|one|two|three) (\d+\/\d+ [a-z]+ [A-Z][a-z]+) creature tokens?\.?$/i,
+  /^Whenever a creature deals combat damage to a player, its controller (may draw|draws) a card\.?$/i,
+  /^Whenever a creature enters, that creature's controller may have it deal damage equal to its power to any target of their choice\.?$/i];
+const planeEachLine = l => PLANE_EACH_RES.some(re => re.test(String(l || "").trim()));
+const PLANE_HIST = c => /\b(?:Artifact|Legendary|Saga)\b/.test((c && c.type) || "");
+/* liefert für ein Ereignis die Wirkungen als Text («you may gain 2 life») mit Quelle; mine = Ereignis auf meiner Seite */
+function planeEachFx(kind, c, own){
+  const out = []; if(!pcOn() || !S.pc.cur) return out; const pl = S.pc.cur;
+  noReminder(String(pl.o || "")).split("\n").map(l => l.trim()).forEach(l => { let m;
+    if(kind === "cast" && (m = l.match(PLANE_EACH_RES[0])) && (!m[1] || PLANE_HIST(c))) out.push({src:pl, t:/gain/i.test(m[2]) ? `you ${m[2].replace(/gains/i, "gain")}` : `you ${m[2].replace(/draws/i, "draw")}`});
+    if(kind === "enter" && c && isLand(c) && (m = l.match(PLANE_EACH_RES[1]))) out.push({src:pl, t:`create ${m[1]} ${m[2]} creature token${/^(an?|one)$/i.test(m[1]) ? "" : "s"}`});
+    if(kind === "dmg" && (m = l.match(PLANE_EACH_RES[2]))) out.push({src:pl, t:/may/i.test(m[1]) ? "you may draw a card" : "draw a card"});
+    if(kind === "enter" && c && isCreature(c) && PLANE_EACH_RES[3].test(l)) out.push({src:pl, t:"power", c, may:true}); });
+  return out;
+}
+function planeEachMine(ev){
+  if(!ev || !pcOn() || !S.pc.cur) return;
+  const kind = ev.kind === "cast" && ev.c ? "cast" : ev.kind === "enter" && ev.c && S.bf.includes(ev.c) ? "enter" : ev.kind === "combatDamage" && ev.c && ev.pid && S.bf.includes(ev.c) ? "dmg" : null; if(!kind) return;
+  planeEachFx(kind, ev.c, true).forEach(f => queued(async () => {
+    if(f.t === "power"){ const c = f.c; if(!S.bf.includes(c) || power(c) <= 0) return; if(!(await confirmMay(f.src, `${c.n} fügt einem beliebigen Ziel ${power(c)} Schaden zu`))) return; await runSteps(parseSteps("it deals damage equal to its power to any target", c), c, {}); return; }
+    await runSteps(parseSteps(f.t, f.src), f.src, {}); commit(); }));
+}
+function planeEachBot(kind, ev){
+  if(!pcOn() || !S.pc.cur || !BOT) return;
+  const k = kind === "cast" && ev.pid === BOT_ID && ev.c ? "cast" : kind === "enter" && ev.c && BOT.bf.includes(ev.c) ? "enter" : kind === "dmg" && ev.c && BOT.bf.includes(ev.c) && ev.victim ? "dmg" : null; if(!k) return;
+  planeEachFx(k, ev.c, false).forEach(f => { let ok = false;
+    try{ if(f.t === "power"){ const p = power(f.c); if(p > 0 && BOT.bf.includes(f.c)) ok = botFx(f.c, `this creature deals ${p} damage to any target`, {kind:"enter", pid:BOT_ID}); else ok = true; }
+      else if(/draw a card/.test(f.t) && BOT.library.length < 6) ok = true;
+      else ok = botFx(f.src, f.t.replace(/^you may /, "you "), {kind, pid:BOT_ID}); }catch(e){ console.error(e); }
+    if(ok) botLog(`${f.src.n}: ${f.t === "power" ? `${f.c.n} fügt ${power(f.c)} Schaden zu` : f.t}`); else botLog(`${f.src.n}: «${f.t}» bitte von Hand ausführen`); });
+}
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
-const PLANE_STATIC_OK = [PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
+const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -18396,6 +18430,7 @@ function abilEvent(ev, extraSrc){
   if(ev && (ev.kind === "oppCast" || ev.kind === "oppDraw") && ev.pid && ev.nth == null){ const k = `${ev.kind}|${ev.pid}|${turnKey()}`; OPP_COUNT[k] = (OPP_COUNT[k] || 0) + 1; ev.nth = OPP_COUNT[k]; }
   botsWatch(ev); // Auslöser der KI auf meine Aktionen (KI verbessern 16.12.2026)
   if(!abilAuto()) return;
+  planeEachMine(ev); // Planechase (23.12.2026): Ebenen-Auslöser für jeden Spieler
   const srcs = S.bf.filter(c => !c.fd);
   if(Array.isArray(S.emblems) && S.emblems.some(e => e.eot && e.eot !== turnKey())) S.emblems = S.emblems.filter(e => !e.eot || e.eot === turnKey());
   (Array.isArray(S.emblems) ? S.emblems : []).forEach(e => srcs.push(e));
@@ -18405,6 +18440,7 @@ function abilEvent(ev, extraSrc){
   const fire = [];
   srcs.forEach(src => parseAbilities(src).forEach(ab => {
     if(ab.kind !== "trig") return;
+    if(src._p && planeEachLine(ab.line || ab.text)) return; // regelt planeEachMine
     if(trigMatches(ab, src, ev)) fire.push({src, ab});
   }));
   // Eminence: wirkt auch aus der Kommandozone (Nacht 23.11.2026)
@@ -20201,7 +20237,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.22-6";
+const APP_VERSION = "2026.12.23-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
