@@ -6505,14 +6505,14 @@ function computeCombat(attackers, blocks){
     const bp = fogged(b) ? 0 : archDmg(power(b), S.bf.includes(b)); // Nacht 05.12.2026
     if(!S.bf.includes(b)) noteExcess(b, ap, a); if(!S.bf.includes(a)) noteExcess(a, bp, b); // Rith (Nacht 08.12.2026)
     const aFirst = kwHas(a, "first strike") || kwHas(a, "double strike") || stingFS(a, b), bFirst = kwHas(b, "first strike") || kwHas(b, "double strike") || stingFS(b, a);
-    const lethalTo = (src, d, tgt) => (d = templeCap(tgt, d)) > 0 && !bloatflyOn(tgt) && (!kwHas(tgt, "indestructible") || (inf(src) && d >= tough(tgt))) && !(isCreature(tgt) && S.bf.includes(tgt) && myCreaturesShielded(tgt)) && (d >= tough(tgt) || kwHas(src, "deathtouch"));
+    const lethalTo = (src, d, tgt) => (d = templeCap(tgt, d)) > 0 && !bloatflyOn(tgt) && (!kwHas(tgt, "indestructible") || ((inf(src) || kwHas(src, "wither")) && d >= tough(tgt))) && !(isCreature(tgt) && S.bf.includes(tgt) && myCreaturesShielded(tgt)) && (d >= tough(tgt) || kwHas(src, "deathtouch"));
     let bDies = false, aDies = false;
     if(aFirst && !bFirst){ bDies = lethalTo(a, ap, b); if(!bDies) aDies = lethalTo(b, bp, a); }
     else if(bFirst && !aFirst){ aDies = lethalTo(b, bp, a); if(!aDies) bDies = lethalTo(a, ap, b); }
     else { bDies = lethalTo(a, ap, b); aDies = lethalTo(b, bp, a); }
     if(kwHas(a, "trample") && ap > tough(b)){ if(inf(a)){ infP += ap - tough(b); if(a.cmdr) cmdDmg += ap - tough(b); hits.push({a, amount:ap - tough(b), infect:true}); } else { dmg += ap - tough(b); if(a.cmdr) cmdDmg += ap - tough(b); hits.push({a, amount:ap - tough(b)}); } }
     { const aDeals = !(bFirst && !aFirst && aDies), bDeals = !(aFirst && !bFirst && bDies); // Infect: überlebende Kreaturen behalten -1/-1-Marken
-      const wear = (src, d, tgt) => { d = templeCap(tgt, d); if(inf(src) && d > 0 && !bloatflyOn(tgt) && !(S.bf.includes(tgt) && myCreaturesShielded(tgt))) infCtr.push({c:tgt, n:d}); }; if(!bDies && aDeals) wear(a, ap, b); if(!aDies && bDeals) wear(b, bp, a); }
+      const wear = (src, d, tgt) => { d = templeCap(tgt, d); if((inf(src) || kwHas(src, "wither")) && d > 0 /* Wither wie Infect an Kreaturen (Raven's Run, 23.12.2026) */ && !bloatflyOn(tgt) && !(S.bf.includes(tgt) && myCreaturesShielded(tgt))) infCtr.push({c:tgt, n:d}); }; if(!bDies && aDeals) wear(a, ap, b); if(!aDies && bDeals) wear(b, bp, a); }
     lines.push(`${a.n} wird von ${b.n} geblockt${bDies ? ", " + b.n + " stirbt" : ""}${aDies ? ", " + a.n + " stirbt" : ""}`);
     if(aDies) deadA.push(a); if(bDies) deadB.push(b);
     if(ap > 0 && !(bFirst && !aFirst && aDies)){ links.push({c:a, n:templeCap(b, ap)}); dealt.push({c:b, n:templeCap(b, ap)}); } if(bp > 0 && !(aFirst && !bFirst && bDies)){ links.push({c:b, n:templeCap(a, bp)}); dealt.push({c:a, n:templeCap(a, bp)}); }
@@ -6520,7 +6520,7 @@ function computeCombat(attackers, blocks){
   const poison = hits.reduce((t, h) => t + (h.amount > 0 ? toxicN(h.a) : 0), 0) + infP; // Toxic (Nacht 03.12.2026), Infect (Nacht 04.12.2026)
   if(dmg > 0 && attackers.length && S.bf.includes(attackers[0])){ const k = bloodletterK(); if(k){ lines.push(`Bloodletter of Aclazotz: ${dmg} → ${dmg * 2 ** k} Lebensverlust`); dmg *= 2 ** k; } }
   if(poison) lines.push(`${poison} Giftmarke${poison > 1 ? "n" : ""} (${infP ? (infP < poison ? "Infect, Toxic" : "Infect") : "Toxic"})`);
-  infCtr.forEach(x => lines.push(`${x.c.n} bekommt ${x.n} -1/-1-Marke${x.n > 1 ? "n" : ""} (Infect)`));
+  infCtr.forEach(x => lines.push(`${x.c.n} bekommt ${x.n} -1/-1-Marke${x.n > 1 ? "n" : ""} (Infect/Wither)`));
   return {lines, dmg, gain, cmdDmg, deadA, deadB, hits, poison, links, dealt, to1, infP, infCtr};
 }
 /* Nacht 05.12.2026: «Whenever enchanted creature deals damage, you gain that much life.» (Spirit Link, Armadillo Cloak) – der Beherrscher der Aura erhält das Leben */
@@ -10813,7 +10813,8 @@ function matchStep2(p, src, full, SELF){
       [/^you may reveal the top card of your library\. If a permanent card is revealed this way, you may put it onto the battlefield\. If you revealed a card but didn't put it onto the battlefield, put it on the bottom of your library/i, "maelstrom"], // The Maelstrom (Planechase 23.12.2026)
       [/^you may sacrifice a creature\. If you do, reveal cards from the top of your library until you reveal a creature card, put that card onto the battlefield, then shuffle all other cards revealed this way into your library/i, "aetherFlues"], // The Aether Flues
       [/^each player returns all land cards from their graveyard to the battlefield tapped/i, "allLandsBack"], // Inys Haen
-      [/^each player may return a blue card from their graveyard to their hand/i, "minamo"], // Minamo (Planechase 23.12.2026)
+      [/^each player may return a blue card from their graveyard to their hand/i, "minamo"],
+      [/^put a -1\/-1 counter on target creature, two -1\/-1 counters on another target creature, and three -1\/-1 counters on a third target creature/i, "ravensRun"], // Raven's Run (Planechase 23.12.2026) // Minamo (Planechase 23.12.2026)
       [/^creatures you control that are white, blue, and\/or black become artifacts in addition to their other types until end of turn\. Then each artifact creature you control gains vigilance, menace, and lifelink until end of turn/i, "esper"], // Esper // Quicksilver Sea (Planechase 23.12.2026)
       [/^Reveal cards from the top of your library until you reveal an? (?:instant or sorcery|artifact|land|noncreature|creature|historic) card\. Put that card into your hand and the rest on the bottom of your library in a random order/i, "untilToHand"],
       [/^for each opponent, create a 1\/1 red Goblin creature token that's tapped and attacking that player/i, "ainok"],
@@ -17208,6 +17209,10 @@ async function runSteps(steps, src, ctx = {}){
         botIds().forEach(id => withBot(id, () => { const l = (BOT.gy || []).filter(isLand); l.forEach(c => { BOT.gy.splice(BOT.gy.indexOf(c), 1); c.tap = true; BOT.bf.push(c); }); if(l.length){ botLog(`${src.n}: ${l.length} Länder aus dem Friedhof getappt ins Spiel`); botChanged(); } }));
         if(liveOpps().some(o => !isBotId(o.id))) act(`${src.n}: die Mitspieler bringen ihre Länder aus dem Friedhof getappt ins Spiel (bitte von Hand)`);
         act(`${src.n}: ${mine.length} Länder aus deinem Friedhof getappt ins Spiel`); commit(); break; }
+      case "ravensRun": { const ts = []; // Raven's Run (Planechase 23.12.2026): drei verschiedene Ziele, 1/2/3 -1/-1-Marken
+        for(let k = 1; k <= 3; k++){ let t = null; for(let tr = 0; tr < 3 && !t; tr++){ const x = await pickTarget(`${src.n}: ${k} -1/-1-Marke(n) auf ${k === 1 ? "eine" : k === 2 ? "eine andere" : "eine dritte"} Kreatur`, "target creature", false); if(!x || x.kind !== "card") break; if(ts.some(y => y.card === x.card)){ toast("Bitte eine andere Kreatur wählen."); continue; } t = x; } if(!t) break; ts.push({...t, n:k}); }
+        ts.forEach(t => { if(t.mine){ const r = applyHitToCard(t.card, {kind:"minus", amount:t.n, src:src.n}, false); act(`${src.n}: ${t.n} -1/-1-Marke(n) auf ${t.card.n}${r ? " – " + r : ""}`); } else { hitOpponent(t.pid, {kind:"minus", amount:t.n, card:t.card.u, src:src.n}); act(`${src.n}: ${t.n} -1/-1-Marke(n) auf ${t.card.n} von ${oppByPid(t.pid)}`); } });
+        commit(); break; }
       case "minamo": { const blue = c => colorsOfMc(c.mc).includes("U"); // Minamo (Planechase 23.12.2026): jeder Spieler darf eine blaue Karte zurückholen
         const p = await pickCards(`${src.n}: eine blaue Karte aus deinem Friedhof auf die Hand?`, S.gy.filter(blue), 1, {none:"Keine"}); if(p && p[0]){ moveCard(p[0].u, "hand"); act(`${src.n}: ${p[0].n} zurück auf die Hand`); }
         botIds().forEach(id => withBot(id, () => { const g = (BOT.gy || []).filter(blue).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0]; if(g){ BOT.gy.splice(BOT.gy.indexOf(g), 1); BOT.hand.push(g); botLog(`${src.n}: ${g.n} zurück auf die Hand`); botChanged(); } }));
