@@ -6741,6 +6741,7 @@ function openAttackDialog(preTarget){
 async function declareAttack(chosen, def){
   const attackers = S.bf.filter(c => chosen.has(c.u)); if(!attackers.length) return;
   if(pcOn() && S.pc.noAtk && [...chosen.values()].includes(S.pc.noAtk)){ toast(`<b>Agyrem:</b> Kreaturen können ${esc(displayName(S.pc.noAtk))} nicht angreifen, bis ein Spieler die Ebene wechselt.`); return; } // KI verbessern (21.12.2026)
+  if(planePrahv(PLANE_PRAHV_ATK_RE, planeMine()) && spellsThisTurn() > 0){ toast(`<b>Prahv:</b> du hast diesen Zug einen Zauber gewirkt und kannst nicht mit Kreaturen angreifen.`); return; } // Planechase 24.12.2026
   { const al = attackers.length > 1 && attackers.find(c => !c.noAb && ALONE_RE.test(noReminder(c.o || ""))); if(al){ toast(`<b>${esc(al.n)}</b> kann nur allein angreifen.`); return; } } // Master of Cruelties (Nacht 05.12.2026)
   attackers.forEach(c => { if(!kwHas(c, "vigilance")){ c.tap = true; tapEvent(c); } });
   closeModal();
@@ -6980,10 +6981,12 @@ function botCastLocked(spell){
   if(pcOn() && S.pc.noCast === BOT_ID && !isLand(spell)) return true; // Eloren Wilds: ich habe die KI gewählt (Planechase 22.12.2026)
   if(botRuleLocked(spell)) return true; // Deafening Silence, Rule of Law, Voice of Victory … (KI verbessern 17.12.2026)
   if(arbiterOn(ARBITER_CAST_RE) && BOT.atkKey === turnKey()) return true; // Angelic Arbiter
+  if(!isLand(spell) && BOT.atkKey === turnKey() && planePrahv(PLANE_PRAHV_CAST_RE, planeBot(BOT_ID))) return true; // Prahv (Planechase 24.12.2026)
   if([...S.bf, ...archActive()].some(x => !x.fd && /^Each opponent can't cast more than one spell each turn/im.test(x.o || "")) && (OPP_COUNT[`oppCast|${BOT_ID}|${turnKey()}`] || 0) >= 1) return true;
   return (Array.isArray(S.locks) ? S.locks : []).some(l => l && (l.key === turnKey() || l.untilNext) && !l.noAttack && !l.noBlockNoFly && !l.noBlockCol && (!l.pid || l.pid === BOT_ID) && (!l.noncreature || !isCreature(spell)) && (!l.creature || isCreature(spell)));
 }
 function botAttackLocked(){
+  if(planePrahv(PLANE_PRAHV_ATK_RE, planeBot(BOT_ID)) && (OPP_COUNT[`oppCast|${BOT_ID}|${turnKey()}`] || 0) >= 1) return {src:"Prahv", noAttack:true}; // Planechase 24.12.2026
   if(arbiterOn(ARBITER_ATK_RE) && (OPP_COUNT[`oppCast|${BOT_ID}|${turnKey()}`] || 0) >= 1){ const a = S.bf.find(x => !x.fd && ARBITER_ATK_RE.test(x.o || "")); return {src:a ? a.n : "Angelic Arbiter", noAttack:true}; } // Angelic Arbiter (Nacht 06.12.2026)
   { const b = archActive().find(x => x.chosenPid === BOT_ID && /^Creatures the chosen player controls can't attack you/im.test(x.o || "")); if(b) return {src:b.n, noAttack:true}; }
   return (Array.isArray(S.locks) ? S.locks : []).find(l => l && l.noAttack && l.untilNext && l.pid === BOT_ID) || null;
@@ -7845,6 +7848,8 @@ async function planePeek(bot){
 }
 const planePeekOn = () => pcOn() && !!S.pc.cur && noReminder(S.pc.cur.o || "").split("\n").some(l => PLANE_PEEK_RE.test(l.trim()));
 /* Velis Vel (Planechase 24.12.2026): +1/+1 je andere Kreatur im Spiel (alle Spieler am Tisch), die mindestens einen Kreaturentyp mit ihr teilt; Wechselbalg teilt alle */
+const PLANE_PRAHV_ATK_RE = /^If you cast a spell this turn, you can't attack with creatures\.?$/im, PLANE_PRAHV_CAST_RE = /^If you attacked with creatures this turn, you can't cast spells\.?$/im; // Prahv (Planechase 24.12.2026): gilt für den Spieler am Zug
+const planePrahv = (re, l) => l.some(x => re.test(noReminder(x.o || "")));
 const PLANE_GRANT_RE = /^All creatures have "(\{R\}: This creature gets \+1\/\+0 until end of turn\.)"\.?$/m; // Shiv (Planechase 24.12.2026), über grantedActs
 const PLANE_GRIXIS_RE = /^Blue, black, and\/or red creature cards in your graveyard have unearth\. The unearth cost is equal to the card's mana cost\.?$/im, PLANE_NAKTAMUN_RE = /^Each creature card in your graveyard has embalm\. Its embalm cost is equal to its mana cost\.?$/im, PLANE_STORMCAGE_RE = /^Each creature card in your graveyard has escape\. The escape cost is equal to the card's mana cost plus exile three other cards from your graveyard\.?$/im;
 const PLANE_VELIS_RE = /^Each creature gets \+1\/\+1 for each other creature on the battlefield that shares at least one creature type with it\.?$/im;
@@ -7935,7 +7940,7 @@ function planeEachBot(kind, ev){
 }
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
-const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_GRANT_RE, PLANE_GRIXIS_RE, PLANE_NAKTAMUN_RE, PLANE_STORMCAGE_RE, PLANE_VELIS_RE, PLANE_REBOUND_RE, PLANE_EON_RE, PLANE_BOUGHS_RE, PLANE_MALACOL_RE, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
+const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_PRAHV_ATK_RE, PLANE_PRAHV_CAST_RE, PLANE_GRANT_RE, PLANE_GRIXIS_RE, PLANE_NAKTAMUN_RE, PLANE_STORMCAGE_RE, PLANE_VELIS_RE, PLANE_REBOUND_RE, PLANE_EON_RE, PLANE_BOUGHS_RE, PLANE_MALACOL_RE, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i];
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -18475,6 +18480,7 @@ async function castCosts(c){
 async function castWarn(c, zone){
   const why = [];
   if(S.castLock && S.castLock.key === turnKey() && !isLand(c)) why.push(`${S.castLock.src}: diesen Zug darfst du keine ${S.castLock.all ? "" : "weiteren "}Zauber wirken`); // Conduit of Worlds (Nacht 08.12.2026)
+  if(!isLand(c) && S.attackKey === turnKey() && planePrahv(PLANE_PRAHV_CAST_RE, planeMine())) why.push("Prahv: du hast diesen Zug mit Kreaturen angegriffen und kannst keine Zauber wirken"); // Planechase 24.12.2026
   if(pcOn() && S.pc.noCast === me.id && !isLand(c)) why.push("Eloren Wilds: du kannst keine Zauber wirken, bis ein Spieler die Ebene wechselt"); // KI verbessern (21.12.2026)
   if((zone === "gy" || zone === "library") && runestoneOn()) why.push("Weathered Runestone: keine Zauber aus Friedhof oder Bibliothek");
   if(gravestoneOn() && GY_TARGET_RE.test(c.o || "")) why.push("Silent Gravestone: Karten in Friedhöfen können nicht Ziel sein");
@@ -20360,7 +20366,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.24-3";
+const APP_VERSION = "2026.12.24-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
