@@ -4284,6 +4284,8 @@ function botTrigSpecial(src, l, kind, ev){
   if(kind === "leave" && ev.c === src && /^When this creature leaves the battlefield, target opponent loses life equal to its power\.?$/i.test(l)){ const n = Math.max(0, ev.p || 0), id = botFoe(); if(n && id){ botHurt(id, n, src, true); } return true; } // Rapacious Guest (KI verbessern 20.12.2026)
   if(kind === "die" && src && src._p && ev.c && ev.cre && /^Whenever an Angel dies, its controller chooses up to one target noncreature permanent\. Destroy it\.?$/i.test(String(l).replace(/^[^—]{1,40} — /, ""))){ // Jace's Capenna im Zug der KI (Planechase 25.12.2026)
     if(ev.own && typeMatch(ev.c, "Angel")) botAeResolve(src, {kind:"destroy", n:1, fits:x => !isCreature(x)}); return true; }
+  if(kind === "die" && src && src._p && ev.c && ev.cre && /^Whenever a creature dies, its controller distributes a number of \+1\/\+1 counters equal to its power among any number of target creatures they control\.?$/i.test(String(l))){ // Grand Ossuary im Zug der KI (Planechase 25.12.2026)
+    if(ev.own){ const n = Math.max(0, ev.p || 0), x = BOT.bf.filter(isCreature).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(n && x){ botPlus(x, n); botLog(`${src.n}: ${x.n} erhält ${n} +1/+1-Marke(n)`); } } return true; }
   if(kind === "die" && src && src._p && ev.c && ev.cre && /^Whenever a creature dies, exile it\. Its controller scries 1\.?$/i.test(String(l).replace(/^[^—]{1,40} — /, ""))){ // Gardens of Tranquil Repose im Zug der KI (Planechase 25.12.2026)
     if(BOT.gy.includes(ev.c)){ BOT.gy.splice(BOT.gy.indexOf(ev.c), 1); BOT.ex.push(ev.c); src.exN = (src.exN || 0) + 1; botLog(`${src.n}: ${ev.c.n} kommt ins Exil`); botSurveil(src, 1, false); botChanged(); } return true; }
   if(kind === "die" && ev.c === src && /^When this creature dies, choose one —$/i.test(l)){ botEtbModal(src); return true; } // Shambling Ghast (KI verbessern 19.12.2026)
@@ -8095,6 +8097,13 @@ function planeBotFx(card, t){
   if(/^you may sacrifice any number of artifacts or creatures\. Draw that many cards and lose that much life$/i.test(t)){ // Asmoranomardicadaistinaculdacar's Kitchen (Planechase 25.12.2026): nur Token ohne Kreatur (Food, Treasure …), solange genug Leben
     const fod = BOT.bf.filter(y => y.tok && !isCreature(y) && /\bArtifact\b/.test(y.type || "")).slice(0, Math.max(0, BOT.life - 8)); if(!fod.length) return true;
     fod.forEach(y => botToZone(y, "gy")); botDraw(fod.length); BOT.life -= fod.length; botLog(`${card.n}: opfert ${fod.length} Token, zieht ${fod.length}, verliert ${fod.length} Leben (Leben ${BOT.life})`); return true; }
+  if(/^each player exiles all creatures they control and creates X 1\/1 green Saproling creature tokens, where X is the total power of the creatures they exiled this way\. Then planeswalk$/i.test(t)){ // Grand Ossuary im Zug der KI (Planechase 25.12.2026)
+    const pw = l => l.reduce((a, y) => a + Math.max(0, power(y)), 0);
+    botIds().forEach(id => withBot(id, () => { const l = BOT.bf.filter(isCreature), k = pw(l); l.forEach(y => botToZone(y, "ex")); if(k > 0) botTokens("1/1 green Saproling creature", k); botLog(`${card.n}: verbannt ${l.length} Kreatur(en), ${k} Saprolinge`); botChanged(); }));
+    const mine = S.bf.filter(y => isCreature(y) && !y.fd), x = pw(mine); mine.forEach(y => moveCard(y.u, "ex")); if(mine.length) botLog(`${card.n}: deine ${mine.length} Kreatur(en) werden verbannt – du erhältst ${x} Saprolinge`);
+    if(x > 0) queued(async () => { await runSteps(parseSteps(`create ${x} 1/1 green Saproling creature tokens`, card), card, {}); commit(); });
+    if(liveOpps().some(o => !isBotId(o.id))) toast(`<b>${esc(card.n)}:</b> die Mitspieler verbannen ihre Kreaturen und erhalten Saprolinge (von Hand).`);
+    if(S.pc) planeswalk(); return true; }
   if(/^target creature gains islandwalk until end of turn$/i.test(t)){ if(!S.bf.some(y => isLand(y) && /\bIsland\b/.test(y.type || ""))) return true; const x = ownBest(y => !kwHas(y, "defender") && !kwHas(y, "islandwalk")); if(x){ botPumpEot(x, 0, 0, ["islandwalk"]); botLog(`${card.n}: ${x.n} erhält Inselwandeln`); } return true; } // Bowie Base One
   if(/^you may destroy target creature if its power is 0 or less$/i.test(t)){ const x = mineBest(y => power(y) <= 0 && !kwHas(y, "indestructible")); if(x){ botLog(`${card.n} zerstört ${x.n}`); moveCard(x.u, "gy"); } return true; } // The Hippodrome
   if(/^you may sacrifice any number of creatures\. If you do, it deals that much damage to target creature$/i.test(t)){ // Kharasha Foothills: Token und Schwaches opfern, wenn es eine klar wertvollere Kreatur tötet
@@ -10849,6 +10858,14 @@ function matchStep2(p, src, full, SELF){
   if(src && (src._p || /^Plane\b/.test(src.type || "")) && /^When you planeswalk to Pompeii and at the beginning of your upkeep, put an eruption counter on it\./im.test(String(src.o || "")) && /^put an eruption counter on it$/i.test(p)) return [{t:"selfCounter", n:"an", kind:"eruption"}]; // Pompeii (Planechase 25.12.2026)
   if(/^pompeii deals damage to each creature and each player equal to the number of eruption counters on pompeii$/i.test(p)) return [{t:"pompeii"}]; // Pompeii (Planechase 25.12.2026)
   if(/^each player sacrifices a land of their choice$/i.test(p) && /Pompeii deals damage to each creature and each player/i.test(String((src && src.o) || full || ""))) return [{t:"eachSacLand"}];
+  if(/^starting with you, each player may put a permanent card from their hand onto the battlefield$/i.test(p)) return [{t:"realityShape"}]; // Reality Shaping (Planechase 25.12.2026)
+  if(/^you flip a coin$/i.test(p) && /each player sacrifices a nonland permanent of their choice, then you flip a coin\. If you lose the flip, repeat this process/i.test(String((src && src.o) || full || ""))) return [{t:"skip"}]; // unleashFlux
+  if(/^each player sacrifices a nonland permanent of their choice(?:, then you flip a coin)?$/i.test(p) && /If you lose the flip, repeat this process/i.test(String((src && src.o) || full || ""))) return [{t:"unleashFlux"}]; // Unleash the Flux (Planechase 25.12.2026)
+  if(/^if you lose the flip, repeat this process$/i.test(p) && /each player sacrifices a nonland permanent of their choice, then you flip a coin/i.test(String((src && src.o) || full || ""))) return [{t:"skip"}]; // unleashFlux
+  if(/^each player who controls fewer lands than the player who controls the most lands searches their library for a number of basic land cards less than or equal to the difference, reveals them, puts them into their hand(?:, then shuffles)?$/i.test(p)) return [{t:"enigmaLands"}];
+  if(/^(?:then )?shuffles$/i.test(p) && /searches their library for a number of basic land cards less than or equal to the difference, reveals them, puts them into their hand, then shuffles/i.test(String((src && src.o) || full || ""))) return [{t:"skip"}]; // enigmaLands mischt selbst // Enigma Ridges (Planechase 25.12.2026)
+  if(/^its controller distributes a number of \+1\/\+1 counters equal to its power among any number of target creatures they control$/i.test(p)) return [{t:"ossuaryDist"}]; // Grand Ossuary (Planechase 25.12.2026)
+  if(/^each player exiles all creatures they control and creates X 1\/1 green Saproling creature tokens(?:, where X is the total power of the creatures they exiled this way)?$/i.test(p) && /where X is the total power of the creatures they exiled this way/i.test(String((src && src.o) || full || p))) return [{t:"ossuaryChaos"}]; // Grand Ossuary (Planechase 25.12.2026)
   if(/^exile it$/i.test(p) && /Whenever a creature dies, exile it\. Its controller scries 1\./i.test(String((src && src.o) || full || ""))) return [{t:"gardensEx"}]; // Gardens of Tranquil Repose (Planechase 25.12.2026)
   if(/^its controller scries 1$/i.test(p) && /Whenever a creature dies, exile it\. Its controller scries 1\./i.test(String((src && src.o) || full || ""))) return [{t:"skip"}]; // gardensEx
   if(/^you may sacrifice any number of artifacts$/i.test(p) && /where X is the number of artifacts sacrificed this way/i.test(String(full || (src && src.o) || ""))) return [{t:"sacAnyArt"}]; // Pizza Parlor (Planechase 25.12.2026): X = Zahl der Geopferten
@@ -17292,6 +17309,38 @@ async function runSteps(steps, src, ctx = {}){
         const l = S.bf.filter(x => !x.fd && isLand(x)); if(l.length){ let p = await pickCards(`${src.n}: welches Land opferst du?`, l, 1, {none:"Erstes Land"}); if(!Array.isArray(p) || !p[0]) p = [l[0]]; if(S.bf.includes(p[0])){ moveCard(p[0].u, "gy"); abilEvent({kind:"youSac", c:p[0]}); act(`${src.n}: opfert ${p[0].n}`); } }
         for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"sacrifice", n:1, desc:"land", src:src.n}); act(`${src.n}: ${o.name} opfert ein Land${r && r.names && r.names.length ? ` (${r.names.join(", ")})` : ""}`); }
         commit(); break; }
+      case "realityShape": { // Reality Shaping (Planechase 25.12.2026): ich zuerst, dann die KI (grösste bleibende Karte), Mitspieler von Hand
+        const l = S.hand.filter(x => isPermanentType(x)); if(l.length){ const p = await pickCards(`${src.n}: eine bleibende Karte aus deiner Hand ins Spiel bringen?`, l, 1, {none:"Keine"}); if(Array.isArray(p) && p[0] && S.hand.includes(p[0])){ moveCard(p[0].u, "bf"); act(`${src.n}: bringt ${p[0].n} aus der Hand ins Spiel`); commit(); } }
+        botIds().forEach(id => withBot(id, () => { const x = BOT.hand.filter(y => isPermanentType(y) && !isLand(y) && !y._imp).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0]; if(x){ botPutBf(src, x, BOT.hand); botChanged(); } }));
+        if(liveOpps().some(o => !isBotId(o.id))) act(`${src.n}: die Mitspieler dürfen je eine bleibende Karte aus der Hand ins Spiel bringen (bitte von Hand)`);
+        commit(); break; }
+      case "unleashFlux": { // Unleash the Flux (Planechase 25.12.2026): jeder opfert eine Nichtland-Karte, Münzwurf, bei Verlust nochmals
+        for(let round = 1; round <= 20; round++){
+          const l = S.bf.filter(x => !x.fd && !isLand(x)); if(l.length){ let p = await pickCards(`${src.n}: welche Nichtland-Karte opferst du?`, l, 1, {none:"Erste nehmen"}); if(!Array.isArray(p) || !p[0]) p = [l[0]]; if(S.bf.includes(p[0])){ moveCard(p[0].u, "gy"); abilEvent({kind:"youSac", c:p[0]}); if(isCreature(p[0])) abilEvent({kind:"die", c:p[0]}, [p[0]]); act(`${src.n}: opfert ${p[0].n}`); } }
+          for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"sacrifice", n:1, desc:"nonland permanent", src:src.n}); act(`${src.n}: ${o.name} opfert eine Nichtland-Karte${r && r.names && r.names.length ? ` (${r.names.join(", ")})` : ""}`); }
+          commit(); const won = PC.coin ? !!PC.coin() : Math.random() < 0.5; act(`${src.n}: Münzwurf – ${won ? "gewonnen, Ende" : "verloren, nochmals"}`); if(won) break;
+          if(!S.bf.some(x => !x.fd && !isLand(x)) && liveOpps().every(o => !((others[o.id] || {}).bf || []).some(x => x && !isLand(x)))) break; }
+        break; }
+      case "enigmaLands": { // Enigma Ridges (Planechase 25.12.2026): wer weniger Länder hat als der Spieler mit den meisten, holt so viele Standardländer auf die Hand
+        const cnt = bf => (Array.isArray(bf) ? bf : []).filter(x => x && isLand(x)).length, mine = cnt(S.bf), max = Math.max(mine, ...liveOpps().map(o => cnt((others[o.id] || {}).bf)));
+        if(max > mine){ const d = max - mine, l = S.library.filter(x => /\bBasic\b/.test(x.type || "") && isLand(x)); const p = l.length ? await pickCards(`${src.n}: bis zu ${d} Standardländer auf die Hand`, l, d, {none:"Keine"}) : [];
+          (Array.isArray(p) ? p : []).slice(0, d).forEach(x => { const i = S.library.indexOf(x); if(i >= 0){ S.library.splice(i, 1); S.hand.push(x); } }); S.library = shuffle(S.library); act(`${src.n}: nimmt ${(p || []).length ? p.map(x => x.n).join(", ") : "kein Land"} auf die Hand und mischt`); }
+        botIds().forEach(id => withBot(id, () => { const d = max - cnt(BOT.bf); if(d <= 0) return; const l = BOT.library.filter(x => /\bBasic\b/.test(x.type || "") && isLand(x)).slice(0, d); l.forEach(x => { BOT.library.splice(BOT.library.indexOf(x), 1); BOT.hand.push(x); }); BOT.library = shuffle(BOT.library); botLog(`${src.n}: nimmt ${l.length} Standardländer auf die Hand`); botChanged(); }));
+        if(liveOpps().some(o => !isBotId(o.id) && cnt((others[o.id] || {}).bf) < max)) act(`${src.n}: Mitspieler mit weniger Ländern suchen Standardländer (bitte von Hand)`);
+        commit(); break; }
+      case "ossuaryDist": { // Grand Ossuary (Planechase 25.12.2026): Marken in Höhe der Stärke der gestorbenen Kreatur verteilt ihr Beherrscher auf eigene Kreaturen
+        const c = ctx.ev && ctx.ev.c; if(!c || ctx.ev.kind !== "die" || !isCreature(c)) break; const n = Math.max(0, power(c)); if(!n) break;
+        if(!ctx.ev.opp){ const got = []; for(let i = 0; i < n; i++){ const l = S.bf.filter(x => isCreature(x) && !x.fd); if(!l.length) break; const p = await pickCards(`${src.n}: +1/+1-Marke ${i + 1} von ${n} (${c.n} ist gestorben)`, l, 1, {none:"Keine weiteren"}); if(!Array.isArray(p) || !p[0] || !S.bf.includes(p[0])) break;
+            p[0].c = (p[0].c || 0) + plusCtrN(p[0], 1); abilEvent({kind:"countersOn", c:p[0]}); got.push(p[0].n); }
+          act(`${src.n}: verteilt ${got.length} Marke(n)${got.length ? ` auf ${[...new Set(got)].join(", ")}` : ""}`); commit(); break; }
+        const pid = ctx.ev.pid; if(pid && isBotId(pid)) withBot(pid, () => { const x = BOT.bf.filter(isCreature).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(x){ botPlus(x, n); botLog(`${src.n}: ${x.n} erhält ${n} +1/+1-Marke(n)`); botChanged(); } });
+        else if(pid) act(`${src.n}: ${oppByPid(pid)} verteilt ${n} +1/+1-Marke(n) auf eigene Kreaturen (bitte von Hand)`); commit(); break; }
+      case "ossuaryChaos": { // Grand Ossuary (Planechase 25.12.2026)
+        const mine = S.bf.filter(x => isCreature(x) && !x.fd), x = mine.reduce((a, y) => a + Math.max(0, power(y)), 0); mine.forEach(y => moveCard(y.u, "ex"));
+        act(`${src.n}: verbannt ${mine.length} eigene Kreatur(en) (Stärke ${x})`); if(x > 0) await runSteps(parseSteps(`create ${x} 1/1 green Saproling creature tokens`, src), src, {});
+        botIds().forEach(id => withBot(id, () => { const l = BOT.bf.filter(isCreature), k = l.reduce((a, y) => a + Math.max(0, power(y)), 0); l.forEach(y => botToZone(y, "ex")); if(k > 0) botTokens("1/1 green Saproling creature", k); botLog(`${src.n}: verbannt ${l.length} Kreatur(en), ${k} Saprolinge`); botChanged(); }));
+        if(liveOpps().some(o => !isBotId(o.id))) act(`${src.n}: die Mitspieler verbannen ihre Kreaturen und erhalten Saprolinge (bitte von Hand)`);
+        commit(); break; }
       case "gardensEx": { // Gardens of Tranquil Repose (Planechase 25.12.2026): die gestorbene Kreatur ins Exil, ihr Beherrscher macht Hellsicht 1
         const c = ctx.ev && ctx.ev.c; if(!c || ctx.ev.kind !== "die") break;
         if(!ctx.ev.opp){ if(!S.gy.includes(c)) break; moveCard(c.u, "ex"); src.exN = (src.exN || 0) + 1; act(`${src.n}: ${c.n} kommt ins Exil – Hellsicht 1`); commit(); await runSteps(parseSteps("scry 1", src), src, {}); break; }
@@ -20439,7 +20488,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.25-2";
+const APP_VERSION = "2026.12.25-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
