@@ -1,4 +1,4 @@
-// Planechase (25.12.2026): Lake Silencio – Split second für alle Zauber (die KI antwortet nicht), Chaos 6 Schaden und Exil statt Tod; Stensia (ich)
+// Planechase (25.12.2026): Lake Silencio – Split second für alle Zauber (die KI antwortet nicht), Chaos 6 Schaden und Exil statt Tod; Stensia, Ureni's Lair (ich)
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -20,8 +20,8 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   const mineEv = async (e) => { w.__e = e; ev('abilEvent(window.__e)'); await wait(250); await drain(); await wait(100); };
   const botEv = (kind, e) => { w.__e = e; ev(`withBot("bot", () => { botTrig(${JSON.stringify(kind)}, Object.assign(window.__e, {pid: window.__e.pid || BOT_ID})); })`); };
   const rollPick = async (fn) => { ev('PC.roll = () => 0'); const pr = ev('planarRoll()'); await wait(300); await fn(); await wait(100); await drain(); const r = await pr; await wait(150); await drain(); return r; };
-  const LS = "Lake Silencio", ST = "Stensia";
-  [LS, ST].forEach(n => { w.__p = P[n]; check(!!P[n] && ev('planeAuto(window.__p)'), `${n} gilt als automatisch`); });
+  const LS = "Lake Silencio", ST = "Stensia", UL = "Ureni's Lair";
+  [LS, ST, UL].forEach(n => { w.__p = P[n]; check(!!P[n] && ev('planeAuto(window.__p)'), `${n} gilt als automatisch`); });
   start([P[LS], P['The Fourth Sphere']]); w.__k = card('Oger', 'Creature — Ogre', '', 3, 3); ev('BOT.bf.push(window.__k); botChanged(); commit()');
   await rollPick(async () => { await clickCard('Oger'); await wait(300); });
   await wait(300); await drain();
@@ -37,5 +37,17 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   await rollPick(async () => {});
   check(ev('grantedActs(window.__b).some(g => /deals 1 damage to target player or planeswalker/.test(g.text))'), `Stensia Chaos: Bär hat bis Zugende «{T}: 1 Schaden»`);
   ev('TURN.n = 9'); check(!ev('grantedActs(window.__b).some(g => g.by === "Stensia")'), `Stensia Chaos: im nächsten Zug nicht mehr`);
+  // Ureni's Lair: erste Kreatur in meinem Zug wird ein 5/5 Spirit Dragon mit Flugmarke, die zweite nicht
+  start([P[UL], P['The Fourth Sphere']]); w.__b = card('Bär', 'Creature — Bear', '', 2, 2); w.__w = card('Wolf', 'Creature — Wolf', '', 2, 2); ev('S.hand.push(window.__b, window.__w); commit()');
+  ev('moveCard(window.__b.u, "bf")'); await wait(300); await drain(); ev('moveCard(window.__w.u, "bf")'); await wait(300); await drain();
+  const B = () => ev('S.bf.find(x => x.u === window.__b.u)');
+  check(ev('(() => { const c = S.bf.find(x => x.u === window.__b.u); return power(c) === 5 && tough(c) === 5 && kwHas(c, "flying") && typeMatch(c, "Dragon"); })()'), `Ureni's Lair: Bär wird ein fliegender 5/5 Drache (${ev('(() => { const c = S.bf.find(x => x.u === window.__b.u); return power(c) + "/" + tough(c); })()')})`);
+  check(ev('(() => { const c = S.bf.find(x => x.u === window.__w.u); return power(c) === 2 && !typeMatch(c, "Dragon"); })()'), `Ureni's Lair: nur einmal pro Zug (Wolf bleibt 2/2)`);
+  await rollPick(async () => {});
+  check(ev('(() => { const c = S.bf.find(x => x.u === window.__b.u); return kwHas(c, "menace") && kwHas(c, "haste"); })()') && !ev('(() => { const c = S.bf.find(x => x.u === window.__w.u); return kwHas(c, "haste"); })()'), `Ureni's Lair Chaos: Drachen erhalten Bedrohlichkeit und Eile`);
+  ev('(() => { const c = S.bf.find(x => x.u === window.__b.u); moveCard(c.u, "gy"); })()'); check(ev('(() => { const c = S.gy.find(x => x.u === window.__b.u); return !!c && !c.ureni && !typeMatch(c, "Dragon"); })()'), `Ureni's Lair: im Friedhof wieder ein Bär`);
+  // im Zug der KI nicht
+  start([P[UL], P['The Fourth Sphere']], 'BOT_ID'); w.__b = card('Bär', 'Creature — Bear', '', 2, 2); ev('S.hand.push(window.__b); commit()'); ev('moveCard(window.__b.u, "bf")'); await wait(300); await drain();
+  check(ev('(() => { const c = S.bf.find(x => x.u === window.__b.u); return power(c) === 2; })()'), `Ureni's Lair: im Zug der KI nichts für mich`);
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
