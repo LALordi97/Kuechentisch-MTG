@@ -4282,6 +4282,8 @@ function botTrigSpecial(src, l, kind, ev){
   if(kind === "cast" && ev.pid === BOT_ID && ev.c !== src && /^Whenever you cast a spell, choose up to one —$/i.test(l) && /^• Return target nonland permanent to its owner's hand\.?$/m.test(noReminder(src.o || ""))){ // Hullbreaker Horror (KI verbessern 20.12.2026)
     const rem = {kind:"bounce", any:true}, sc = remScore(rem), x = bestTarget(remPool(rem).filter(y => myTargetable(y, src)), remFits(rem, false), sc); if(x && sc(x) >= 2.5) applyRemovalToMe(src, rem); return true; }
   if(kind === "leave" && ev.c === src && /^When this creature leaves the battlefield, target opponent loses life equal to its power\.?$/i.test(l)){ const n = Math.max(0, ev.p || 0), id = botFoe(); if(n && id){ botHurt(id, n, src, true); } return true; } // Rapacious Guest (KI verbessern 20.12.2026)
+  if(kind === "die" && src && src._p && ev.c && ev.cre && /^Whenever a creature dies, exile it\. Its controller scries 1\.?$/i.test(String(l).replace(/^[^—]{1,40} — /, ""))){ // Gardens of Tranquil Repose im Zug der KI (Planechase 25.12.2026)
+    if(BOT.gy.includes(ev.c)){ BOT.gy.splice(BOT.gy.indexOf(ev.c), 1); BOT.ex.push(ev.c); src.exN = (src.exN || 0) + 1; botLog(`${src.n}: ${ev.c.n} kommt ins Exil`); botSurveil(src, 1, false); botChanged(); } return true; }
   if(kind === "die" && ev.c === src && /^When this creature dies, choose one —$/i.test(l)){ botEtbModal(src); return true; } // Shambling Ghast (KI verbessern 19.12.2026)
   if(kind === "odraw" && /^Whenever an opponent draws a card, if it isn't that player's turn, create a tapped Treasure token\./i.test(l)){ if(TURN.active !== ev.pid){ botTokens("Treasure", 1, true); botLog(`${src.n}: ein getapptes Treasure`); } return true; } // Tataru Taru (KI verbessern 19.12.2026)
   if(kind === "main1" && /^At the beginning of each of your main phases, if you haven't added mana with this ability this turn, you may add X mana of any one color, where X is the number of Islands target opponent controls\.?$/i.test(l)){ // Carpet of Flowers (KI verbessern 19.12.2026)
@@ -8080,6 +8082,17 @@ function planeBotFx(card, t){
     const rev = BOT.library.splice(0, i + 1), x = rev.pop(); BOT.hand.push(x); BOT.library.push(...shuffle(rev)); botLog(`${card.n}: ${x.n} auf die Hand`); return true; }
   if(/^creatures you control that are white, blue, and\/or black become artifacts in addition to their other types until end of turn\. Then each artifact creature you control gains vigilance, menace, and lifelink until end of turn$/i.test(t)){ // Esper (Typwechsel nur für die Auswahl)
     const l = BOT.bf.filter(y => isCreature(y) && (/\bArtifact\b/.test(y.type || "") || ["W", "U", "B"].some(k => colorsOfMc(y.mc).includes(k)))); l.forEach(y => botPumpEot(y, 0, 0, ["vigilance", "menace", "lifelink"])); if(l.length) botLog(`${card.n}: ${l.length} Kreatur(en) erhalten Wachsamkeit, Bedrohlichkeit, Lebensverknüpfung`); return true; }
+  if(/^until end of turn, creatures you control can't be blocked except by creatures with haste$/i.test(t)){ const l = BOT.bf.filter(isCreature); l.forEach(y => botPumpEot(y, 0, 0, ["hasteonly"])); if(l.length) botLog(`${card.n}: Kreaturen der KI sind bis Zugende nur von Kreaturen mit Eile blockbar`); return true; } // Samut's Training Grounds (Planechase 25.12.2026)
+  if(/^you may sacrifice any number of artifacts\. Creatures you control get \+X\/\+X and gain haste until end of turn, where X is the number of artifacts sacrificed this way$/i.test(t)){ // Pizza Parlor (Planechase 25.12.2026): nur Artefakt-Token ohne Kreatur (Treasure, Food, Clue …), und nur mit eigenen Kreaturen
+    const cre = BOT.bf.filter(isCreature), fod = BOT.bf.filter(y => y.tok && !isCreature(y) && /\bArtifact\b/.test(y.type || "")); if(!cre.length || !fod.length) return true;
+    fod.forEach(y => botToZone(y, "gy")); const x = fod.length; BOT.bf.filter(isCreature).forEach(y => botPumpEot(y, x, x, ["haste"])); botLog(`${card.n}: opfert ${x} Artefakt-Token – Kreaturen der KI +${x}/+${x} und Eile`); return true; }
+  if(/^choose a color\. Put X \+1\/\+1 counters on target creature you control, where X is your devotion to that color\. Then sacrifice another creature$/i.test(t)){ // Hotel of Fears (Planechase 25.12.2026)
+    const cre = BOT.bf.filter(y => isCreature(y) && !y.phased); if(!cre.length) return true; const col = ["W", "U", "B", "R", "G"].sort((a, b) => botDevotion(b) - botDevotion(a))[0], n = botDevotion(col);
+    const x = cre.slice().sort((a, b) => threatScore(b) - threatScore(a))[0]; if(n > 0) botPlus(x, n); const v = cre.filter(y => y !== x).sort((a, b) => (b.tok ? 1 : 0) - (a.tok ? 1 : 0) || threatScore(a) - threatScore(b))[0];
+    if(v) botToZone(v, "gy"); botLog(`${card.n}: ${x.n} erhält ${n} +1/+1-Marke(n)${v ? `, opfert ${v.n}` : ""}`); return true; }
+  if(/^you may sacrifice any number of artifacts or creatures\. Draw that many cards and lose that much life$/i.test(t)){ // Asmoranomardicadaistinaculdacar's Kitchen (Planechase 25.12.2026): nur Token ohne Kreatur (Food, Treasure …), solange genug Leben
+    const fod = BOT.bf.filter(y => y.tok && !isCreature(y) && /\bArtifact\b/.test(y.type || "")).slice(0, Math.max(0, BOT.life - 8)); if(!fod.length) return true;
+    fod.forEach(y => botToZone(y, "gy")); botDraw(fod.length); BOT.life -= fod.length; botLog(`${card.n}: opfert ${fod.length} Token, zieht ${fod.length}, verliert ${fod.length} Leben (Leben ${BOT.life})`); return true; }
   if(/^target creature gains islandwalk until end of turn$/i.test(t)){ if(!S.bf.some(y => isLand(y) && /\bIsland\b/.test(y.type || ""))) return true; const x = ownBest(y => !kwHas(y, "defender") && !kwHas(y, "islandwalk")); if(x){ botPumpEot(x, 0, 0, ["islandwalk"]); botLog(`${card.n}: ${x.n} erhält Inselwandeln`); } return true; } // Bowie Base One
   if(/^you may destroy target creature if its power is 0 or less$/i.test(t)){ const x = mineBest(y => power(y) <= 0 && !kwHas(y, "indestructible")); if(x){ botLog(`${card.n} zerstört ${x.n}`); moveCard(x.u, "gy"); } return true; } // The Hippodrome
   if(/^you may sacrifice any number of creatures\. If you do, it deals that much damage to target creature$/i.test(t)){ // Kharasha Foothills: Token und Schwaches opfern, wenn es eine klar wertvollere Kreatur tötet
@@ -9959,6 +9972,7 @@ function xExpr(e, src){
   if(/^the greatest power among creatures you control$/.test(e)) return Math.max(0, ...S.bf.filter(c => isCreature(c) && !c.fd).map(power));
   if((m = e.match(/power$/))) return power(src);
   if((m = e.match(/^(?:the number of )?opponents you have$/))) return liveOpps().length;
+  if((m = e.match(/^one plus the number of cards exiled with (.+)$/)) && src && m[1] === String(src.n || "").toLowerCase()) return 1 + (src.exN || 0); // Gardens of Tranquil Repose (Planechase 25.12.2026)
   return null;
 }
 function nWord(w, ctx){
@@ -10826,6 +10840,13 @@ function matchStep2(p, src, full, SELF){
   if(/^other creatures you control get \+\d+\/\+\d+ for each aura and equipment attached to /i.test(p)) return [{t:"skip"}];
   if(/^take an extra turn after this one if an opponent cast a blue spell this turn$/i.test(p)) return [{t:"extraTurn", cond:"oppBlue"}];
   if(/^goad target creature$/i.test(p)) return [{t:"goad"}];
+  if(/^exile it$/i.test(p) && /Whenever a creature dies, exile it\. Its controller scries 1\./i.test(String((src && src.o) || full || ""))) return [{t:"gardensEx"}]; // Gardens of Tranquil Repose (Planechase 25.12.2026)
+  if(/^its controller scries 1$/i.test(p) && /Whenever a creature dies, exile it\. Its controller scries 1\./i.test(String((src && src.o) || full || ""))) return [{t:"skip"}]; // gardensEx
+  if(/^you may sacrifice any number of artifacts$/i.test(p) && /where X is the number of artifacts sacrificed this way/i.test(String(full || (src && src.o) || ""))) return [{t:"sacAnyArt"}]; // Pizza Parlor (Planechase 25.12.2026): X = Zahl der Geopferten
+  if(/^you may sacrifice any number of artifacts or creatures$/i.test(p) && /sacrifice any number of artifacts or creatures\. Draw that many cards and lose that much life/i.test(String(full || (src && src.o) || ""))) return [{t:"sacAnyArt", cre:true}]; // Asmoranomardicadaistinaculdacar's Kitchen (Planechase 25.12.2026)
+  if(/^draw that many cards and lose that much life$/i.test(p)) return [{t:"draw", n:"that much"}, {t:"lose", n:"that much"}];
+  if(/^choose a color$/i.test(p) && /choose a color\. Put X \+1\/\+1 counters on target creature you control, where X is your devotion to that color/i.test(String(full || (src && src.o) || ""))) return [{t:"devoColor"}]; // Hotel of Fears (Planechase 25.12.2026): Farbe mit der höchsten Ergebenheit
+  if(/^until end of turn, creatures you control can't be blocked except by creatures with haste$/i.test(p)) return [{t:"pump", who:"creatures you control", p:"+0", tg:"+0", kw:"hasteonly"}]; // Samut's Training Grounds (Planechase 25.12.2026), canBlock kennt «hasteonly»
   if(/^it gains devour 5$/i.test(p) && /Whenever a player casts a creature spell that's black, red, or green, it gains devour 5/i.test(String((src && src.o) || full || ""))) return [{t:"skip"}]; // Jund: beim Eintreten (markOnCast/_jund)
   if(/^goad target creature controlled by the player to your left$/i.test(p)) return [{t:"goadLeft"}]; // Bowie Base One (Planechase 24.12.2026)
   if(/^the exiled card's owner creates an x\/x blue illusion creature token$/i.test(p)) return [{t:"skyTok"}];
@@ -14978,7 +14999,7 @@ async function runSteps(steps, src, ctx = {}){
       case "selfTop": if(S.bf.includes(src)){ moveCard(src.u, "library", "top"); act(`legt ${src.n} oben auf die Bibliothek`); } break;
       case "sacSelf": if(S.bf.includes(src)){ moveCard(src.u, "gy"); act(`opfert ${src.n}`); } break;
       case "sacOther": {
-        const p = await pickCards(`${src.n}: opfere ${st.who}`, S.bf.filter(c => c !== src && cardFilter(st.who)(c)), nWord(st.n) || 1, {none:"Keine"});
+        const p = await pickCards(`${src.n}: opfere ${st.who}`, S.bf.filter(c => c !== src && !(src && src._p && (ctx.last === c || (ctx.target && ctx.target.card === c))) && cardFilter(st.who)(c)), nWord(st.n) || 1, {none:"Keine"}); // Ebene (Hotel of Fears): «another» = nicht das Ziel
         p.forEach(c => { moveCard(c.u, "gy"); act(`opfert ${c.n}`); abilEvent({kind:"youSac", c}); }); ctx.last = p[0] || null;
         if(p[0]) ctx.much = power(p[0]);
         break;
@@ -17241,6 +17262,19 @@ async function runSteps(steps, src, ctx = {}){
       case "tribePumpX": { const l = S.bf.filter(x => isCreature(x) && typeMatch(x, st.ty)), n = l.length; l.forEach(x => { x.pump = {p:((x.pump && x.pump.p) || 0) + n, t:((x.pump && x.pump.t) || 0) + n}; x.tkw = [...(x.tkw || []), "Haste"]; }); act(`${src.n}: ${n} ${st.ty} erhalten +${n}/+${n} und Eile bis Zugende`); commit(); break; } // Riptide Island
       case "atkKw": { const l = S.bf.filter(x => (S.attacking || []).includes(x.u)); l.forEach(x => { x.tkw = [...(x.tkw || []), st.kw]; }); if(l.length) act(`${src.n}: ${l.map(x => x.n).join(", ")} erhalten ${st.kw} bis Zugende`); commit(); break; } // Valor's Reach
       case "manaPerSelfCtr": { const n = src.c || 0; if(n > 0){ S.pool[st.col] = (S.pool[st.col] || 0) + n; act(`${src.n}: +${`{${st.col}}`.repeat(n)}`); commit(); } break; } // Kilnspire District (Planechase 23.12.2026)
+      case "gardensEx": { // Gardens of Tranquil Repose (Planechase 25.12.2026): die gestorbene Kreatur ins Exil, ihr Beherrscher macht Hellsicht 1
+        const c = ctx.ev && ctx.ev.c; if(!c || ctx.ev.kind !== "die") break;
+        if(!ctx.ev.opp){ if(!S.gy.includes(c)) break; moveCard(c.u, "ex"); src.exN = (src.exN || 0) + 1; act(`${src.n}: ${c.n} kommt ins Exil – Hellsicht 1`); commit(); await runSteps(parseSteps("scry 1", src), src, {}); break; }
+        const pid = ctx.ev.pid; if(!pid) break; const r = await requestOpp(pid, {kind:"gyExile", u:c.u, src:src.n}); if(r && r.ok === false) break; src.exN = (src.exN || 0) + 1;
+        if(isBotId(pid)) withBot(pid, () => botSurveil(src, 1, false)); act(`${src.n}: ${c.n} (${oppByPid(pid)}) kommt ins Exil${isBotId(pid) ? " – Hellsicht 1" : `; ${oppByPid(pid)} macht Hellsicht 1`}`); commit(); break; }
+      case "sacAnyArt": { // Pizza Parlor (Planechase 25.12.2026)
+        const list = S.bf.filter(x => !x.fd && (/\bArtifact\b/.test(x.type || "") || (st.cre && isCreature(x)))); ctx.X = 0; ctx.much = 0; if(!list.length) break;
+        const p = await pickCards(`${src.n}: beliebig viele ${st.cre ? "Artefakte oder Kreaturen" : "Artefakte"} opfern${st.cre ? " (je eine Karte ziehen und 1 Leben verlieren)" : " (Kreaturen erhalten je +1/+1)"}`, list, list.length, {min:0, none:"Keine opfern"}); if(!Array.isArray(p) || !p.length) break;
+        p.filter(x => S.bf.includes(x)).forEach(x => { moveCard(x.u, "gy"); abilEvent({kind:"youSac", c:x}); if(isCreature(x)) abilEvent({kind:"die", c:x}, [x]); ctx.X++; });
+        ctx.much = ctx.X; act(`${src.n}: opfert ${p.map(x => x.n).join(", ")} (${ctx.X})`); commit(); break; }
+      case "devoColor": { // Hotel of Fears (Planechase 25.12.2026)
+        const dev = k => S.bf.filter(x => !x.fd).reduce((a, x) => a + (String(x.mc || "").match(/\{[^}]+\}/g) || []).filter(sym => sym.includes(k)).length, 0);
+        const col = ["W", "U", "B", "R", "G"].sort((a, b) => dev(b) - dev(a))[0]; ctx.X = dev(col); act(`${src.n}: Farbe ${({W:"Weiss", U:"Blau", B:"Schwarz", R:"Rot", G:"Grün"})[col]} (Ergebenheit ${ctx.X})`); break; }
       case "selfCtrDmgMe": { const n = (src.cn === st.k || !src.cn) ? (src.c || 0) : 0; if(n > 0){ S.life -= n; act(`${src.n}: ${n} Schaden an dir (${st.k}-Marken)`); commit(); } break; } // Naar Isle (Planechase 23.12.2026)
       case "bantDiv": { const t = await pickTarget(`${src.n}: grüne, weisse oder blaue Kreatur`, "target creature", false); if(!t || t.kind !== "card") break; // Bant (Planechase 23.12.2026)
         if(!["G", "W", "U"].some(k => colorsOfMc(t.card.mc).includes(k))){ act(`${src.n}: ${t.card.n} ist nicht grün, weiss oder blau`); break; }
@@ -20366,7 +20400,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.24-4";
+const APP_VERSION = "2026.12.25-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
