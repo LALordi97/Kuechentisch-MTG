@@ -4282,6 +4282,8 @@ function botTrigSpecial(src, l, kind, ev){
   if(kind === "cast" && ev.pid === BOT_ID && ev.c !== src && /^Whenever you cast a spell, choose up to one —$/i.test(l) && /^• Return target nonland permanent to its owner's hand\.?$/m.test(noReminder(src.o || ""))){ // Hullbreaker Horror (KI verbessern 20.12.2026)
     const rem = {kind:"bounce", any:true}, sc = remScore(rem), x = bestTarget(remPool(rem).filter(y => myTargetable(y, src)), remFits(rem, false), sc); if(x && sc(x) >= 2.5) applyRemovalToMe(src, rem); return true; }
   if(kind === "leave" && ev.c === src && /^When this creature leaves the battlefield, target opponent loses life equal to its power\.?$/i.test(l)){ const n = Math.max(0, ev.p || 0), id = botFoe(); if(n && id){ botHurt(id, n, src, true); } return true; } // Rapacious Guest (KI verbessern 20.12.2026)
+  if(kind === "die" && src && src._p && ev.c && ev.cre && /^Whenever an Angel dies, its controller chooses up to one target noncreature permanent\. Destroy it\.?$/i.test(String(l).replace(/^[^—]{1,40} — /, ""))){ // Jace's Capenna im Zug der KI (Planechase 25.12.2026)
+    if(ev.own && typeMatch(ev.c, "Angel")) botAeResolve(src, {kind:"destroy", n:1, fits:x => !isCreature(x)}); return true; }
   if(kind === "die" && src && src._p && ev.c && ev.cre && /^Whenever a creature dies, exile it\. Its controller scries 1\.?$/i.test(String(l).replace(/^[^—]{1,40} — /, ""))){ // Gardens of Tranquil Repose im Zug der KI (Planechase 25.12.2026)
     if(BOT.gy.includes(ev.c)){ BOT.gy.splice(BOT.gy.indexOf(ev.c), 1); BOT.ex.push(ev.c); src.exN = (src.exN || 0) + 1; botLog(`${src.n}: ${ev.c.n} kommt ins Exil`); botSurveil(src, 1, false); botChanged(); } return true; }
   if(kind === "die" && ev.c === src && /^When this creature dies, choose one —$/i.test(l)){ botEtbModal(src); return true; } // Shambling Ghast (KI verbessern 19.12.2026)
@@ -10840,6 +10842,13 @@ function matchStep2(p, src, full, SELF){
   if(/^other creatures you control get \+\d+\/\+\d+ for each aura and equipment attached to /i.test(p)) return [{t:"skip"}];
   if(/^take an extra turn after this one if an opponent cast a blue spell this turn$/i.test(p)) return [{t:"extraTurn", cond:"oppBlue"}];
   if(/^goad target creature$/i.test(p)) return [{t:"goad"}];
+  if(/^its controller chooses up to one target noncreature permanent$/i.test(p) && /Whenever an Angel dies, its controller chooses up to one target noncreature permanent\. Destroy it/i.test(String((src && src.o) || full || ""))) return [{t:"capenna"}]; // Jace's Capenna (Planechase 25.12.2026)
+  if(/^destroy it$/i.test(p) && /Whenever an Angel dies, its controller chooses up to one target noncreature permanent\. Destroy it/i.test(String((src && src.o) || full || ""))) return [{t:"skip"}]; // capenna
+  if(/^if you can't, planeswalk$/i.test(p) && /At the beginning of your upkeep, sacrifice a creature\. If you can't, planeswalk/i.test(String((src && src.o) || full || ""))) return [{t:"pcWalk", noSac:true}]; // Lair of the Ashen Idol (Planechase 25.12.2026)
+  if(/^any number of target players each create a 2\/2 black zombie creature token$/i.test(p)) return [{t:"zombiePlayers"}]; // Lair of the Ashen Idol (Planechase 25.12.2026)
+  if(src && (src._p || /^Plane\b/.test(src.type || "")) && /^When you planeswalk to Pompeii and at the beginning of your upkeep, put an eruption counter on it\./im.test(String(src.o || "")) && /^put an eruption counter on it$/i.test(p)) return [{t:"selfCounter", n:"an", kind:"eruption"}]; // Pompeii (Planechase 25.12.2026)
+  if(/^pompeii deals damage to each creature and each player equal to the number of eruption counters on pompeii$/i.test(p)) return [{t:"pompeii"}]; // Pompeii (Planechase 25.12.2026)
+  if(/^each player sacrifices a land of their choice$/i.test(p) && /Pompeii deals damage to each creature and each player/i.test(String((src && src.o) || full || ""))) return [{t:"eachSacLand"}];
   if(/^exile it$/i.test(p) && /Whenever a creature dies, exile it\. Its controller scries 1\./i.test(String((src && src.o) || full || ""))) return [{t:"gardensEx"}]; // Gardens of Tranquil Repose (Planechase 25.12.2026)
   if(/^its controller scries 1$/i.test(p) && /Whenever a creature dies, exile it\. Its controller scries 1\./i.test(String((src && src.o) || full || ""))) return [{t:"skip"}]; // gardensEx
   if(/^you may sacrifice any number of artifacts$/i.test(p) && /where X is the number of artifacts sacrificed this way/i.test(String(full || (src && src.o) || ""))) return [{t:"sacAnyArt"}]; // Pizza Parlor (Planechase 25.12.2026): X = Zahl der Geopferten
@@ -10871,6 +10880,8 @@ function matchStep2(p, src, full, SELF){
       [/^you may reveal the top card of your library\. If a permanent card is revealed this way, you may put it onto the battlefield\. If you revealed a card but didn't put it onto the battlefield, put it on the bottom of your library/i, "maelstrom"], // The Maelstrom (Planechase 23.12.2026)
       [/^you may sacrifice a creature\. If you do, reveal cards from the top of your library until you reveal a creature card, put that card onto the battlefield, then shuffle all other cards revealed this way into your library/i, "aetherFlues"], // The Aether Flues
       [/^each player returns all land cards from their graveyard to the battlefield tapped/i, "allLandsBack"], // Inys Haen
+      [/^each player returns all creature cards from their graveyard to the battlefield/i, "allCresBack"], // Orzhova (Planechase 25.12.2026)
+      [/^for each opponent, exile up to one target creature card from that player's graveyard/i, "oppGyCreEx"], // Orzhova (Planechase 25.12.2026)
       [/^each player may return a blue card from their graveyard to their hand/i, "minamo"], // Minamo (Planechase 23.12.2026)
       [/^target player sacrifices a creature of their choice\. If they do, you create a Food token\. You create two Food tokens instead if the sacrificed creature's toughness was 4 or greater/i, "wildsSac"], // The Wilds (Planechase 24.12.2026)
       [/^put X \+1\/\+1 counters on target creature you control, where X is the number of artifacts you control\. It becomes a Plant in addition to its other types/i, "antarctic"], // Antarctic Research Base
@@ -17262,6 +17273,25 @@ async function runSteps(steps, src, ctx = {}){
       case "tribePumpX": { const l = S.bf.filter(x => isCreature(x) && typeMatch(x, st.ty)), n = l.length; l.forEach(x => { x.pump = {p:((x.pump && x.pump.p) || 0) + n, t:((x.pump && x.pump.t) || 0) + n}; x.tkw = [...(x.tkw || []), "Haste"]; }); act(`${src.n}: ${n} ${st.ty} erhalten +${n}/+${n} und Eile bis Zugende`); commit(); break; } // Riptide Island
       case "atkKw": { const l = S.bf.filter(x => (S.attacking || []).includes(x.u)); l.forEach(x => { x.tkw = [...(x.tkw || []), st.kw]; }); if(l.length) act(`${src.n}: ${l.map(x => x.n).join(", ")} erhalten ${st.kw} bis Zugende`); commit(); break; } // Valor's Reach
       case "manaPerSelfCtr": { const n = src.c || 0; if(n > 0){ S.pool[st.col] = (S.pool[st.col] || 0) + n; act(`${src.n}: +${`{${st.col}}`.repeat(n)}`); commit(); } break; } // Kilnspire District (Planechase 23.12.2026)
+      case "capenna": { // Jace's Capenna (Planechase 25.12.2026): wer den Engel beherrschte, zerstört bis zu eine Nichtkreatur-Karte
+        const c = ctx.ev && ctx.ev.c; if(!c || ctx.ev.kind !== "die") break;
+        if(!ctx.ev.opp){ await runSteps(parseSteps("destroy up to one target noncreature permanent", src), src, {}); break; }
+        const pid = ctx.ev.pid; if(!pid) break;
+        if(isBotId(pid)) withBot(pid, () => botAeResolve(src, {kind:"destroy", n:1, fits:x => !isCreature(x)}));
+        else act(`${src.n}: ${oppByPid(pid)} darf bis zu eine Nichtkreatur-Karte zerstören (${c.n} ist gestorben) – bitte von Hand`); commit(); break; }
+      case "zombiePlayers": { // Lair of the Ashen Idol (Planechase 25.12.2026): beliebig viele Spieler als Ziel – ich und wen ich wähle
+        const opts = [{id:me.id, name:"Du"}, ...liveOpps().map(o => ({id:o.id, name:o.name}))];
+        const cards = opts.map(o => newCard({n:o.name, type:"Spieler", o:""}));
+        const pick = await pickCards(`${src.n}: welche Spieler erhalten einen 2/2 schwarzen Zombie?`, cards, opts.length, {none:"Niemand"});
+        const ids = (Array.isArray(pick) ? pick : []).map(c => opts[cards.indexOf(c)]).filter(Boolean).map(o => o.id);
+        if(ids.includes(me.id)) await runSteps(parseSteps("create a 2/2 black Zombie creature token", src), src, {});
+        for(const id of ids.filter(x => x !== me.id)){ await requestOpp(id, {kind:"token", desc:"2/2 black Zombie creature", n:1, src:src.n}); act(`${src.n}: ${oppByPid(id)} erhält einen 2/2 Zombie`); }
+        commit(); break; }
+      case "pompeii": { const n = src.cn === "eruption" || !src.cn ? (src.c || 0) : 0; if(n > 0) await runSteps(parseSteps(`${src.n} deals ${n} damage to each creature and each player`, src), src, {}); else act(`${src.n}: keine Ausbruchsmarken – kein Schaden`); break; } // Pompeii (Planechase 25.12.2026)
+      case "eachSacLand": { // Pompeii (Planechase 25.12.2026): jeder Spieler opfert ein Land seiner Wahl
+        const l = S.bf.filter(x => !x.fd && isLand(x)); if(l.length){ let p = await pickCards(`${src.n}: welches Land opferst du?`, l, 1, {none:"Erstes Land"}); if(!Array.isArray(p) || !p[0]) p = [l[0]]; if(S.bf.includes(p[0])){ moveCard(p[0].u, "gy"); abilEvent({kind:"youSac", c:p[0]}); act(`${src.n}: opfert ${p[0].n}`); } }
+        for(const o of liveOpps()){ const r = await requestOpp(o.id, {kind:"sacrifice", n:1, desc:"land", src:src.n}); act(`${src.n}: ${o.name} opfert ein Land${r && r.names && r.names.length ? ` (${r.names.join(", ")})` : ""}`); }
+        commit(); break; }
       case "gardensEx": { // Gardens of Tranquil Repose (Planechase 25.12.2026): die gestorbene Kreatur ins Exil, ihr Beherrscher macht Hellsicht 1
         const c = ctx.ev && ctx.ev.c; if(!c || ctx.ev.kind !== "die") break;
         if(!ctx.ev.opp){ if(!S.gy.includes(c)) break; moveCard(c.u, "ex"); src.exN = (src.exN || 0) + 1; act(`${src.n}: ${c.n} kommt ins Exil – Hellsicht 1`); commit(); await runSteps(parseSteps("scry 1", src), src, {}); break; }
@@ -17289,6 +17319,15 @@ async function runSteps(steps, src, ctx = {}){
         moveCard(p[0].u, "gy"); act(`opfert ${p[0].n}`); abilEvent({kind:"youSac", c:p[0]});
         const rest = []; let hit = null; while(S.library.length){ const c = S.library.shift(); if(isCreature(c)){ hit = c; break; } rest.push(c); }
         S.library.push(...rest); S.library = shuffle(S.library); if(hit){ S.hand.push(hit); moveCard(hit.u, "bf"); act(`${src.n}: ${hit.n} kommt ins Spiel (${rest.length} Karte(n) eingemischt)`); } else act(`${src.n}: keine Kreatur in der Bibliothek`);
+        commit(); break; }
+      case "allCresBack": { const mine = S.gy.filter(c => /\bCreature\b/.test(c.type || "")); mine.forEach(c => moveCard(c.u, "bf")); // Orzhova (Planechase 25.12.2026): jeder Spieler
+        botIds().forEach(id => withBot(id, () => { const l = (BOT.gy || []).filter(c => /\bCreature\b/.test(c.type || "")); l.forEach(c => botPutBf(src, c, BOT.gy)); if(l.length) botChanged(); }));
+        if(liveOpps().some(o => !isBotId(o.id))) act(`${src.n}: die Mitspieler bringen ihre Kreaturen aus dem Friedhof ins Spiel (bitte von Hand)`);
+        act(`${src.n}: ${mine.length} Kreatur(en) aus deinem Friedhof ins Spiel`); commit(); break; }
+      case "oppGyCreEx": { // Orzhova (Planechase 25.12.2026): je Gegner bis zu eine Kreaturenkarte aus seinem Friedhof ins Exil
+        for(const o of liveOpps()){ const gy = (Array.isArray((others[o.id] || {}).gy) ? others[o.id].gy : []).filter(c => c && /\bCreature\b/.test(c.type || "")); if(!gy.length) continue;
+          const p = await pickCards(`${src.n}: Kreaturenkarte aus dem Friedhof von ${o.name} ins Exil?`, gy, 1, {none:"Keine"}); if(!Array.isArray(p) || !p[0]) continue;
+          const r = await requestOpp(o.id, {kind:"gyExile", u:p[0].u, src:src.n}); if(r && r.ok === false) continue; act(`${src.n}: verbannt ${p[0].n} aus dem Friedhof von ${o.name}`); }
         commit(); break; }
       case "allLandsBack": { const mine = S.gy.filter(isLand); mine.forEach(c => { moveCard(c.u, "bf"); const b = S.bf.find(x => x.u === c.u); if(b) b.tap = true; }); // Inys Haen (Planechase 23.12.2026): jeder Spieler
         botIds().forEach(id => withBot(id, () => { const l = (BOT.gy || []).filter(isLand); l.forEach(c => { BOT.gy.splice(BOT.gy.indexOf(c), 1); c.tap = true; BOT.bf.push(c); }); if(l.length){ botLog(`${src.n}: ${l.length} Länder aus dem Friedhof getappt ins Spiel`); botChanged(); } }));
@@ -17336,7 +17375,7 @@ async function runSteps(steps, src, ctx = {}){
         act(`${src.n}: ${mine.n} (${ta}) und ${opp.card.n} (${tb}) fügen einander Schaden in Höhe ihrer Widerstandskraft zu${r ? " – " + r : ""}`); commit(); break; }
       case "phoenixNest": { const l = S.gy.filter(isCreature); if(!l.length) break; const pk = (await pickCards(`${src.n}: bis zu drei Kreaturenkarten aus deinem Friedhof ins Spiel (mit Flugmarke)`, l, 3, {none:"Keine"})) || []; // Phoenix Nest
         pk.slice(0, 3).forEach(x => { moveCard(x.u, "bf"); if(S.bf.includes(x)) x.kwc = [...(x.kwc || []), "flying"]; }); if(pk.length) act(`${src.n}: ${pk.map(x => x.n).join(", ")} kommen mit Flugmarke ins Spiel`); commit(); break; }
-      case "pcWalk": { if(pcOn() && S.pc.deck.length){ act(`${src.n}: Ebenenwechsel`); commit(); await planeswalk(); } break; } // Planechase (22.12.2026)
+      case "pcWalk": { if(st.noSac && (ctx.last || S.bf.some(x => isCreature(x) && !x.fd))) break; if(pcOn() && S.pc.deck.length){ act(`${src.n}: Ebenenwechsel`); commit(); await planeswalk(); } break; } // Planechase (22.12.2026)
       case "pcChaos": { if(!pcOn() || !S.pc.cur || (PC.myChaos || 0) > 1) break; PC.myChaos = (PC.myChaos || 0) + 1; // «chaos ensues» als Wirkung (Norn's Seedcore, Oteclán)
         try{ act(`${src.n}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:S.pc.cur}); if(planePeekOn()) await planePeek(false); } finally { PC.myChaos--; } break; }
       case "life20": { if(S.lifeLock || S.life >= 20) break; if(!(await confirmMay(src, `Lebenspunkte auf 20 setzen (jetzt ${S.life})`))) break; act(`${src.n}: Lebenspunkte werden 20 (vorher ${S.life})`); S.life = 20; commit(); break; } // Sanctum of Serra
@@ -20400,7 +20439,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.25-1";
+const APP_VERSION = "2026.12.25-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
