@@ -20,7 +20,7 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   const roll = async f => { ev(`PC.roll = () => ${f}`); const pr = ev('planarRoll()'); await wait(300); await drain(); const r = await pr; await wait(200); await drain(); return r; };
 
   // Prüfung: nur Ebenen mit lauter Auslösern gelten als automatisch
-  w.__p = pl('Celestine Reef'); check(!ev('planeAuto(window.__p)'), 'Celestine Reef («Creatures without flying or islandwalk can\'t attack») nicht automatisch'); // Tazeem ist seit Etappe 2 automatisch
+  w.__p = pl('Sokenzan'); check(!ev('planeAuto(window.__p)'), 'Sokenzan (zusätzliche Kampfphase) nicht automatisch'); // Celestine Reef ist seit 26.12.2026 automatisch, Tazeem seit Etappe 2
   w.__p = pl('The Fourth Sphere'); check(ev('planeAuto(window.__p)'), 'The Fourth Sphere automatisch');
   // Start: Phänomen oben kommt unter das Deck
   start([pl('Mutual Epiphany'), pl('The Fourth Sphere'), pl('Spectrox Mines')]);
