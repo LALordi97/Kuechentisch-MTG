@@ -717,6 +717,8 @@ async function cascade(src){
 /* Mirrored Depths (Planechase 26.12.2026): wirke ich einen Zauber, werfe ich eine Münze – verloren: der Zauber wird neutralisiert (nur ohne Stapel; die KI wirft noch nicht) */
 function mirrorCounter(c){ if(!c || typeof S === "undefined" || !S || !pcOn() || !S.pc.cur || !PLANE_EACH_RES[7].test(noReminder(S.pc.cur.o || "").split("\n").map(l => l.trim()).find(l => PLANE_EACH_RES[7].test(l)) || "")) return false;
   const won = PC.coin ? !!PC.coin() : Math.random() < 0.5; act(`${S.pc.cur.n}: Münzwurf für ${c.n} – ${won ? "gewonnen" : "verloren, der Zauber wird neutralisiert"}`); return !won; }
+/* Izzet Steam Maze (Planechase 26.12.2026): wirke ich einen Spontanzauber oder eine Hexerei, kopiere ich ihn (ohne Stapel) */
+function izzetCopies(c){ if(!c || !pcOn() || !S.pc.cur || !/\b(?:Instant|Sorcery)\b/.test(c.type || "")) return 0; return /^Whenever a player casts an instant or sorcery spell, that player copies it\. The player may choose new targets for the copy\.?$/im.test(noReminder(S.pc.cur.o || "")) ? 1 + twinN() : 0; }
 function isSpellCard(c){ return /\b(Instant|Sorcery)\b/.test(String((c && c.type) || "").split(" // ")[0]); }
 async function playAuto(u){ const f = findCard(u); if(!f) return; return isSpellCard(f.c) ? castSpell(u) : play(u); }
 async function castSpell(u){
@@ -736,7 +738,7 @@ async function castSpell(u){
   const countered = (typeof botsRespond === "function" && await botsRespond(f.c)) || mirrorCounter(f.c); // Mirrored Depths (26.12.2026)
   if(countered) act(`${f.c.n} wurde gekontert`);
   CASTING_U = u; moveCard(u, "gy"); CASTING_U = null;
-  if(!countered) await queuedNow(async () => { await markOnResolve(card); await ritualResolve(card); await abilSpellResolve(card); const rn = (card.replN || 0) ? card.replN + twinN() : 0; twinNote(card.n, rn - (card.replN || 0)); for(let i = 0; i < rn; i++){ act(`${card.n}: Kopie ${i + 1} von ${rn} (Replicate)`); await abilSpellResolve(card); } }); // replN: Nacht 05.12.2026
+  if(!countered) await queuedNow(async () => { await markOnResolve(card); await ritualResolve(card); await abilSpellResolve(card); const rn = (card.replN || 0) ? card.replN + twinN() : 0; twinNote(card.n, rn - (card.replN || 0)); for(let i = 0; i < rn; i++){ act(`${card.n}: Kopie ${i + 1} von ${rn} (Replicate)`); await abilSpellResolve(card); } const iz = izzetCopies(card); for(let i = 0; i < iz; i++){ act(`${card.n}: Kopie${iz > 1 ? ` ${i + 1} von ${iz}` : ""} (Izzet Steam Maze)`); await abilSpellResolve(card); } }); // replN: Nacht 05.12.2026
   if(card.buyback){ delete card.buyback; if(!countered){ const g = findCard(card.u); if(g && g.z === "gy"){ moveCard(card.u, "hand"); act(`${card.n}: Buyback – zurück auf die Hand`); commit(); } } } // Nacht 05.12.2026
   if(!countered && fromHand && !card._rebounded && (/^Rebound\b/m.test(noReminder(card.o || "")) || (planeRebound() && /\b(?:Instant|Sorcery)\b/.test(card.type || "")))){ /* Trail of the Mage-Rings (Planechase 24.12.2026) */ const g = findCard(card.u); if(g && g.z === "gy"){ moveCard(card.u, "ex"); S.rebound = [...(Array.isArray(S.rebound) ? S.rebound : []), {u:card.u, n:card.n}]; act(`${card.n}: Rebound – ins Exil, im nächsten Versorgungsschritt gratis wirken`); commit(); } } // Nacht 05.12.2026
 }
@@ -2216,8 +2218,10 @@ const claudeOn = () => AI.useClaude && !!AI.key;
 
 const isCreature = c => (/\bCreature\b/.test(c.type || "") || !!offBfType(c) || (!!c.crewKey && crewedNow(c))) && !c.bestowed && !godOff(c) && !swiftOff(c) && !(c.impending > 0); // impending: Nacht 05.12.2026 // crewKey: Fahrzeuge (Nacht 05.12.2026)
 /* Nacht 05.12.2026: Crew – ein bemanntes Fahrzeug ist bis Ende des Zuges eine Artefakt-Kreatur */
-function crewedNow(c){ try{ return !!c && !!c.crewKey && /\bVehicle\b/.test(c.type || "") && c.crewKey === turnKey(); }catch(e){ return false; } }
-function crewN(c){ if(!c || !/\bVehicle\b/.test(c.type || "")) return 0; const m = noReminder(c.o || "").match(/^Crew (\d+)/m) || (c.kw || []).map(k => String(k).match(/^Crew (\d+)$/i)).find(Boolean); return m ? +m[1] : 0; }
+function crewedNow(c){ try{ return !!c && !!c.crewKey && (/\bVehicle\b/.test(c.type || "") || c.vehKey === c.crewKey) && c.crewKey === turnKey(); }catch(e){ return false; } }
+/* Ghirapur, New New York (Planechase 26.12.2026): Artefakte werden bis Zugende Fahrzeuge (c.vehKey, Stärke über pwO/tgO, Crew c.vehCrew) */
+function vehClear(c){ delete c.pwO; delete c.tgO; delete c._vehPWO; delete c.vehKey; delete c.vehCrew; }
+function crewN(c){ if(c && c.vehKey && typeof turnKey === "function" && c.vehKey === turnKey()) return c.vehCrew || 0; if(!c || !/\bVehicle\b/.test(c.type || "")) return 0; const m = noReminder(c.o || "").match(/^Crew (\d+)/m) || (c.kw || []).map(k => String(k).match(/^Crew (\d+)$/i)).find(Boolean); return m ? +m[1] : 0; }
 async function crewVehicle(v, n){
   if(!S.bf.includes(v)) return;
   if(crewedNow(v)){ toast(`${esc(v.n)} ist schon bemannt.`); return; }
@@ -5972,6 +5976,7 @@ function delneyFor(c){
   return Object.values(others).some(o => (Array.isArray(o && o.bf) ? o.bf : []).some(x => x && x.n === "Delney, Streetwise Lookout" && (o.bf || []).some(y => y && y.u === c.u)));
 }
 function canBlock(blocker, attacker){
+  if(blocker.coward && typeMatch(attacker, "Warrior") && cowardRule()) return false; // Shy Town (Planechase 26.12.2026): «Cowards can't block Warriors»
   if(planeNoBlock(blocker)) return false; // Planechase Etappe 2: Tazeem, Hedron Fields of Agadeem (Nacht 18.12.2026)
   if(attacker.ringB && !(S && Array.isArray(S.bf) && S.bf.includes(attacker)) && power(blocker) > power(attacker)) return false; // Ring-Träger der KI (17.12.2026)
   if(attacker.ubAll && attacker.ubAll === turnKey()) return false; // Kappa Cannoneer der KI (17.12.2026)
@@ -6170,9 +6175,9 @@ async function suspendCard(c, n, cost){
   const f = findCard(c.u); if(!f || f.z !== "hand") return;
   moveCard(c.u, "ex"); c.time = n; c.suspended = true; act(`${c.n}: Suspend mit ${n} Zeitmarken`); commit();
 }
-async function suspendUpkeep(){
+async function suspendUpkeep(k = 1, srcN = ""){
   for(const c of S.ex.filter(x => x && x.suspended)){
-    if(!S.ex.includes(c)) continue; c.time = Math.max(0, (c.time || 0) - 1); act(`${c.n} (Suspend): Zeitmarke entfernt (noch ${c.time})`); commit();
+    if(!S.ex.includes(c)) continue; c.time = Math.max(0, (c.time || 0) - k); act(`${c.n} (Suspend${srcN ? ", " + srcN : ""}): ${k === 1 ? "Zeitmarke" : `${k} Zeitmarken`} entfernt (noch ${c.time})`); commit(); // k: Talon Gates (Planechase 26.12.2026)
     if(c.time > 0) continue;
     delete c.suspended; const f = findCard(c.u); if(!f || f.z !== "ex") continue;
     S.ex.splice(f.i, 1); S.hand.push(c); c.payMc = ""; c._fromZone = "ex"; commit();
@@ -6995,6 +7000,7 @@ function arbiterOn(re){ return typeof S !== "undefined" && S && Array.isArray(S.
 function arbiterLock(pid, kind){ if(!pid || pid === me.id || isBotId(pid)) return; const re = kind === "atk" ? ARBITER_ATK_RE : ARBITER_CAST_RE; const a = S.bf.find(x => !x.fd && !x.noAb && re.test(x.o || "")); if(!a) return; S.locks = Array.isArray(S.locks) ? S.locks : []; const k = turnKey(); if(S.locks.some(l => l && l.key === k && l.pid === pid && !!l.noAttack === (kind === "atk") && l.src === a.n)) return; S.locks.push(kind === "atk" ? {key:k, noAttack:true, pid, src:a.n} : {key:k, pid, src:a.n}); act(`${a.n}: ${oppByPid(pid)} ${kind === "atk" ? "kann diesen Zug nicht mehr angreifen" : "kann diesen Zug keine Zauber mehr wirken"}`); commit(); }
 function botCastLocked(spell){
   if(pcOn() && S.pc.noCast === BOT_ID && !isLand(spell)) return true; // Eloren Wilds: ich habe die KI gewählt (Planechase 22.12.2026)
+  if(skybreenBlock(spell)) return true; // Skybreen (Planechase 26.12.2026)
   if(botRuleLocked(spell)) return true; // Deafening Silence, Rule of Law, Voice of Victory … (KI verbessern 17.12.2026)
   if(arbiterOn(ARBITER_CAST_RE) && BOT.atkKey === turnKey()) return true; // Angelic Arbiter
   if(!isLand(spell) && BOT.atkKey === turnKey() && planePrahv(PLANE_PRAHV_CAST_RE, planeBot(BOT_ID))) return true; // Prahv (Planechase 24.12.2026)
@@ -7550,7 +7556,7 @@ function onMyTurnStart(){
     const jail = othersArch().find(x => x.imprison === me.id); jail0 = !!jail; if(jail) act(`enttappt nichts (Imprison This Insolent Wretch von ${jail.name})`);
     S.bf.forEach(c => { c._noUntap = skipU || jail0 || (choke && typeMatch(c, "Island")) || (c.stun > 0) || auraNoUntap(c) || !!c.frz; if(c.frz){ delete c.frz; if(c.tap && !jail0) act(`${c.n} bleibt getappt (enttappt diesmal nicht)`); } }); }
   const wasTapped = S.bf.filter(c => c.tap), malacol = planeMalacol(); // Nacht 06.12.2026: «becomes untapped»; Edge of Malacol (24.12.2026)
-  S.bf.forEach(c => { if(!c.unyaro) delete c.phased; /* Unyaro (26.12.2026) */ if(c.sleepUntap){ delete c.sleepUntap; if(c.tap){ act(`${c.n} bleibt getappt (enttappt diesmal nicht)`); return; } } /* Sleep of the Dead der KI (13.12.2026) */ if(c._noUntap){ if(c.stun > 0 && c.tap){ c.stun--; act(`${c.n}: Betäubungsmarke entfernt statt Enttappen (noch ${c.stun})`); } else if(c.tap && !jail0) act(`${c.n} bleibt getappt (${auraNoUntap(c) ? "Aura" : "Choke"})`); delete c._noUntap; return; } if(c.exertKey != null && c.exertKey === S.turn - 1){ act(`${c.n} bleibt getappt (angestrengt)`); return; } if(c.tap && c.lwaxTgt && LWAX_NOUNTAP_RE.test(c.o || "") && S.bf.some(x => x.u === c.lwaxTgt)){ act(`${c.n} bleibt getappt (Verbindung bleibt; zum Lösen von Hand enttappen)`); return; } if(c.lwaxTgt && !c.tap) delete c.lwaxTgt; // Lwaxana Troi (Nacht 03.12.2026)
+  S.bf.forEach(c => { if(!c.unyaro) delete c.phased; /* Unyaro (26.12.2026) */ if(c._vehPWO && c.vehKey !== turnKey()) vehClear(c); /* Ghirapur (26.12.2026) */ if(c.sleepUntap){ delete c.sleepUntap; if(c.tap){ act(`${c.n} bleibt getappt (enttappt diesmal nicht)`); return; } } /* Sleep of the Dead der KI (13.12.2026) */ if(c._noUntap){ if(c.stun > 0 && c.tap){ c.stun--; act(`${c.n}: Betäubungsmarke entfernt statt Enttappen (noch ${c.stun})`); } else if(c.tap && !jail0) act(`${c.n} bleibt getappt (${auraNoUntap(c) ? "Aura" : "Choke"})`); delete c._noUntap; return; } if(c.exertKey != null && c.exertKey === S.turn - 1){ act(`${c.n} bleibt getappt (angestrengt)`); return; } if(c.tap && c.lwaxTgt && LWAX_NOUNTAP_RE.test(c.o || "") && S.bf.some(x => x.u === c.lwaxTgt)){ act(`${c.n} bleibt getappt (Verbindung bleibt; zum Lösen von Hand enttappen)`); return; } if(c.lwaxTgt && !c.tap) delete c.lwaxTgt; // Lwaxana Troi (Nacht 03.12.2026)
     if(!/doesn't untap during your untap step/i.test(c.o || "")){ if(c.tap && malacol && isCreature(c)){ c.c = (c.cn && c.cn !== "+1/+1" ? 0 : (c.c || 0)) + plusCtrN(c, 2); c.cn = "+1/+1"; abilEvent({kind:"countersOn", c}); act(`${c.n}: zwei +1/+1-Marken statt Enttappen (Edge of Malacol)`); return; } c.tap = false; } });
   boughsOthers(me.id);
   wasTapped.filter(c => !c.tap && S.bf.includes(c)).forEach(c => untapEvent(c));
@@ -7870,6 +7876,9 @@ const planePrahv = (re, l) => l.some(x => re.test(noReminder(x.o || "")));
 const PLANE_GRANT_RE = /^All creatures have "(\{R\}: This creature gets \+1\/\+0 until end of turn\.)"\.?$/m; // Shiv (Planechase 24.12.2026), über grantedActs
 const PLANE_SKULLS_RE = /^Each creature card in your graveyard has scavenge\. The scavenge cost is equal to its mana cost\.?$/im, PLANE_CALDAIA_RE = /^Creature spells you cast from your hand have blitz \{3\}\.?$/im, PLANE_TERMINUS_RE = /^Each card in your hand has miracle\. Its miracle cost is equal to its mana cost minus \{4\}\.?$/im, PLANE_FLAMEKIN_RE = /^Each creature spell you cast has evoke\. Its evoke cost is equal to its mana cost reduced by \{3\}\.?$/im; // The Cave of Skulls, The Caldaia, Terminus (Planechase 26.12.2026)
 const planeMineRe = re => typeof S !== "undefined" && !!S && pcOn() && planeMine().some(x => re.test(noReminder(x.o || "")));
+const PLANE_NYX_RE = /^Nontoken creatures are enchantments in addition to their other types\.?$/im;
+function nyxOn(){ return typeof S !== "undefined" && !!S && !!S.pc && !!S.pc.on && !!S.pc.cur && /^Nontoken creatures are enchantments in addition to their other types\.?$/im.test(noReminder(S.pc.cur.o || "")); } // Nyx (Planechase 26.12.2026): gilt für alle Spieler
+function cowardRule(){ const has = bf => (Array.isArray(bf) ? bf : []).some(x => x && !x.fd && /Cowards can't block Warriors/i.test(x.o || "")); return typeof S !== "undefined" && !!S && (has(S.bf) || (typeof botIds === "function" && botIds().some(id => has(botOf(id).bf)))); } // Shy Town (Planechase 26.12.2026)
 function planeAscend(){ return typeof S !== "undefined" && !!S && !!S.pc && !!S.pc.on && !!S.pc.cur && typeof planeMine === "function" && planeMine().some(x => /^Ascend\b/m.test(noReminder(x.o || ""))); } // The Golden City of Orazca (Planechase 26.12.2026)
 function mcMinusGeneric(mc, n){ let left = n; const out = (String(mc || "").match(/\{[^}]+\}/g) || []).map(s => { const m = s.match(/^\{(\d+)\}$/); if(!m || !left) return s; const k = Math.min(left, +m[1]); left -= k; return +m[1] - k ? `{${+m[1] - k}}` : ""; }).join(""); return out || "{0}"; }
 const PLANE_GRIXIS_RE = /^Blue, black, and\/or red creature cards in your graveyard have unearth\. The unearth cost is equal to the card's mana cost\.?$/im, PLANE_NAKTAMUN_RE = /^Each creature card in your graveyard has embalm\. Its embalm cost is equal to its mana cost\.?$/im, PLANE_STORMCAGE_RE = /^Each creature card in your graveyard has escape\. The escape cost is equal to the card's mana cost plus exile three other cards from your graveyard\.?$/im;
@@ -7890,8 +7899,14 @@ function planeAllBoost(c){
     if((m = o.match(PLANE_FLY_RE))){ const fly = kwHas(c, "flying"); m[0].split("\n").forEach(l => { const k = l.trim().match(/^Creatures (with|without) flying get ([+-]\d+)\/([+-]\d+)\.?$/i); if(k && (k[1].toLowerCase() === "with") === fly){ r.p += +k[2]; r.t += +k[3]; } }); } }); // The Zephyr Maze (Planechase 22.12.2026)
   return r;
 }
+const PLANE_TALON_RE = /^Any time you could cast a sorcery, you may exile a nonland card from your hand with X time counters on it, where X is its mana value\. If the exiled card doesn't have suspend, it gains suspend\.?$/im; // Talon Gates (Planechase 26.12.2026)
+const PLANE_SKYBREEN_RE = /^Spells that share a card type with the top card of a library can't be cast\.?$/im, PLANE_TOPREV_RE = /^Players play with the top card of their libraries revealed\.?$/im; // Skybreen (Planechase 26.12.2026)
+function skybreenBlock(c){ if(!c || isLand(c) || typeof S === "undefined" || !S || !pcOn() || !S.pc.cur || !PLANE_SKYBREEN_RE.test(noReminder(S.pc.cur.o || ""))) return null; const TY = ["Artifact", "Creature", "Enchantment", "Instant", "Sorcery", "Planeswalker", "Battle", "Kindred"], tys = x => TY.filter(t => new RegExp(`\\b${t}\\b`).test(String((x && x.type) || "").split(" // ")[0]));
+  const mine = tys(c); return [S.library[0], ...botIds().map(id => (botOf(id).library || [])[0])].find(x => x && tys(x).some(t => mine.includes(t))) || null; }
+const PLANE_TOWASHI_RE = /^Modified creatures you control have trample and "Whenever this creature deals combat damage to a player or planeswalker, draw a card\."\.?$/im; // Towashi (Planechase 26.12.2026)
 function planeAllKw(c, k){
   if(!c || !pcOn() || !isCreature(c)) return false;
+  if(k === "trample" && S.bf.includes(c) && isModified(c) && planeMine().some(x => PLANE_TOWASHI_RE.test(noReminder(x.o || "")))) return true; // Towashi
   return planeActive().some(x => { const o = noReminder(x.o || ""); let m;
     return ((m = o.match(PLANE_ALL_PT_RE)) && m[3] && kwListHas(m[3], k)) || ((m = o.match(PLANE_ALL_KW_RE)) && kwListHas(m[1], k)); });
 }
@@ -7917,7 +7932,8 @@ const PLANE_EACH_RES = [/^Whenever a player casts an? (historic )?spell, that pl
   /^Whenever a creature enters, that creature's controller may have it deal damage equal to its power to any target of their choice\.?$/i,
   /^Whenever a player draws an? (land|nonland) card, that player (gains|loses) (\d+) life\.?$/i, /^Players reveal each card they draw\.?$/i, // Sea of Sand
   /^Whenever a player commits a crime, they (may draw|draw) a card\.?$/i, // Tarnation (26.12.2026)
-  /^Whenever a player casts a spell, that player flips a coin\. If the player loses the flip, counter that spell\.?$/i]; // Mirrored Depths (26.12.2026): für mich in mirrorCounter beim Wirken
+  /^Whenever a player casts a spell, that player flips a coin\. If the player loses the flip, counter that spell\.?$/i, // Mirrored Depths
+  /^Whenever a player casts an instant or sorcery spell, that player copies it\. The player may choose new targets for the copy\.?$/i]; // Izzet Steam Maze (26.12.2026): für mich in izzetCopies; Mirrored Depths (26.12.2026): für mich in mirrorCounter beim Wirken
 const planeEachLine = l => PLANE_EACH_RES.some(re => re.test(String(l || "").trim()));
 const PLANE_HIST = c => /\b(?:Artifact|Legendary|Saga)\b/.test((c && c.type) || "");
 /* liefert für ein Ereignis die Wirkungen als Text («you may gain 2 life») mit Quelle; mine = Ereignis auf meiner Seite */
@@ -7965,7 +7981,7 @@ function planeEachBot(kind, ev){
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
 const PLANE_SPLIT_RE = /^(?:[^—]{1,40} — )?All spells have split second\.?$/i; // Lake Silencio (Planechase 25.12.2026): die KI antwortet nicht auf meine Zauber (botsRespond)
-const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_SPLIT_RE, PLANE_PRAHV_ATK_RE, PLANE_PRAHV_CAST_RE, PLANE_GRANT_RE, PLANE_GRIXIS_RE, PLANE_NAKTAMUN_RE, PLANE_STORMCAGE_RE, PLANE_VELIS_RE, PLANE_REBOUND_RE, PLANE_EON_RE, PLANE_BOUGHS_RE, PLANE_MALACOL_RE, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, PLANE_TARDIS_RE, PLANE_SKULLS_RE, PLANE_CALDAIA_RE, PLANE_TERMINUS_RE, PLANE_FLAMEKIN_RE, /^Ascend$/i]; // TARDIS Bay, The Cave of Skulls, The Caldaia, Terminus (26.12.2026)
+const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_SPLIT_RE, PLANE_PRAHV_ATK_RE, PLANE_PRAHV_CAST_RE, PLANE_GRANT_RE, PLANE_GRIXIS_RE, PLANE_NAKTAMUN_RE, PLANE_STORMCAGE_RE, PLANE_VELIS_RE, PLANE_REBOUND_RE, PLANE_EON_RE, PLANE_BOUGHS_RE, PLANE_MALACOL_RE, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, PLANE_TARDIS_RE, PLANE_SKULLS_RE, PLANE_CALDAIA_RE, PLANE_TERMINUS_RE, PLANE_FLAMEKIN_RE, /^Ascend$/i, PLANE_NYX_RE, PLANE_TOWASHI_RE, PLANE_TALON_RE, PLANE_SKYBREEN_RE, PLANE_TOPREV_RE]; // TARDIS Bay, The Cave of Skulls, The Caldaia, Terminus (26.12.2026)
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -8216,6 +8232,7 @@ function planeBotFx(card, t){
     const pick = pl.find(p => planeAuto(p)) || pl[0]; S.pc.deck.unshift(pick); S.pc.deck.push(...shuffle(rev.filter(p => p !== pick))); botLog(`${card.n}: legt ${pick.n} oben auf das Ebenen-Deck`); commit(); return true; }
   if(/^(?:at the beginning of your upkeep, or whenever chaos ensues, )?put a glass counter on up to one target nonland permanent$/i.test(t)){ const x = S.bf.filter(y => !y.fd && !isLand(y) && myTargetable(y, card)).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(x){ x.glass = true; botLog(`${card.n}: Glasmarke auf ${x.n}`); commit(); } return true; } // Sky Deck (26.12.2026)
   if(/^destroy all permanents with glass counters on them$/i.test(t)) return glassDestroy(card);
+  if(/^for each opponent, put a shy counter on up to one target creature they control\. That creature becomes a Coward in addition to its other types$/i.test(t)){ const x = mineBest(y => !y.coward); if(x){ x.coward = true; botLog(`${card.n}: ${x.n} erhält eine Scheu-Marke und wird ein Coward`); commit(); } return true; } // Shy Town (26.12.2026)
   if(/^cards can't enter from exile this turn\. Then planeswalk$/i.test(t)){ if(S.pc){ S.pc.noExEnter = turnKey(); botLog(`${card.n}: in diesem Zug kommen keine Karten aus dem Exil ins Spiel`); } planeswalk(); return true; } // Bad Wolf Bay (26.12.2026)
   if(/^each player puts all creatures they control on the bottom of their deck in a random order$/i.test(t)) return terminusBottom(card); // Terminus (26.12.2026)
   if(/^each player shuffles all permanents they own into their library, then reveals that many cards from the top of their library\. Each player puts all artifact, creature, land, and planeswalker cards revealed this way onto the battlefield/i.test(t)) return morphicTide(card); // Morphic Tide (26.12.2026)
@@ -8876,6 +8893,7 @@ function descMatch(words, c){
     if(x === "multicolored") return new Set((String(c.mc || "").toUpperCase().match(/[WUBRG]/g) || [])).size > 1;
     if(x.startsWith("non")) return !type.includes(x.slice(3).replace(/^-/, "")); // «non-Dinosaur» mit Bindestrich (Nacht 04.12.2026: zerstörte bisher auch Dinosaurier)
     if(x === "permanent" || x === "permanents") return !/\b(instant|sorcery)\b/.test(type);
+    if((x === "enchantment" || x === "enchantments") && !c.tok && /\bcreature\b/.test(type) && nyxOn()) return true; // Nyx (Planechase 26.12.2026)
     return type.includes(x.replace(/s$/, "")) || type.includes(x);
   });
 }
@@ -9024,7 +9042,7 @@ function markOnMove(c, from, to, wasFd){
   if(c && to === "bf" && from !== "bf" && !c.fd && isCreature(c) && typeof abilAuto === "function" && abilAuto() && hasExploit(c)) queued(() => exploitEnter(c));
   if(c && from === "bf" && to !== "bf" && Array.isArray(S.thiefU) && S.thiefU.includes(c.u)){ S.thiefU = S.thiefU.filter(u => u !== c.u); queued(async () => { const t = liveOpps().length === 1 ? {pid:liveOpps()[0].id} : await pickTarget(`${c.n}: welcher Gegner zieht eine Karte?`, "target opponent", false); if(!t || !t.pid || t.pid === me.id) return; const r = await requestOpp(t.pid, {kind:"draw", n:1, src:c.n}); act(`${c.n}: ${oppByPid(t.pid)} zieht ${r && r.n != null ? r.n : 1} Karte`); }); } // Thief of Existence (Nacht 03.12.2026)
   if(c && from === "bf" && c._clav){ const k = c._clav; delete c._clav; if(to === "gy" && !wasFd) queued(async () => { for(let i = 0; i < k; i++){ act(`${c.n} stirbt (Clavileño): Karte ziehen und getappter 4/3 Vampir-Dämon`); draw(1); const src = {n:"Clavileño", o:"", type:"Ability"}; await runSteps(parseSteps("Create a tapped 4/3 white and black Vampire Demon creature token with flying.", src), src, {}); } commit(); }); } // Clavileño (Nacht 07.12.2026)
-  if(c && from === "bf" && to !== "bf"){ sagaLeave(c); if(to === "gy" && !wasFd) abilEvent({kind:"die", c}, [c]); delete c.evoked; delete c.loyUsed; delete c.wasCast; delete c.castHand; delete c.pump; delete c.tkw; delete c.harnessed; }
+  if(c && from === "bf" && to !== "bf"){ sagaLeave(c); if(to === "gy" && !wasFd) abilEvent({kind:"die", c}, [c]); delete c.evoked; delete c.loyUsed; delete c.wasCast; delete c.castHand; delete c.pump; delete c.tkw; delete c.harnessed; delete c.coward; delete c.glass; if(c._vehPWO) vehClear(c); }
   if(!c || !markAutoOn()) return;
   if(to === "bf" && from !== "bf" && !c.fd) markEvent({kind:"enter", c});
   else if(from === "bf" && to === "gy" && !wasFd) markEvent({kind:"die", c}, [c]);
@@ -9976,7 +9994,8 @@ function costMods(spell){
   const own = String(spell.o || "").match(/This spell costs \{(X|\d+)\} less to cast(?:, where X is ([^.]+)|(?: for each ([^.]+)))?/i);
   if(SHADOW_MORT_RE.test(spell.o || "")){ const v = Math.max(0, (S.startLife || ((S.cz || []).length || String(S.cmdText || "").trim() || S.bf.some(c => c.cmdr) ? 40 : 20)) - S.life); if(v){ less += v; why.push(`${spell.n} −${v}`); } } // Shadow of Mortality (Nacht 30.11.2026)
   if(own){ const v = own[1] === "X" ? (xExpr(own[2] || "", spell) || 0) : (+own[1]) * (own[3] ? (/^card exiled this way$/i.test(own[3]) ? (spell.marchN || 0) : (xExpr(own[3], spell) || 0)) : 1); if(v){ less += v; why.push(`${spell.n} −${v}`); } }
-  planeActive().forEach(c => noReminder(c.o || "").split("\n").forEach(line => { const m = line.trim().match(PLANE_LESS_RE); if(m && m[1].split(/\s+/).every(isType)){ less += +m[2]; why.push(`${c.n} −${m[2]}`); } })); // Planechase Etappe 2: «Creature spells cost {1} less to cast» gilt für alle (Nacht 18.12.2026)
+  planeActive().forEach(c => noReminder(c.o || "").split("\n").forEach(line => { const m = line.trim().match(PLANE_LESS_RE); if(m && m[1].split(/\s+/).every(isType)){ less += +m[2]; why.push(`${c.n} −${m[2]}`); } }));
+  if(S.izzetLess === turnKey() && /\b(?:Instant|Sorcery)\b/.test(spell.type || "")){ less += 3; why.push("Izzet Steam Maze −3"); } // Planechase 26.12.2026 // Planechase Etappe 2: «Creature spells cost {1} less to cast» gilt für alle (Nacht 18.12.2026)
   [...S.bf.filter(c => !c.fd), ...archActive()].forEach(c => String(c.o || "").split("\n").forEach(line => {
     // Alisaie Leveilleur (Dualcast): der zweite Zauber pro Zug kostet weniger
     { const d = line.match(/^(?:Dualcast — )?The second spell you cast each turn costs \{(\d+)\} less to cast\.?$/i); if(d){ if(spellsThisTurn() === 1){ less += +d[1]; why.push(`${c.n} −${d[1]}`); } return; } }
@@ -10232,6 +10251,16 @@ function matchStep(p, src, full){
     if(/Each player puts all artifact, creature, land, and planeswalker cards revealed this way onto the battlefield, then does the same for enchantment cards/i.test(f) && /^(?:each player shuffles all permanents they own into their library|reveals that many cards from the top of their library|each player puts all artifact, creature, land, and planeswalker cards revealed this way onto the battlefield|does the same for enchantment cards|puts all cards revealed this way that weren't put onto the battlefield on the bottom of their library in any order)$/i.test(p)) return [{t:/^each player shuffles/i.test(p) ? "morphicTide" : "skip", src:p}]; // Morphic Tide (Planechase 26.12.2026)
     if(/^each player may search their library for a basic land card(?:, put it into their hand(?:, then shuffle)?)?$/i.test(p) && /each player may search their library for a basic land card, put it into their hand/i.test(f)) return [{t:"eachBasicToHand", src:p}]; // New Player's Journey, Demo Tables (Planechase 26.12.2026)
     if(/^(?:(?:then )?shuffle|put it into their hand)$/i.test(p) && /each player may search their library for a basic land card, put it into their hand, then shuffle/i.test(f)) return [{t:"skip", src:p}];
+    { const m = p.match(/^until end of turn, (?:each noncreature, (non-Vehicle) artifact you control becomes an? (\d+)\/(\d+) Vehicle in addition to its other types and gains|noncreature artifacts you control become (\d+)\/(\d+) Vehicles in addition to their other types and gain) ([a-z, ]+?),? and crew (\d+)$/i);
+      if(m) return [{t:"artVehicles", nonVeh:!!m[1], p:+(m[2] || m[4]), tg:+(m[3] || m[5]), kws:m[6].split(/,\s*/).map(x => x.trim()).filter(Boolean), crew:+m[7], src:p}]; } // Ghirapur, New New York (Planechase 26.12.2026)
+    if(/^activated abilities of artifact tokens you control cost \{2\} less to activate this turn$/i.test(p)) return [{t:"diningCar", src:p}]; // The Dining Car (Planechase 26.12.2026)
+    { const m = p.match(/^each opponent creates (a|an|one|two|three|\d+) (Food|Treasure|Clue|Blood|Map|\d+\/\d+ [a-z ]+? creature) tokens?$/i); if(m) return [{t:"oppTokens", n:nWord(m[1].replace(/^an?$/i, "one")) || +m[1] || 1, desc:m[2], src:p}]; } // Forbidden Peach Orchard (Planechase 26.12.2026)
+    if(/^it deals damage equal to the number of pressure counters on it to each creature and each planeswalker$/i.test(p)) return [{t:"keraliaBlast", src:p}]; // Mount Keralia (Planechase 26.12.2026)
+    if(/^prevent all damage that planes named Mount Keralia would deal this game to permanents you control$/i.test(p)) return [{t:"keraliaSafe", src:p}];
+    if(/^remove two time counters from each suspended card you own$/i.test(p)) return [{t:"talonChaos", src:p}]; // Talon Gates (Planechase 26.12.2026)
+    if(/^instant and sorcery spells you cast this turn cost \{3\} less to cast$/i.test(p)) return [{t:"izzetLess", src:p}]; // Izzet Steam Maze (Planechase 26.12.2026)
+    if(/^for each opponent, put a shy counter on up to one target creature they control$/i.test(p)) return [{t:"shyTown", src:p}]; // Shy Town (Planechase 26.12.2026)
+    if(/^that creature becomes a Coward in addition to its other types$/i.test(p) && /put a shy counter on up to one target creature they control/i.test(f)) return [{t:"skip", src:p}];
     if(/^cards can't enter from exile this turn$/i.test(p)) return [{t:"pcNoExEnter", src:p}]; // Bad Wolf Bay (Planechase 26.12.2026)
     if(/^put a glass counter on up to one target nonland permanent$/i.test(p)) return [{t:"glassCtr", src:p}]; // Sky Deck (Planechase 26.12.2026)
     if(/^each player searches their library for up to two basic land or Desert cards and puts them onto the battlefield tapped(?:, then shuffles their library)?$/i.test(p)) return [{t:"mojave", src:p}]; // Mojave Desert (Planechase 26.12.2026)
@@ -10885,7 +10914,7 @@ function matchStep2(p, src, full, SELF){
   if(ANIMATE_RE.test((src && src.o) || "") && (/^it loses "enchant creature card in a graveyard"/i.test(p) || /^return enchanted creature card to the battlefield under your control and attach this aura to it$/i.test(p) || /^when this aura leaves the battlefield, that creature's controller sacrifices it$/i.test(p))) return [{t:"skip"}]; // Animate Dead: läuft in animateDead()
   if(/^reveal the top card of your library$/i.test(p) && /^\+1: Reveal the top card of your library\. If it's a creature or planeswalker card, put it into your hand\. Otherwise, you may put it on the bottom of your library/im.test((src && src.o) || full || "")) return [{t:"ajaniTop"}]; // Ajani, Sleeper Agent
   if((/^if it's a creature or planeswalker card, put it into your hand$/i.test(p) || /^otherwise, you may put it on the bottom of your library$/i.test(p)) && /If it's a creature or planeswalker card, put it into your hand\. Otherwise, you may put it on the bottom of your library/i.test((src && src.o) || full || "")) return [{t:"skip"}];
-  if((m = p.match(/^distribute (two|three|four|five|\d+) \+1\/\+1 counters among (?:one or two|up to (?:two|three|four|five)) target creatures$/i))) return [{t:"distCtr", n:nWord(m[1]) || +m[1], vig:/They gain vigilance until end of turn/i.test(full || "")}]; // Ajani, Sleeper Agent
+  if((m = p.match(/^distribute (two|three|four|five|\d+) \+1\/\+1 counters among (?:one or two|one, two, or three|up to (?:two|three|four|five)) target creatures( you control)?$/i))) return [{t:"distCtr", n:nWord(m[1]) || +m[1], yc:!!m[2] /* Towashi (Planechase 26.12.2026) */, vig:/They gain vigilance until end of turn/i.test(full || "")}]; // Ajani, Sleeper Agent
   if(/^they gain vigilance until end of turn$/i.test(p) && /Distribute \w+ \+1\/\+1 counters among/i.test(full || "")) return [{t:"skip"}];
   if(/^it gains "this creature attacks each combat if able" and "when this creature deals combat damage to a player, sacrifice it\.?"$/i.test(p)) return [{t:"carnageGrant"}]; // Carnage, Crimson Chaos
   if((m = p.match(/^you may play the exiled card without paying its mana cost if (.+)$/i))) return [{t:"hideawayPlay", cond:m[1]}]; // Mosswort Bridge u. a. (Hideaway)
@@ -12056,6 +12085,7 @@ function kinnanBonus(src, o){
     const n = mine.filter(x => /Whenever you tap a nonland permanent for mana, add one mana of any type that permanent produced/i.test(x.o || "")).length;
     if(n){ poolAdd(Array(n).fill(o.add[0])); act(`Kinnan: +${n}× {${o.add[0]}} für ${src.n}`); }
   }
+  if(isLand(src) && !/\bBasic\b/.test(src.type || "") && pcOn() && planeMine().some(x => /^Whenever you tap a nonbasic land for mana, each opponent creates a Food token\.?$/im.test(noReminder(x.o || "")))){ const ops = liveOpps(); ops.forEach(op => requestOpp(op.id, {kind:"token", n:1, desc:"Food", extra:"", tapped:false, src:S.pc.cur.n})); if(ops.length) act(`${S.pc.cur.n}: ${src.n} getappt – jeder Gegner erhält ein Food`); } // Forbidden Peach Orchard (Planechase 26.12.2026)
   if(isLand(src) && S.monarch){ const k = mine.filter(x => REGAL_RE.test(x.o || "")).length; if(k){ const col = o.add[0] !== "C" && POOL_ORDER.includes(o.add[0]) ? o.add[0] : regalColor(); poolAdd(Array(k).fill(col)); act(`Regal Behemoth: +${k}× {${col}} für ${src.n} (Monarch)`); } } // Nacht 29.11.2026
   if(isCreature(src)) mine.forEach(x => { const m = String(x.o || "").match(/Whenever you tap a creature for mana, add an additional ((?:\{[WUBRGC]\})+)/i); if(m){ poolAdd(m[1].match(/[WUBRGC]/g)); act(`${x.n}: +${m[1]} für ${src.n}`); } });
   mine.filter(x => x.eq === src.u).forEach(x => { const m = String(x.o || "").match(/Whenever enchanted land is tapped for mana, its controller adds an additional ((?:\{[WUBRGC]\})+)/i); if(m){ poolAdd(m[1].match(/[WUBRGC]/g)); act(`${x.n}: +${m[1]} für ${src.n}`); } });
@@ -12432,9 +12462,10 @@ async function putSticker(src, st){
 /* Kreaturentyp prüfen: Maskwood Nexus, Mutavault, Stalactite Dagger, Lifecraft Engine, Changeling */
 function typeMatch(c, t){
   if(!c || !t) return false;
-  const ty = String(c.type || "") + offBfType(c) + ((c.kwc || []).includes("shadow") ? " Wraith" : "") + (c.vacSpirit ? " Spirit" : "") + (c.ureni ? " Spirit Dragon" : ""); // Minas Morgul; Ureni's Lair (25.12.2026): mit Schatten-Marke ein Wraith (Nacht 08.12.2026)
+  const ty = String(c.type || "") + offBfType(c) + ((c.kwc || []).includes("shadow") ? " Wraith" : "") + (c.vacSpirit ? " Spirit" : "") + (c.ureni ? " Spirit Dragon" : "") + (c.coward ? " Coward" : ""); /* Shy Town (26.12.2026) */ // Minas Morgul; Ureni's Lair (25.12.2026): mit Schatten-Marke ein Wraith (Nacht 08.12.2026)
   if(/\bLand\b/.test(ty) && !/\bBasic\b/.test(ty) && typeof S !== "undefined" && S && Array.isArray(S.bf) && moonActive() && /^(Plains|Island|Swamp|Mountain|Forest)$/i.test(t)) return String(t).toLowerCase() === moonType().toLowerCase();
   if(new RegExp(`\\b${t}\\b`, "i").test(ty)) return true;
+  if(/^Enchantments?$/i.test(t) && !c.tok && /\bCreature\b/.test(ty) && nyxOn()) return true; // Nyx (Planechase 26.12.2026)
   if(c.allTypesKey && typeof turnKey === "function" && c.allTypesKey === turnKey() && /\bCreature\b/.test(ty) && !/^(?:Land|Artifact|Enchantment|Creature|Planeswalker|Instant|Sorcery|Legendary|Basic|Snow|Token|Equipment|Aura|Vehicle|Saga|Plains|Island|Swamp|Mountain|Forest|Desert|Gate|Cave|Treasure|Food|Clue|Battle)$/i.test(t)) return true; // Velis Vel: alle Kreaturentypen bis Zugende (21.12.2026)
   if(/^This land is every nonbasic land type/im.test(c.o || "") && /^(Cave|Desert|Gate|Lair|Locus|Mine|Power-Plant|Sphere|Tower|Urza's|Town|Planet)$/i.test(t)) return true;
   { const am = String(c.o || "").match(/is also an? ([A-Z][a-z]+(?:,? (?:and )?(?:an? )?[A-Z][a-z]+)*)\.?$/m); if(am && am[1].split(/,\s*(?:and\s+)?(?:an?\s+)?|\s+and\s+(?:an?\s+)?/).some(z => z.toLowerCase() === String(t).toLowerCase())) return true; }
@@ -15472,7 +15503,7 @@ async function runSteps(steps, src, ctx = {}){
       case "distCtr": { // Marken verteilen (Nacht 06.12.2026): je Wahl eine Marke, dieselbe Kreatur auch mehrmals
         const got = [];
         for(let i = 0; i < st.n; i++){
-          const t = await pickTarget(`${src.n}: +1/+1-Marke ${i + 1} von ${st.n} auf …`, "target creature", true); if(!t || !t.card) break;
+          const t = await pickTarget(`${src.n}: +1/+1-Marke ${i + 1} von ${st.n} auf …`, st.yc ? "target creature you control" : "target creature", true); if(!t || !t.card) break;
           if(t.mine){ if(!S.bf.includes(t.card)) continue; t.card.c = (t.card.c || 0) + plusCtrN(t.card, 1); abilEvent({kind:"countersOn", c:t.card}); }
           else hitOpponent(t.pid, {kind:"ctr", amount:1, card:t.card.u, src:src.n});
           if(!got.some(x => x.card === t.card)) got.push(t);
@@ -17558,6 +17589,25 @@ async function runSteps(steps, src, ctx = {}){
         act(`${src.n}: Glasmarke auf ${t.card.n}${c ? "" : " (bitte beim Mitspieler vermerken)"}`); if(bc) withBot(t.pid, () => botChanged()); commit(); break; }
       case "glassDestroy": glassDestroy(src); break;
       case "mojave": await mojaveSearch(src); break;
+      case "talonChaos": await suspendUpkeep(2, src.n); break; // Talon Gates (Planechase 26.12.2026)
+      case "izzetLess": S.izzetLess = turnKey(); act(`${src.n}: deine Spontanzauber und Hexereien kosten in diesem Zug {3} weniger`); commit(); break; // Izzet Steam Maze (Planechase 26.12.2026)
+      case "keraliaSafe": if(pcOn()){ S.pc.keraliaSafe = [...(S.pc.keraliaSafe || []), me.id]; act(`${src.n}: Mount Keralia schadet deinen bleibenden Karten in diesem Spiel nicht mehr`); commit(); } break; // Mount Keralia (Planechase 26.12.2026)
+      case "keraliaBlast": { const n = src.c || 0, safe = (pcOn() && S.pc.keraliaSafe) || []; if(!(n > 0)) break; // Mount Keralia (Planechase 26.12.2026): Druckmarken auf der Ebene
+        if(!safe.length){ await runSteps([{t:"damage", n:String(n), who:"each creature and each planeswalker", may:false}], src, ctx); break; }
+        if(!safe.includes(me.id)) myCreatures().filter(y => !kwHas(y, "indestructible") && tough(y) <= n).forEach(y => moveCard(y.u, "gy"));
+        botIds().filter(id => !safe.includes(id)).forEach(id => withBot(id, () => { botDieAll(BOT.bf.filter(y => isCreature(y) && !kwHas(y, "indestructible") && tough(y) <= n)); botChanged(); }));
+        act(`${src.n}: ${n} Schaden an jede Kreatur${safe.includes(me.id) ? " (deine sind geschützt)" : ""}`); commit(); break; }
+      case "oppTokens": { const ops = liveOpps(); for(const o of ops) await requestOpp(o.id, {kind:"token", n:st.n, desc:st.desc, extra:"", tapped:false, src:src.n}); if(ops.length) act(`${src.n}: jeder Gegner erhält ${st.n}× ${st.desc}`); commit(); break; } // Planechase 26.12.2026
+      case "shyTown": for(const o of liveOpps()){ // Shy Town (Planechase 26.12.2026): Scheu-Marke, die Kreatur wird ein Coward
+          if(!isBotId(o.id)){ act(`${src.n}: Scheu-Marke auf bis zu eine Kreatur von ${o.name} – sie wird ein Coward (bitte beim Mitspieler vermerken)`); continue; }
+          const l = (botOf(o.id).bf || []).filter(c => !c.fd && !c.phased && isCreature(c) && !c.coward); if(!l.length) continue;
+          const p = await pickCards(`${src.n}: Scheu-Marke auf eine Kreatur von ${displayName(o.id)}? (wird ein Coward)`, l, 1, {none:"Keine"}); const x = Array.isArray(p) && p[0]; if(!x) continue;
+          x.coward = true; act(`${src.n}: ${x.n} von ${displayName(o.id)} erhält eine Scheu-Marke und wird ein Coward`); withBot(o.id, () => botChanged()); }
+        commit(); break;
+      case "diningCar": S.diningKey = turnKey(); act(`${src.n}: Fähigkeiten deiner Artefakt-Token kosten in diesem Zug {2} weniger`); commit(); break; // The Dining Car (Planechase 26.12.2026)
+      case "artVehicles": { const k = turnKey(), l = S.bf.filter(c => !c.fd && /\bArtifact\b/.test(c.type || "") && !isCreature(c) && !(st.nonVeh && /\bVehicle\b/.test(c.type || ""))); // Ghirapur, New New York (Planechase 26.12.2026)
+        l.forEach(c => { c.vehKey = k; c.vehCrew = st.crew; c.pwO = st.p; c.tgO = st.tg; c._vehPWO = true; c.tkw = [...(c.tkw || []), ...st.kws.map(w => w[0].toUpperCase() + w.slice(1))]; });
+        if(l.length) act(`${src.n}: ${l.map(c => c.n).join(", ")} ${l.length === 1 ? "wird" : "werden"} bis Zugende ${st.p}/${st.tg}-Fahrzeug${l.length === 1 ? "" : "e"} mit ${st.kws.join(", ")} und Crew ${st.crew}`); commit(); break; }
       case "eachBasicToHand": { const l = S.library.filter(x => isLand(x) && /\bBasic\b/.test(x.type || "")); const p = l.length ? await pickCards(`${src.n}: ein Standardland auf die Hand? (freiwillig)`, l, 1, {none:"Keines"}) : []; const x = Array.isArray(p) && p[0]; // New Player's Journey, Demo Tables (Planechase 26.12.2026)
         if(x && S.library.includes(x)){ S.library.splice(S.library.indexOf(x), 1); S.hand.push(x); } S.library = shuffle(S.library); act(`${src.n}: ${x ? `nimmt ${x.n} auf die Hand` : "nimmt kein Land"} und mischt`);
         botIds().forEach(id => withBot(id, () => { const b = BOT.library.find(y => isLand(y) && /\bBasic\b/.test(y.type || "")); if(b){ BOT.library.splice(BOT.library.indexOf(b), 1); BOT.hand.push(b); BOT.library = shuffle(BOT.library); botLog(`${src.n}: nimmt ein Standardland auf die Hand`); botChanged(); } }));
@@ -18766,6 +18816,7 @@ async function castWarn(c, zone){
   if(S.castLock && S.castLock.key === turnKey() && !isLand(c)) why.push(`${S.castLock.src}: diesen Zug darfst du keine ${S.castLock.all ? "" : "weiteren "}Zauber wirken`); // Conduit of Worlds (Nacht 08.12.2026)
   if(!isLand(c) && S.attackKey === turnKey() && planePrahv(PLANE_PRAHV_CAST_RE, planeMine())) why.push("Prahv: du hast diesen Zug mit Kreaturen angegriffen und kannst keine Zauber wirken"); // Planechase 24.12.2026
   if(pcOn() && S.pc.noCast === me.id && !isLand(c)) why.push("Eloren Wilds: du kannst keine Zauber wirken, bis ein Spieler die Ebene wechselt"); // KI verbessern (21.12.2026)
+  { const sb = skybreenBlock(c); if(sb) why.push(`Skybreen: ${c.n} teilt einen Kartentyp mit der obersten Karte einer Bibliothek (${sb.n})`); } // Planechase 26.12.2026
   if((zone === "gy" || zone === "library") && runestoneOn()) why.push("Weathered Runestone: keine Zauber aus Friedhof oder Bibliothek");
   if(gravestoneOn() && GY_TARGET_RE.test(c.o || "")) why.push("Silent Gravestone: Karten in Friedhöfen können nicht Ziel sein");
   const tk = turnKey();
@@ -18844,6 +18895,7 @@ function abilEvent(ev, extraSrc){
   botsWatch(ev); // Auslöser der KI auf meine Aktionen (KI verbessern 16.12.2026)
   if(!abilAuto()) return;
   planeEachMine(ev); // Planechase (23.12.2026): Ebenen-Auslöser für jeden Spieler
+  if(ev && ev.kind === "combatDamage" && ev.c && S.bf.includes(ev.c) && pcOn() && isModified(ev.c) && planeMine().some(x => PLANE_TOWASHI_RE.test(noReminder(x.o || "")))){ const c0 = ev.c; queued(async () => { draw(1); act(`Towashi: ${c0.n} hat Kampfschaden zugefügt – du ziehst eine Karte`); commit(); }); } // Towashi (Planechase 26.12.2026)
   const srcs = S.bf.filter(c => !c.fd);
   if(Array.isArray(S.emblems) && S.emblems.some(e => e.eot && e.eot !== turnKey())) S.emblems = S.emblems.filter(e => !e.eot || e.eot === turnKey());
   (Array.isArray(S.emblems) ? S.emblems : []).forEach(e => srcs.push(e));
@@ -19119,6 +19171,7 @@ async function activateAbility(c, ab){
   if(typeMatch(c, "Food") && S.bf.includes(c)) S.bf.forEach(x => { const m = !x.fd && String(x.o || "").match(FOOD_RED_RE); if(m) reduce += +m[1]; }); // Sam (Nacht 29.11.2026)
   if(isLand(c) && S.bf.includes(c)) S.bf.forEach(x => { const m = !x.fd && String(x.o || "").match(/^Activated abilities of lands you control cost \{(\d+)\} less to activate/im); if(m) reduce += +m[1]; });
   if(isCreature(c) && S.bf.includes(c)) S.bf.forEach(x => { const m = !x.fd && String(x.o || "").match(/Activated abilities of creatures you control cost \{(\d+)\} less to activate/i); if(m){ reduce += +m[1]; minOne = true; } });
+  if(c.tok && /\bArtifact\b/.test(c.type || "") && S.bf.includes(c) && S.diningKey === turnKey()) reduce += 2; // The Dining Car (Planechase 26.12.2026)
   if(/\bArtifact\b/.test(c.type || "") && S.bf.includes(c)){ // Forensic Gadgeteer, Power Artifact
     S.bf.forEach(x => { const m = !x.fd && !x.noAb && noReminder(x.o || "").match(/^Activated abilities of artifacts you control cost \{(\d+)\} less to activate/im); if(m){ reduce += +m[1]; minOne = true; } });
     S.bf.forEach(x => { const m = !x.fd && x.eq === c.u && noReminder(x.o || "").match(/^Enchanted artifact's activated abilities cost \{(\d+)\} less to activate/im); if(m){ reduce += +m[1]; minOne = true; } });
@@ -19263,6 +19316,7 @@ function abilMenuItems(c, zone){
     abs.filter(a => a.kind === "equip").map(a => c.equipLess ? {...a, cost:lessGeneric(a.cost, c.equipLess)} : a).forEach(a => items.push({l:`Ausrüsten ${puresteelOn() ? "{0}" : a.cost}`, f:() => queued(async () => { const t = await pickTarget(`${c.n} ausrüsten an …`, "target creature you control", false); if(!t) return; const fa = forgeFree(); if(puresteelOn()) act(`Metalcraft: Ausrüsten für {0}`); else if(fa){ S.forgeKey = turnKey(); act(`${fa.n}: erstes Ausrüsten in diesem Zug für {0}`); } else { const hl = hojoLess(); if(!(await payFor({n:`Ausrüsten ${c.n}`, mc:hl ? lessGeneric(a.cost, hl) : a.cost, type:"Ability"}))) return; if(hl){ S.hojoKey = turnKey(); act(`Professor Hojo: Ausrüsten kostet {${hl}} weniger`); } } c.eq = t.card.u; act(`rüstet ${t.card.n} mit ${c.n} aus`); commit(); })}));
   }
   if(zone === "hand"){
+    if(!isLand(c) && !/^Suspend \d+/m.test(noReminder(c.o || "")) && TURN.active === me.id && !STACK.length && planeMine().some(x => PLANE_TALON_RE.test(noReminder(x.o || "")))) items.push({l:`Talon Gates: mit ${c.cmc || 0} Zeitmarken ins Exil (Suspend)`, f:() => queued(() => suspendCard(c, c.cmc || 0, ""))}); // Talon Gates (Planechase 26.12.2026)
     { const sm = noReminder(c.o || "").match(/^Suspend (\d+)\s*[—-]\s*((?:\{[^}]+\})+)/m); if(sm) items.push({l:`Suspend ${sm[1]} (${sm[2]})`, f:() => queued(() => suspendCard(c, +sm[1], sm[2]))}); } // Nacht 05.12.2026
     [...abs.filter(a => a.kind === "cycling"), ...(isCreature(c) && !abs.some(a => a.kind === "cycling" && !a.land) ? S.bf.filter(x => !x.fd && RHET_RE.test(x.o || "")).slice(0, 1).map(x => ({kind:"cycling", cost:x.o.match(RHET_RE)[1]})) : [])].forEach(a => items.push({l:a.land ? `${a.land}cycling ${a.cost}: suchen` : `Umwandeln (Cycling ${a.cost})`, f:() => queued(async () => {
       const life = a.cost.match(/pay (\d+) life/i);
@@ -20651,7 +20705,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.26-3";
+const APP_VERSION = "2026.12.26-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
