@@ -3218,6 +3218,14 @@ function botDodge(){
 }
 function botPreAttack(){
   if(claudeOn()) return; botDodge(); /* Artful Dodge (KI verbessern 20.12.2026) */ const idle = () => !BOT.hand.some(x => !isLand(x) && castPlan(x)), blk = myCreatures().filter(y => !y.tap);
+  { const can = x => isCreature(x) && !x.fd && !x.tap && !kwHas(x, "defender") && power(x) > 0; // KI verbessern (27.12.2026): Vito (Lebensverknüpfung vor dem Angriff), Bitter Reunion (Eile)
+    for(const c of BOT.bf.filter(x => !x.fd && !x.noAb && !x.phased && !abilLocked(x) && !botAbilOff(x))){ const o = noReminder(String(c.o || "")); let m;
+      if((m = o.match(/^((?:\{[^}]+\})+): Creatures you control gain lifelink until end of turn\.?$/m)) && BOT.bf.some(x => !x.fd && /^Whenever you gain life, target opponent loses that much life\.?$/m.test(noReminder(x.o || "")))){
+        const l = BOT.bf.filter(x => can(x) && (!x.sick || botHaste(x)) && !kwHas(x, "lifelink")); if(l.reduce((t, x) => t + power(x), 0) < 4 || !idle() || BOT.bfLifelinkK === turnKey()) continue; const p = planPayment(m[1]); if(!p) continue;
+        payPlan(p); BOT.bfLifelinkK = turnKey(); BOT.bf.filter(isCreature).forEach(x => botPumpEot(x, 0, 0, ["lifelink"])); botLog(`aktiviert ${c.n}: Kreaturen der KI haben Lebensverknüpfung bis Zugende`); continue; }
+      if((m = o.match(/^((?:\{[^}]+\})+), Sacrifice this enchantment: Creatures you control gain haste until end of turn\.?$/m))){
+        const l = BOT.bf.filter(x => can(x) && x.sick && !botHaste(x)); if(l.reduce((t, x) => t + power(x), 0) < 3) continue; const p = planPayment(m[1]); if(!p) continue;
+        payPlan(p); botSac(c); BOT.bf.filter(isCreature).forEach(x => botPumpEot(x, 0, 0, ["haste"])); botLog(`opfert ${c.n}: Kreaturen der KI haben Eile bis Zugende`); continue; } } }
   for(const c of BOT.bf.filter(x => !x.fd && !x.noAb && !x.tap)){ const m = noReminder(String(c.o || "")).match(/^((?:\{\d\})?), ?\{T\}(, Sacrifice this land)?: Target creature(?: with power (\d+) or less)? can't be blocked this turn\.?$/m) || (noReminder(String(c.o || "")).match(/^()\{T\}(, Sacrifice this land)?: Target creature(?: with power (\d+) or less)? can't be blocked this turn\.?$/m)); if(!m) continue;
     const a = BOT.bf.filter(x => isCreature(x) && !x.tap && (!x.sick || botHaste(x)) && !kwHas(x, "defender") && !(x.ubAll === turnKey()) && (!m[3] || power(x) <= +m[3]) && blk.some(y => canBlock(y, x))).sort((x, y) => power(y) - power(x))[0]; if(!a) continue;
     if(power(a) < S.life && (m[2] || power(a) < 3 || !idle())) continue; c.tap = true; const p = m[1] ? planPayment(m[1]) : null; if(m[1] && !p){ c.tap = false; continue; } if(p) payPlan(p); a.ubAll = turnKey(); botLog(`aktiviert ${c.n}: ${a.n} kann diesen Zug nicht geblockt werden`); if(m[2]) botSac(c); }
@@ -3239,6 +3247,15 @@ function botLandBack(c){ if(c && c.landO){ Object.assign(c, c.landO); delete c.l
 function botActExtra(reserve = 0){
   if(claudeOn()) return false; let done = false;
   const pay = (mc, life = 0) => { const n = mc ? parseCost(mc).generic + parseCost(mc).req.length : 0, p = mc ? planPayment(mc) : {srcs:[], life:0}; if(!p || n && manaUnits().length - n < reserve || life && BOT.life - life < 10) return false; if(mc) payPlan(p); BOT.life -= life; return true; };
+  for(const c of BOT.bf.slice()){ if(!BOT.bf.includes(c) || c.fd || c.noAb || c.phased || abilLocked(c) || botAbilOff(c)) continue; const o = noReminder(String(c.o || "")); let m; // KI verbessern (27.12.2026): Faerie Mastermind, Fountainport, Cauldron of Essence
+    if((m = o.match(/^((?:\{[^}]+\})+): Each player draws a card\.?$/m)) && BOT.hand.length < 6 && BOT.library.length > 10 && BOT.bf.some(x => !x.fd && /^Whenever an opponent draws their second card each turn, you draw a card\.?$/m.test(noReminder(x.o || ""))) && pay(m[1])){
+      botLog(`aktiviert ${c.n}: jeder Spieler zieht eine Karte`); botDraw(1); draw(1); botAlive().filter(id => id !== BOT_ID).forEach(id => withBot(id, () => botDraw(1))); done = true; continue; }
+    if(isLand(c) && !c.tap && (m = o.match(/^((?:\{[^}]+\})+), \{T\}, Pay 1 life: Create a 1\/1 blue Fish creature token\.?$/m)) && BOT.life > 12){ c.tap = true; if(!pay(m[1], 1)){ c.tap = false; continue; } botLog(`aktiviert ${c.n}: 1/1-Fisch`); botTokens("1/1 blue Fish creature", 1, false); done = true; continue; }
+    if(!c.tap && (m = o.match(/^((?:\{[^}]+\})+), \{T\}, Sacrifice a creature: Return target creature card from your graveyard to the battlefield\. Activate only as a sorcery\.?$/m)) && TURN.active === BOT_ID && !botCage()){
+      const best = BOT.gy.filter(isCreature).sort((a, b) => threatScore(b) - threatScore(a))[0], worst = BOT.bf.filter(x => isCreature(x) && !x.fd && x !== c && !x.cmdr).sort((a, b) => (b.tok ? 1 : 0) - (a.tok ? 1 : 0) || threatScore(a) - threatScore(b))[0];
+      if(!best || !worst || threatScore(best) < threatScore(worst) + 3) continue; c.tap = true; if(!pay(m[1])){ c.tap = false; continue; }
+      botSac(worst); botLog(`aktiviert ${c.n}: opfert ${worst.n}`); if(BOT.gy.includes(best)) botPutBf(c, best, BOT.gy, false); done = true; continue; }
+  }
   for(const c of BOT.gy.slice()){ const m = noReminder(String(c.o || "")).match(/^((?:\{[^}]+\})+): Return this card from your graveyard to the battlefield( tapped)?\.?$/m); // Reassembling Skeleton
     if(!m || !isCreature(c) || !BOT.gy.includes(c) || botNoGyCast(c) || !pay(m[1])) continue; botLog(`aktiviert ${c.n} im Friedhof`); botPutBf(c, c, BOT.gy, !!m[2]); done = true; }
   for(const c of BOT.hand.slice()){ if(!/^Discard this card: Exile up to two target cards from graveyards\.?$/m.test(noReminder(String(c.o || ""))) || !meTargetable()) continue; // Faerie Macabre
@@ -20871,7 +20888,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.27-4";
+const APP_VERSION = "2026.12.27-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
