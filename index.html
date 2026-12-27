@@ -6119,6 +6119,7 @@ function botPickTarget(fixed){
 /* KI verbessern (28.11.2026): Alpha-Schlag tödlich? Jeder meiner Blocker hält nur einen Angreifer auf, den er auch blocken darf (Fliegen, Landwalk …);
    Trampelschaden über die Widerstandskraft des Blockers geht trotzdem durch. Bisher wurden einfach die stärksten Angreifer als geblockt gezählt. */
 function alphaLethal(cands, myBlk, life, poison = null){
+  const power = a => fogged(a) ? 0 : combatPow(a); // Kampfschaden: Nebel, Kessig, The Great Forest (27.12.2026)
   const atk = cands.slice().sort((a, b) => power(b) - power(a)); const free = myBlk.slice();
   const inf = a => kwHas(a, "infect"); // Infect (Nacht 04.12.2026): zählt als Gift, nicht als Leben
   let dmg = atk.reduce((s, a) => s + (inf(a) ? 0 : Math.max(0, power(a))), 0), pois = atk.reduce((s, a) => s + (inf(a) ? Math.max(0, power(a)) : 0), 0);
@@ -6575,14 +6576,14 @@ function computeCombat(attackers, blocks){
     const bp = fogged(b) ? 0 : archDmg(combatPow(b), S.bf.includes(b)); // Nacht 05.12.2026
     if(!S.bf.includes(b)) noteExcess(b, ap, a); if(!S.bf.includes(a)) noteExcess(a, bp, b); // Rith (Nacht 08.12.2026)
     const aFirst = kwHas(a, "first strike") || kwHas(a, "double strike") || stingFS(a, b), bFirst = kwHas(b, "first strike") || kwHas(b, "double strike") || stingFS(b, a);
-    const lethalTo = (src, d, tgt) => (d = templeCap(tgt, d)) > 0 && !bloatflyOn(tgt) && (!kwHas(tgt, "indestructible") || (inf(src) && d >= tough(tgt))) && !(isCreature(tgt) && S.bf.includes(tgt) && myCreaturesShielded(tgt)) && (d >= tough(tgt) || kwHas(src, "deathtouch"));
+    const lethalTo = (src, d, tgt) => (d = templeCap(tgt, d)) > 0 && !bloatflyOn(tgt) && (!kwHas(tgt, "indestructible") || (inf(src) && d >= tough(tgt))) && !(isCreature(tgt) && S.bf.includes(tgt) && myCreaturesShielded(tgt)) && !westernBot(tgt) && (d >= tough(tgt) || kwHas(src, "deathtouch"));
     let bDies = false, aDies = false;
     if(aFirst && !bFirst){ bDies = lethalTo(a, ap, b); if(!bDies) aDies = lethalTo(b, bp, a); }
     else if(bFirst && !aFirst){ aDies = lethalTo(b, bp, a); if(!aDies) bDies = lethalTo(a, ap, b); }
     else { bDies = lethalTo(a, ap, b); aDies = lethalTo(b, bp, a); }
     if(kwHas(a, "trample") && ap > tough(b)){ if(inf(a)){ infP += ap - tough(b); if(a.cmdr) cmdDmg += ap - tough(b); hits.push({a, amount:ap - tough(b), infect:true}); } else { dmg += ap - tough(b); if(a.cmdr) cmdDmg += ap - tough(b); hits.push({a, amount:ap - tough(b)}); } }
     { const aDeals = !(bFirst && !aFirst && aDies), bDeals = !(aFirst && !bFirst && bDies); // Infect: überlebende Kreaturen behalten -1/-1-Marken
-      const wear = (src, d, tgt) => { d = templeCap(tgt, d); if(inf(src) && d > 0 && !bloatflyOn(tgt) && !(S.bf.includes(tgt) && myCreaturesShielded(tgt))) infCtr.push({c:tgt, n:d}); }; if(!bDies && aDeals) wear(a, ap, b); if(!aDies && bDeals) wear(b, bp, a); }
+      const wear = (src, d, tgt) => { d = templeCap(tgt, d); if(inf(src) && d > 0 && !bloatflyOn(tgt) && !(S.bf.includes(tgt) && myCreaturesShielded(tgt)) && !westernBot(tgt)) infCtr.push({c:tgt, n:d}); }; if(!bDies && aDeals) wear(a, ap, b); if(!aDies && bDeals) wear(b, bp, a); }
     lines.push(`${a.n} wird von ${b.n} geblockt${bDies ? ", " + b.n + " stirbt" : ""}${aDies ? ", " + a.n + " stirbt" : ""}`);
     if(aDies) deadA.push(a); if(bDies) deadB.push(b);
     if(ap > 0 && !(bFirst && !aFirst && aDies)){ links.push({c:a, n:templeCap(b, ap)}); dealt.push({c:b, n:templeCap(b, ap)}); } if(bp > 0 && !(aFirst && !bFirst && bDies)){ links.push({c:b, n:templeCap(a, bp)}); dealt.push({c:a, n:templeCap(a, bp)}); }
@@ -7327,6 +7328,7 @@ function applyHitToCard(c, m, isBot){
   const amt = m.kind === "damage" ? templeCap(c, Math.max(0, Math.min(99, parseInt(m.amount, 10) || 0))) : Math.max(0, Math.min(99, parseInt(m.amount, 10) || 0)); // templeCap: Temple Altisaur (Nacht 05.12.2026)
   const name = c.fd ? "eine verdeckte Karte" : c.n;
   const move = z => isBot ? botToZone(c, z) : moveCard(c.u, z);
+  if(m.kind === "damage" && amt > 0 && (isCreature(c) || /\bPlaneswalker\b/.test(c.type || "")) && (isBot ? westernBot(c) : S.bf.includes(c) && westernMine())) return `Schaden an ${name} verhindert (The Western Cloud)`; // Planechase 27.12.2026
   if(m.kind === "damage" && /Planeswalker/.test(c.type || "") && !/Creature/.test(c.type || "")){
     c.c = (c.c || 0) - amt;
     if(c.c <= 0){ move("gy"); return `${amt} Schaden an ${name}, keine Loyalität mehr`; }
@@ -7438,6 +7440,7 @@ function receiveHitBot(m){
   if(m.kind === "dieExile"){ const i = BOT.gy.findIndex(x => x.u === m.card); if(i >= 0){ const g = BOT.gy.splice(i, 1)[0]; BOT.ex.push(g); sendLog({from:"", text:hitText(m, `${g.n} wird stattdessen verbannt`), sys:true}); } else { const c = BOT.bf.find(x => x.u === m.card); if(c) c.dieEx = turnKey(); } botChanged(); return; } // Nacht 23.11.2026
   const amt = Math.max(0, Math.min(99, parseInt(m.amount, 10) || 0));
   let txt;
+  if(m.card && (m.kind || "damage") === "damage"){ const c = BOT.bf.find(x => x.u === m.card); if(c && (isCreature(c) || /\bPlaneswalker\b/.test(c.type || "")) && westernBot(c)){ sendLog({from:"", text:hitText(m, `Schaden an ${c.n} verhindert (The Western Cloud)`), sys:true}); return; } } // Planechase 27.12.2026
   if(m.card){ const c = BOT.bf.find(x => x.u === m.card); if(!c) return; if(botProtectResponse(c, m) || botSacInResponse(c, m)){ botChanged(); commit(); return; } txt = applyHitToCard(c, m, true); } // botSacInResponse, botProtectResponse: KI verbessern (20.12.2026)
   else if(m.kind === "loseMonarch"){ if(!BOT.monarch) return; BOT.monarch = false; txt = "die KI ist nicht mehr Monarch"; }
   else if(m.kind === "loseInit"){ if(!BOT.initiative) return; BOT.initiative = false; txt = "die KI verliert die Initiative"; }
@@ -7839,7 +7842,11 @@ const BASK_RE = /^Each opponent can't cast more than one spell each turn/im, BOW
 function othersArch(){ return typeof others === "undefined" ? [] : Object.entries(others).filter(([id, o]) => id !== me.id && o && !o.off && o.arch && typeof o.arch === "object").map(([id, o]) => ({id, name:o.name || "Erzfeind", ...o.arch})); }
 function moltenOn(){ return !!(typeof S !== "undefined" && S && S.molten) || othersArch().some(x => x.molten === true); }
 // Delight in the Hunt: Schaden an meinen Kreaturen wird diesen Zug verhindert
-function myCreaturesShielded(c){ return !!S && (S.shieldKey === turnKey() || (!!c && c.shieldKey === turnKey())); } // c: einzelne Karte (Mutational Advantage, Nacht 06.12.2026)
+function myCreaturesShielded(c){ return !!S && (S.shieldKey === turnKey() || (!!c && c.shieldKey === turnKey()) || westernMine()); }
+/* The Western Cloud (Planechase 27.12.2026): Schaden an Kreaturen (und Planeswalkern) dessen, der am Zug ist (Beherrscher der Ebene), wird verhindert */
+const PLANE_WESTERN_RE = /^Prevent all damage that would be dealt to creatures and planeswalkers you control\.?$/im;
+function westernMine(){ return typeof planeMineRe === "function" && !noPrevent() && planeMineRe(PLANE_WESTERN_RE); }
+function westernBot(c){ const id = typeof planeCtrlBot === "function" ? planeCtrlBot() : null; return !!id && !!c && !noPrevent() && botOf(id).bf.includes(c) && planeBot(id).some(x => PLANE_WESTERN_RE.test(noReminder(x.o || ""))); } // c: einzelne Karte (Mutational Advantage, Nacht 06.12.2026)
 function oppDmgToMe(n, srcN, raw = true){ if(raw) n = archDmg(n, false); if(n > 0 && srcN && fogsNow().some(f => f.col) && fogged(fogSrc(srcN), false)){ act(`${n} Schaden von ${srcN} verhindert`); return 0; } const v = oppDmgPrevent(n); if(v < n) act(`Nothing Can Stop Me Now: ${n - v} Schaden${srcN ? ` von ${srcN}` : ""} verhindert`); noteDmgToMe(v); return v; }
 function schemeAbandon(src){
   const list = archActive(), i = list.indexOf(src); if(i < 0) return false;
@@ -8051,7 +8058,7 @@ function planeEachBot(kind, ev){
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
 const PLANE_SPLIT_RE = /^(?:[^—]{1,40} — )?All spells have split second\.?$/i; // Lake Silencio (Planechase 25.12.2026): die KI antwortet nicht auf meine Zauber (botsRespond)
-const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_KESSIG_RE, PLANE_FOREST_RE, PLANE_SPLIT_RE, PLANE_PRAHV_ATK_RE, PLANE_PRAHV_CAST_RE, PLANE_GRANT_RE, PLANE_GRIXIS_RE, PLANE_NAKTAMUN_RE, PLANE_STORMCAGE_RE, PLANE_VELIS_RE, PLANE_REBOUND_RE, PLANE_EON_RE, PLANE_BOUGHS_RE, PLANE_MALACOL_RE, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, PLANE_TARDIS_RE, PLANE_SKULLS_RE, PLANE_CALDAIA_RE, PLANE_TERMINUS_RE, PLANE_FLAMEKIN_RE, /^Ascend$/i, PLANE_NYX_RE, PLANE_TOWASHI_RE, PLANE_TALON_RE, PLANE_SKYBREEN_RE, PLANE_TOPREV_RE, PLANE_OOD_RE, PLANE_BOAST_RE, /^Creatures enter tapped\.?$/i, PLANE_MOON_RE, /^If a creature would die, instead exile it and that creature's controller loses 2 life\.?$/i]; // TARDIS Bay, The Cave of Skulls, The Caldaia, Terminus (26.12.2026)
+const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_KESSIG_RE, PLANE_FOREST_RE, PLANE_WESTERN_RE, PLANE_SPLIT_RE, PLANE_PRAHV_ATK_RE, PLANE_PRAHV_CAST_RE, PLANE_GRANT_RE, PLANE_GRIXIS_RE, PLANE_NAKTAMUN_RE, PLANE_STORMCAGE_RE, PLANE_VELIS_RE, PLANE_REBOUND_RE, PLANE_EON_RE, PLANE_BOUGHS_RE, PLANE_MALACOL_RE, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, PLANE_TARDIS_RE, PLANE_SKULLS_RE, PLANE_CALDAIA_RE, PLANE_TERMINUS_RE, PLANE_FLAMEKIN_RE, /^Ascend$/i, PLANE_NYX_RE, PLANE_TOWASHI_RE, PLANE_TALON_RE, PLANE_SKYBREEN_RE, PLANE_TOPREV_RE, PLANE_OOD_RE, PLANE_BOAST_RE, /^Creatures enter tapped\.?$/i, PLANE_MOON_RE, /^If a creature would die, instead exile it and that creature's controller loses 2 life\.?$/i]; // TARDIS Bay, The Cave of Skulls, The Caldaia, Terminus (26.12.2026)
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -8243,7 +8250,7 @@ function planeBotFx(card, t){
   if(/^Dragons you control gain menace and haste until end of turn$/i.test(t)){ BOT.bf.filter(y => isCreature(y) && typeMatch(y, "Dragon")).forEach(y => botPumpEot(y, 0, 0, ["menace", "haste"])); return true; } // Ureni's Lair
   if(/^return up to three target creature cards in your graveyard to the battlefield with a flying counter on each of them\. Creatures you control gain haste until end of turn$/i.test(t)){ const g = BOT.gy.filter(isCreature).sort((a, b) => threatScore(b) - threatScore(a)).slice(0, 3); // Phoenix Nest
     g.forEach(y => { botPutBf(card, y, BOT.gy); if(BOT.bf.includes(y)) y.kw = [...(y.kw || []), "Flying"]; }); BOT.bf.filter(isCreature).forEach(y => botPumpEot(y, 0, 0, ["haste"])); return true; }
-  if(/^create three tapped Treasure tokens\. They each deal 1 damage to each creature and each planeswalker$/i.test(t)){ botTokens("Treasure", 3, true); myCreatures().filter(y => !kwHas(y, "indestructible") && tough(y) <= archDmg(3, false)).forEach(y => moveCard(y.u, "gy")); botDieAll(BOT.bf.filter(y => isCreature(y) && !kwHas(y, "indestructible") && tough(y) <= 3)); botLog(`${card.n}: 3 Schaden an jede Kreatur`); return true; } // The Western Cloud
+  if(/^create three tapped Treasure tokens\. They each deal 1 damage to each creature and each planeswalker$/i.test(t)){ botTokens("Treasure", 3, true); myCreatures().filter(y => !kwHas(y, "indestructible") && tough(y) <= archDmg(3, false)).forEach(y => moveCard(y.u, "gy")); botDieAll(BOT.bf.filter(y => isCreature(y) && !kwHas(y, "indestructible") && tough(y) <= 3 && !westernBot(y))); botLog(`${card.n}: 3 Schaden an jede Kreatur`); return true; } // The Western Cloud
   if(/^you may put a permanent card from your hand onto the battlefield tapped$/i.test(t)){ const x = BOT.hand.filter(y => isPermanentType(y) && !isLand(y) && !y._imp).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0] || BOT.hand.find(isLand); if(x) botPutBf(card, x, BOT.hand, true); return true; } // The Golden City of Orazca
   if(/^distribute three \+1\/\+1 counters among one, two, or three target creatures you control$/i.test(t)){ const x = ownBest(); if(x){ botPlus(x, 3); botLog(`${card.n}: ${x.n} erhält drei +1/+1-Marken`); } return true; } // Towashi
   if(/^choose a creature type\. Put a \+1\/\+1 counter on each creature you control of that type$/i.test(t)){ const n = {}; BOT.bf.filter(isCreature).forEach(y => new Set(creatureTypesOf(y)).forEach(k => { n[k] = (n[k] || 0) + 1; })); const ty = Object.entries(n).sort((a, b) => b[1] - a[1])[0]; if(ty){ BOT.bf.filter(y => isCreature(y) && creatureTypesOf(y).includes(ty[0])).forEach(y => botPlus(y, 1)); botLog(`${card.n}: ${ty[0]} erhalten je eine +1/+1-Marke`); } return true; } // Littjara
@@ -10369,6 +10376,8 @@ function matchStep(p, src, full){
     if(/^turn target creature face down$/i.test(p) && /It becomes a 2\/2 Cyberman artifact creature/i.test(f)) return [{t:"cyberFaceDown", src:p}];
     if(/^it becomes a 2\/2 Cyberman artifact creature$/i.test(p) && /turn target creature face down\. It becomes a 2\/2 Cyberman/i.test(f)) return [{t:"skip", src:p}];
     if(/^each creature you control gets \+2\/\+2, gains trample, and becomes a Werewolf in addition to its other types until end of turn$/i.test(p)) return [{t:"kessigChaos", src:p}]; // Kessig (Planechase 27.12.2026)
+    if(/^create three tapped Treasure tokens$/i.test(p) && /They each deal 1 damage to each creature and each planeswalker/i.test(f)) return [{t:"westernBlast", src:p}]; // The Western Cloud (Planechase 27.12.2026)
+    if(/^they each deal 1 damage to each creature and each planeswalker$/i.test(p) && /create three tapped Treasure tokens\. They each deal/i.test(f)) return [{t:"skip", src:p}];
     if(/^put an indestructible counter on target creature you control that attacked this turn$/i.test(p)) return [{t:"vikingCtr", src:p}]; // Besieged Viking Village (Planechase 26.12.2026)
     if(/^for each opponent, goad up to one target creature that opponent controls$/i.test(p)) return [{t:"goadEachOpp", src:p}]; // Ood Sphere (Planechase 26.12.2026)
     if(/^until your next turn, those creatures can't become tapped unless they're being declared as attackers$/i.test(p) && /goad up to one target creature that opponent controls/i.test(f)) return [{t:"skip", src:p}]; // (noch nicht umgesetzt: nur das Aufstacheln)
@@ -17745,6 +17754,7 @@ async function runSteps(steps, src, ctx = {}){
           const p = await pickCards(`${src.n}: welche Kreatur von ${displayName(o.id)} aufstacheln (Goad)?`, l, 1, {none:"Keine"}); const x = Array.isArray(p) && p[0]; if(!x) continue;
           hitOpponent(o.id, {kind:"goad", card:x.u, src:src.n, by:me.name}); act(`${src.n}: stachelt ${x.n} von ${displayName(o.id)} auf – bis zu deinem nächsten Zug darf sie nur durch Angreifen getappt werden`); }
         commit(); break;
+      case "westernBlast": await runSteps(parseSteps("create three tapped Treasure tokens", src), src, {}); await runSteps(parseSteps(`${src.n} deals 3 damage to each creature and each planeswalker`, src), src, {}); break; // The Western Cloud (Planechase 27.12.2026): drei Schätze je 1 Schaden; meine Kreaturen schützt die Ebene
       case "kessigChaos": { const l = S.bf.filter(c => isCreature(c) && !c.phased); l.forEach(c => { c.pump = {p:((c.pump && c.pump.p) || 0) + 2, t:((c.pump && c.pump.t) || 0) + 2}; c.tkw = [...(c.tkw || []), "Trample"]; addWerewolfEot(c); }); // Kessig (Planechase 27.12.2026)
         if(l.length) act(`${src.n}: ${l.length} Kreatur(en) +2/+2, Trampelschaden und Werwolf bis Zugende`); commit(); break; }
       case "ravenRun": { const used = new Set(); // Raven's Run (Planechase 27.12.2026): 1, 2 und 3 -1/-1-Marken auf drei verschiedene Kreaturen
@@ -20888,7 +20898,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.27-5";
+const APP_VERSION = "2026.12.27-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
