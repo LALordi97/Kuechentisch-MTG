@@ -6618,6 +6618,7 @@ const RADROACH_RE = /^Whenever an opponent mills a nonland card, if this creatur
 function radroachReturn(cards){ if(!(cards || []).some(c => c && !/\bLand\b/.test(c.type || ""))) return; S.gy.filter(x => RADROACH_RE.test(noReminder(x.o || ""))).forEach(x => queuedNow(async () => { if(!S.gy.includes(x)) return; if(await confirmMay(x, "auf die Hand zurücknehmen")){ moveCard(x.u, "hand"); act(`${x.n}: kommt aus dem Friedhof auf die Hand`); commit(); } })); }
 /* Kampfschaden-Auslöser: Ragavan, Psychic Frog … (eigene Angreifer) und «deals combat damage to you» */
 function combatHitEvents(hits, pid){
+  (hits || []).forEach(x => { if(x.a && S.bf.includes(x.a) && x.amount > 0){ x.a.cdmgKey = turnKey(); x.a.cdmgPid = pid; } }); // Kampfschaden an einem Spieler in diesem Zug (Glen Elendra, 27.12.2026)
   (hits || []).forEach((x, i) => { if(x.a && S.bf.includes(x.a) || x.a && S.gy.includes(x.a)) abilEvent({kind:"combatDamage", c:x.a, pid, much:x.amount, first:i === 0}, [x.a]); });
   (hits || []).forEach(x => { if(!x.a || !S.bf.includes(x.a) || !(x.amount > 0)) return; S.bf.filter(e => !e.fd && e.eq === x.a.u && CLEAVER_RE.test(noReminder(e.o || ""))).forEach(e => queuedNow(async () => { act(`${x.a.n} (${e.n}): ${x.amount} Treasure`); await makeTokens({t:"token", n:String(x.amount), desc:"Treasure", extra:"", tapped:false}, x.a, {}); commit(); })); }); // The Reaver Cleaver (Nacht 02.12.2026)
 }
@@ -7514,6 +7515,7 @@ function setTurn(t){
     else if(TURN.active && TURN.active !== me.id) remindTriggers("upkeep", false);
     if(isBotId(TURN.active) && (prev !== TURN.active || newTurn) && botOf(TURN.active).active && net.role !== "client"){ const id = TURN.active, k = TURN.n; setTimeout(() => { if(TURN.active === id && TURN.n === k && !botBusy) botRun(id, botTurn); }, 700); }
   } else if(TURN.phase !== prevPhase && TURN.active){
+    if(prevPhase === 3 && TURN.phase === 4 && TURN.active === me.id) setTimeout(() => abilEvent({kind:"phase", phase:"endCombat", mine:true}), 0); // Ende des Kampfes (Glen Elendra, Planechase 27.12.2026)
     if(TURN.phase === 5 && prevPhase === 4 && TURN.active === me.id && typeof planeMineRe === "function" && planeMineRe(PLANE_TEMPLE_RE) && S.templeKey !== turnKey()){ S.templeKey = turnKey(); setTimeout(templeBeginning, 0); } // Temple of Atropos (Planechase 27.12.2026)
     if((TURN.phase === 2 && prevPhase < 2) || (TURN.phase === 4 && prevPhase < 4)) abilEvent({kind:"phase", phase: TURN.phase === 4 ? "main2" : "main", mine: TURN.active === me.id});
     if(TURN.phase === 3) remindTriggers("combat", TURN.active === me.id);
@@ -8071,7 +8073,7 @@ function planeEachBot(kind, ev){
 const PLANE_SPLIT_RE = /^(?:[^—]{1,40} — )?All spells have split second\.?$/i; // Lake Silencio (Planechase 25.12.2026): die KI antwortet nicht auf meine Zauber (botsRespond)
 const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_TEMPLE_RE, PLANE_KESSIG_RE, PLANE_FOREST_RE, PLANE_WESTERN_RE, PLANE_SPLIT_RE, PLANE_PRAHV_ATK_RE, PLANE_PRAHV_CAST_RE, PLANE_GRANT_RE, PLANE_GRIXIS_RE, PLANE_NAKTAMUN_RE, PLANE_STORMCAGE_RE, PLANE_VELIS_RE, PLANE_REBOUND_RE, PLANE_EON_RE, PLANE_BOUGHS_RE, PLANE_MALACOL_RE, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, PLANE_TARDIS_RE, PLANE_SKULLS_RE, PLANE_CALDAIA_RE, PLANE_TERMINUS_RE, PLANE_FLAMEKIN_RE, /^Ascend$/i, PLANE_NYX_RE, PLANE_TOWASHI_RE, PLANE_TALON_RE, PLANE_SKYBREEN_RE, PLANE_TOPREV_RE, PLANE_OOD_RE, PLANE_BOAST_RE, /^Creatures enter tapped\.?$/i, PLANE_MOON_RE, /^If a creature would die, instead exile it and that creature's controller loses 2 life\.?$/i]; // TARDIS Bay, The Cave of Skulls, The Caldaia, Terminus (26.12.2026)
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
-  return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
+  return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning|At end of combat)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
 async function planeDeckBuild(onProg){
   const all = await planeFetch(onProg);
@@ -10380,6 +10382,7 @@ function matchStep(p, src, full){
     if(/^for each opponent, choose up to one target nonland permanent that opponent controls$/i.test(p) && /They can't phase in for as long as [^.]+ remains face up/i.test(f)) return [{t:"barnPhase", src:p}]; // The Doctor's Childhood Barn (Planechase 26.12.2026)
     if(/(?:^untap those permanents$|^they phase out$|^they can't phase in for as long as .+ remains face up$|^when a player planeswalks, those permanents phase in$)/i.test(p) && /They can't phase in for as long as [^.]+ remains face up/i.test(f)) return [{t:"skip", src:p}];
     if(/^clash with target opponent$/i.test(p)) return [{t:"clash", src:p}];
+    if(/^you may exchange control of target creature you control that dealt combat damage to a player this combat and target creature that player controls$/i.test(p)) return [{t:"glenSwap", src:p}]; // Glen Elendra (Planechase 27.12.2026)
     if(/^reverse the game's turn order$/i.test(p)) return [{t:"reverseOrder", src:p}]; // Time Distortion, Temple of Atropos (Planechase 27.12.2026)
     if(/^redistribute any number of players' life totals$/i.test(p)) return [{t:"redistLife", src:p}]; // The Doctor's Tomb (Planechase 26.12.2026) // Lorwyn Arena (Planechase 26.12.2026)
     if(/^for each opponent, choose up to one target creature card in that player's graveyard$/i.test(p) && /Put those cards onto the battlefield face down under your control\. They're 2\/2 Cyberman artifact creatures/i.test(f)) return [{t:"moonbase", src:p}]; // The Moonbase (Planechase 26.12.2026)
@@ -17768,6 +17771,11 @@ async function runSteps(steps, src, ctx = {}){
           hitOpponent(o.id, {kind:"goad", card:x.u, src:src.n, by:me.name}); act(`${src.n}: stachelt ${x.n} von ${displayName(o.id)} auf – bis zu deinem nächsten Zug darf sie nur durch Angreifen getappt werden`); }
         commit(); break;
       case "westernBlast": await runSteps(parseSteps("create three tapped Treasure tokens", src), src, {}); await runSteps(parseSteps(`${src.n} deals 3 damage to each creature and each planeswalker`, src), src, {}); break; // The Western Cloud (Planechase 27.12.2026): drei Schätze je 1 Schaden; meine Kreaturen schützt die Ebene
+      case "glenSwap": { const l = S.bf.filter(c => isCreature(c) && !c.fd && c.cdmgKey === turnKey() && c.cdmgPid && c.cdmgPid !== me.id); if(!l.length) break; // Glen Elendra (Planechase 27.12.2026): Kontrolltausch nach dem Kampf
+        const p = await pickCards(`${src.n}: welche deiner Kreaturen (hat Kampfschaden an einem Spieler gemacht) tauschst du?`, l, 1, {none:"Kein Tausch"}); const x = Array.isArray(p) && p[0]; if(!x || !S.bf.includes(x)) break;
+        const pid = x.cdmgPid, theirs = (isBotId(pid) ? botOf(pid).bf : ((others[pid] || {}).bf || [])).filter(c => c && !c.fd && !c.phased && /\bCreature\b/.test(c.type || "")); if(!theirs.length){ act(`${src.n}: ${displayName(pid)} hat keine Kreatur – kein Tausch`); break; }
+        const q = await pickCards(`${src.n}: gegen welche Kreatur von ${displayName(pid)}?`, theirs, 1, {none:"Kein Tausch"}); const y = Array.isArray(q) && q[0]; if(!y) break;
+        const r = await requestOpp(pid, {kind:"giveMe", u:y.u, src:src.n}); if(r && r.ok){ giveControl(x.u, pid); act(`${src.n}: tauscht ${x.n} gegen ${y.n} von ${displayName(pid)}`); } commit(); break; }
       case "reverseOrder": reverseTurnOrder(src.n, false); commit(); break; // Time Distortion, Temple of Atropos (Planechase 27.12.2026)
       case "kessigChaos": { const l = S.bf.filter(c => isCreature(c) && !c.phased); l.forEach(c => { c.pump = {p:((c.pump && c.pump.p) || 0) + 2, t:((c.pump && c.pump.t) || 0) + 2}; c.tkw = [...(c.tkw || []), "Trample"]; addWerewolfEot(c); }); // Kessig (Planechase 27.12.2026)
         if(l.length) act(`${src.n}: ${l.length} Kreatur(en) +2/+2, Trampelschaden und Werwolf bis Zugende`); commit(); break; }
@@ -18660,6 +18668,7 @@ function trigMatches(ab, src, ev){
   if(new RegExp(`^(?:this creature|${SELF}) deals damage to (?:a player|an opponent)$`, "i").test(cond)) return (ev.kind === "combatDamage" || ev.kind === "noncombatOpp") && !!ev.c && (ev.c === src || ev.c.u === src.u); // Goblin Lackey (Nacht 24.11.2026)
   if((m0 = cond.match(/^enchanted creature deals (combat )?damage to (?:an opponent|a player)$/i))) return (ev.kind === "combatDamage" || (!m0[1] && ev.kind === "noncombatOpp")) && !!src.eq && !!ev.c && src.eq === ev.c.u;
   if(ev.kind === "phase"){
+    if(/^end of combat$/i.test(cond)) return ev.phase === "endCombat" && !!src && !!src._p; // nur Ebenen (Glen Elendra, 27.12.2026)
     if(/^the beginning of each of your main phases$/i.test(cond)) return ev.mine && (ev.phase === "main" || ev.phase === "main2");
     const m = cond.match(/^the beginning of (your|each|each opponent's|your opponents'|the|each player's)? ?(upkeep|end step|combat on your turn|each combat|draw step|precombat main phase|first main phase)/i);
     if(!m) return false;
@@ -20912,7 +20921,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.27-7";
+const APP_VERSION = "2026.12.27-8";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
