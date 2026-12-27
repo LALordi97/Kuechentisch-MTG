@@ -6459,7 +6459,7 @@ async function botTurn(){
       attackers = (plan.attackers || []).map(id => BOT.bf.find(c => c.u === id)).filter(c => c && isCreature(c) && !c.tap && (!c.sick || botHaste(c)) && !kwHas(c, "defender"));
       atkTarget = attackers.length ? botPickTarget(attackers).d.id : me.id;
     } else {
-      botPlayLand(); heurPrecombat(); if(!BOT.endTurnNow){ botCopySpell(0, true); } if(!BOT.endTurnNow){ botTrig("combat", {}); botPreAttack(); } const pk = botPickTarget(); attackers = pk.atk; atkTarget = pk.d.id;
+      if(!BOT.endTurnNow){ botPlayLand(); heurPrecombat(); } if(!BOT.endTurnNow){ botCopySpell(0, true); } /* The Drum (27.12.2026): Chaos beendet den Zug vor allem anderen */ if(!BOT.endTurnNow){ botTrig("combat", {}); botPreAttack(); } const pk = botPickTarget(); attackers = pk.atk; atkTarget = pk.d.id;
     }
     botChanged();
     if(BOT.endTurnNow) attackers = []; // Ultima beendet den Zug (KI verbessern 13.12.2026)
@@ -8040,10 +8040,13 @@ function botClashMe(src){
     const g = BOT.hand.filter(x => !isLand(x) && !botNoCast(x)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0]; if(g){ castFromHand(g, {srcs:[], life:0}); botLog(`${src.n}: zieht eine Karte und wirkt ${g.n} gratis`); heurResolve(g); } else botLog(`${src.n}: zieht eine Karte`); }
   commit(); return win;
 }
+/* Planechase (27.12.2026): symmetrische Wirkungen «each player …» (ohne «you») sind gleich, wer die Ebene beherrscht – im Zug der KI laufen sie über meine Schritte (mit meinen Dialogen) */
+function planeSymFx(card, t){ if(!/^each player\b/i.test(t) || /\byour?\b/i.test(t)) return false; let st; try{ st = parseSteps(t, card); }catch(e){ return false; } if(!Array.isArray(st) || !st.length || st.some(x => !x || x.t === "manual")) return false;
+  queued(() => runSteps(st, card, {})); return true; }
 function planeBotPhase(kind){
   planeBot(BOT_ID).forEach(card => noReminder(String(card.o || "")).split("\n").forEach(l0 => { const l = l0.trim().replace(/^[^—]{1,40} — /, ""), m = l.match(/^When you planeswalk (?:to [^,]+?|here),? and at the beginning of your (upkeep|first main phase|precombat main phase|end step), (.+)$/i); if(!m) return;
     if({"upkeep":"upkeep", "first main phase":"main1", "precombat main phase":"main1", "end step":"end"}[m[1].toLowerCase()] !== kind) return;
-    let ok = false; try{ ok = planeBotFx(card, m[2].trim()) || botFx(card, m[2].trim(), {kind, pid:BOT_ID}); }catch(e){ console.error(e); }
+    let ok = false; try{ ok = planeBotFx(card, m[2].trim()) || botFx(card, m[2].trim(), {kind, pid:BOT_ID}) || planeSymFx(card, m[2].trim()); }catch(e){ console.error(e); }
     botLog(ok ? `${card.n}: ${m[2].trim().slice(0, 90)}` : `${card.n}: «${m[2].trim()}» bitte von Hand ausführen`); }));
 }
 function planeEachBot(kind, ev){
@@ -8222,6 +8225,27 @@ function planeBotFx(card, t){
     const take = (gy, ow, rm) => { const x = gy.filter(isCreature).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!x) return; rm(x); const c = {...x, ow, tap:false, sick:true}; manifestCard(c); c.type = "Artifact Creature — Cyberman"; BOT.bf.push(c); botLog(`${card.n}: eine Kreaturenkarte von ${ow.name} kommt verdeckt als 2/2 Cyberman zur KI`); };
     if(!botCage()){ take(S.gy, {id:me.id, name:me.name || "du"}, x => S.gy.splice(S.gy.indexOf(x), 1)); botAlive().filter(id => id !== BOT_ID).forEach(id => { const b = botOf(id); take(b.gy, {id, name:displayName(id)}, x => b.gy.splice(b.gy.indexOf(x), 1)); }); }
     botChanged(); commit(); return true; }
+  // Chaos der Ebenen, die für mich automatisch sind und darum im Ebenen-Deck liegen (KI im eigenen Zug, 27.12.2026)
+  if(/^each player draws a card for each artifact token they control$/i.test(t)){ const n = bf => (bf || []).filter(y => y && !y.fd && y.tok && /\bArtifact\b/.test(y.type || "")).length; // Black Lotus Lounge
+    const k = n(S.bf); if(k) draw(k); botAlive().forEach(id => withBot(id, () => { const j = n(BOT.bf); if(j) botDraw(j); botChanged(); })); botLog(`${card.n}: jeder Spieler zieht je Artefakt-Token eine Karte (du ${k})`); commit(); return true; }
+  if(/^create an X\/X red Cat creature token with haste, where X is the greatest number of counters on a permanent you control$/i.test(t)){ const x = Math.max(0, ...BOT.bf.filter(y => !y.fd).map(y => Math.abs(y.c || 0) + (y.kwc || []).length)); // Cat Café
+    if(x > 0){ botTokens(`${x}/${x} red Cat creature`, 1, false, "haste"); botLog(`${card.n}: ${x}/${x}-Katze mit Eile`); } else botLog(`${card.n}: keine Marken – keine Katze`); commit(); return true; }
+  if((m = t.match(/^you gain life equal to the number of years you've played Magic(?:, rounded up)?\. Then planeswalk$/i))){ BOT.life += 5; botLog(`${card.n}: die KI spielt seit 5 Jahren Magic und erhält 5 Leben`); commit(); if(S.pc) planeswalk(); return true; } // Demo Tables, New Player's Journey
+  if(/^put X \+1\/\+1 counters on up to one target creature, where X is the number of hours of sleep you got last night$/i.test(t)){ const x = ownBest(); if(x){ botPlus(x, 7); botLog(`${card.n}: die KI hat 7 Stunden geschlafen – ${x.n} erhält 7 +1/+1-Marken`); commit(); } return true; } // LobbyCon
+  if(/^each player sacrifices a nonland permanent of their choice, then you flip a coin\. If you lose the flip, repeat this process$/i.test(t)){ // Unleash the Flux von der KI aufgedeckt (27.12.2026)
+    for(let i = 0; i < 20; i++){ const mine = S.bf.filter(y => !y.fd && !isLand(y)).sort((a, b) => threatScore(a) - threatScore(b))[0]; if(mine){ moveCard(mine.u, "gy"); botLog(`${card.n}: du opferst ${mine.n} (die schwächste Nichtland-Karte)`); }
+      botAlive().forEach(id => withBot(id, () => { const o = BOT.bf.filter(y => !y.fd && !isLand(y)).sort((a, b) => threatScore(a) - threatScore(b))[0]; if(o){ botSac(o); botLog(`${card.n}: opfert ${o.n}`); } botChanged(); }));
+      const won = PC.coin ? !!PC.coin() : Math.random() < 0.5; botLog(`${card.n}: Münzwurf ${won ? "gewonnen" : "verloren – noch einmal"}`); if(won) break; }
+    commit(); return true; }
+  if(/^create a Black Lotus artifact token$/i.test(t)){ const c = newCard({n:"Black Lotus", type:"Token Artifact", o:"", tok:true}); c.sick = true; BOT.bf.push(c); botLog(`${card.n}: erhält ein Black-Lotus-Token (die KI nutzt es nicht)`); botChanged(); return true; } // Black Lotus Lounge
+  if(/^create a Sleep Deprived token$/i.test(t)){ const c = newCard({n:"Sleep Deprived", type:"Token Artifact — Sleep Deprived", o:"{2}, {T}, Sacrifice this token: Tap target creature and put a stun counter on it.", tok:true}); c.sick = true; BOT.bf.push(c); botLog(`${card.n}: erhält ein Sleep-Deprived-Token`); botChanged(); return true; } // LobbyCon
+  if(/^destroy up to one target creature\. When you do, its controller reveals cards from the top of their library until they reveal a creature card\. The player puts that card onto the battlefield, then puts the rest on the bottom of their library in a random order$/i.test(t)){ // Jalira's Show: eigene schwache Kreatur verwandeln oder meine grösste Bedrohung
+    const own = BOT.bf.filter(y => isCreature(y) && !y.fd && !kwHas(y, "indestructible") && (y.tok || threatScore(y) < 2)).sort((a, b) => threatScore(a) - threatScore(b))[0], foe = mineBest(y => !kwHas(y, "indestructible"), 5);
+    if(own && BOT.library.some(isCreature)){ botToZone(own, "gy"); const i = BOT.library.findIndex(isCreature), rev = BOT.library.splice(0, i), x = BOT.library[0]; botLog(`${card.n}: zerstört ${own.n} und deckt ${rev.length + 1} Karte(n) auf`); botPutBf(card, x, BOT.library, false); BOT.library.push(...shuffle(rev)); }
+    else if(foe){ moveCard(foe.u, "gy"); const i = S.library.findIndex(isCreature); botLog(`${card.n}: zerstört ${foe.n}`); if(i >= 0){ const rev = S.library.splice(0, i), x = S.library[0]; moveCard(x.u, "bf"); S.library.push(...shuffle(rev)); botLog(`${card.n}: du deckst ${rev.length + 1} Karte(n) auf – ${x.n} kommt ins Spiel`); } }
+    botChanged(); commit(); return true; }
+  if(/^end the turn$/i.test(t)){ BOT.endTurnNow = true; botLog(`${card.n}: der Zug der KI endet`); return true; } // The Drum, Mining Facility (wie Ultima)
+  if(/^create a token that's a copy of target creature you control, except it's a 1\/1$/i.test(t)){ const x = ownBest(y => !y.fd); if(x){ const c = newCard({n:x.n, type:/\bToken\b/.test(x.type || "") ? x.type : `Token ${x.type}`, o:x.o, mc:x.mc, cmc:x.cmc, pw:1, tg:1, kw:[...(x.kw || [])], img:x.img || null, tok:true}); c.sick = true; BOT.bf.push(c); botLog(`${card.n}: 1/1-Kopie von ${x.n}`); botEtb(c); botChanged(); commit(); } return true; } // Welcome to Valley
   if(/^clash with target opponent$/i.test(t)){ botClashMe(card); return true; } // Lorwyn Arena im Zug der KI (Planechase 27.12.2026)
   if(/^remove two time counters from each suspended card you own$/i.test(t) || /^you may exile a nonland card from your hand with a number of time counters on it equal to its mana value\. If it doesn't have suspend, it gains suspend$/i.test(t)){ botLog(`${card.n}: die KI setzt keine Karten aus (Suspend)`); return true; } // Talon Gates, Amy's Home (27.12.2026)
   if(/^activated abilities of artifact tokens you control cost \{2\} less to activate this turn$/i.test(t)){ botLog(`${card.n}: Fähigkeiten von Artefakt-Token der KI kosten {2} weniger (die KI nutzt das nicht)`); return true; } // The Dining Car (27.12.2026)
@@ -8384,7 +8408,8 @@ function planeBotFx(card, t){
 function planeBotEvent(ev){
   const card = ev.c || (S.pc && S.pc.cur); if(!card || typeof BOT === "undefined" || !BOT) return 0; let n = 0;
   noReminder(String(card.o || "")).split("\n").forEach(l0 => { const l = l0.trim().replace(/^[^—]{1,40} — /, ""), m = l.match(/^(?:When|Whenever) (.+?), (.+)$/i); if(!m || PLANE_PEEK_RE.test(l) || pcTrig(m[1], card, ev) !== true) return;
-    let ok = false; try{ ok = planeBotFx(card, m[2].trim()) || botFx(card, m[2].trim(), {kind:ev.kind, pid:BOT_ID}); }catch(e){ console.error(e); }
+    { const am = m[2].match(/^and at the beginning of your [a-z ]+?, (.+)$/i); if(am) m[2] = am[1]; } // «When you planeswalk here, and at the beginning of your upkeep, …» (Lorwyn Arena, 27.12.2026)
+    let ok = false; try{ ok = planeBotFx(card, m[2].trim()) || botFx(card, m[2].trim(), {kind:ev.kind, pid:BOT_ID}) || planeSymFx(card, m[2].trim()); }catch(e){ console.error(e); }
     if(ok){ n++; botLog(`${card.n}: ${m[2].trim().slice(0, 90)}`); } else botLog(`${card.n}: «${m[2].trim()}» bitte von Hand ausführen`); });
   commit(); return n;
 }
@@ -20912,7 +20937,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.27-10";
+const APP_VERSION = "2026.12.27-11";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
