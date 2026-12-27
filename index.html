@@ -8212,6 +8212,16 @@ function planeBotFx(card, t){
     const l = BOT.bf.filter(y => !y.fd && !y.tap && y.tok && /\bArtifact\b/.test(y.type || "") && !isCreature(y) && !/\bTreasure\b/.test(y.type || ""));
     l.forEach(y => { botSac(y); const won = PC.coin ? !!PC.coin() : Math.random() < 0.5; botLog(`${card.n}: opfert ${y.n} – Münzwurf ${won ? "gewonnen: 3 Schaden" : "verloren"}`); if(won) dmgAny(3); });
     if(!l.length) botLog(`${card.n}: die KI hat keine entbehrlichen Artefakt-Token`); commit(); return true; }
+  if(/^redistribute any number of players' life totals$/i.test(t)){ // The Doctor's Tomb im Zug der KI (27.12.2026): tauscht mit dem Spieler mit den meisten Leben, wenn das mehr ist
+    const L = [[me.id, S.life], ...botAlive().filter(id => id !== BOT_ID).map(id => [id, botOf(id).life])].filter(([id]) => id !== me.id || meTargetable()).sort((a, b) => b[1] - a[1])[0];
+    if(L && L[1] > BOT.life){ const mine = BOT.life; BOT.life = L[1]; if(L[0] === me.id) S.life = mine; else withBot(L[0], () => { BOT.life = mine; botChanged(); }); botLog(`${card.n}: tauscht die Lebenspunkte mit ${displayName(L[0])} (${mine} ↔ ${L[1]})`); commit(); } else botLog(`${card.n}: die KI lässt die Lebenspunkte, wie sie sind`); return true; }
+  if(/^for each opponent, choose up to one target nonland permanent that opponent controls\. Untap those permanents\. They phase out\. They can't phase in for as long as .+ remains face up\. When a player planeswalks, those permanents phase in$/i.test(t)){ // The Doctor's Childhood Barn im Zug der KI (27.12.2026)
+    const x = S.bf.filter(y => !y.fd && !y.phased && !isLand(y) && myTargetable(y, card)).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(x && S.pc){ x.tap = false; x.phased = true; x.unyaro = true; S.pc.unyaro = true; botLog(`${card.n}: ${x.n} phast aus, bis ein Spieler die Ebene wechselt`); }
+    botAlive().filter(id => id !== BOT_ID).forEach(id => { const y = botOf(id).bf.filter(z => !z.fd && !z.phased && !isLand(z)).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(y && S.pc){ y.tap = false; y.phased = true; y.unyaro = true; S.pc.unyaro = true; botLog(`${card.n}: ${y.n} von ${displayName(id)} phast aus`); withBot(id, () => botChanged()); } }); commit(); return true; }
+  if(/^for each opponent, choose up to one target creature card in that player's graveyard\. Put those cards onto the battlefield face down under your control\. They're 2\/2 Cyberman artifact creatures$/i.test(t)){ // The Moonbase im Zug der KI (27.12.2026)
+    const take = (gy, ow, rm) => { const x = gy.filter(isCreature).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!x) return; rm(x); const c = {...x, ow, tap:false, sick:true}; manifestCard(c); c.type = "Artifact Creature — Cyberman"; BOT.bf.push(c); botLog(`${card.n}: eine Kreaturenkarte von ${ow.name} kommt verdeckt als 2/2 Cyberman zur KI`); };
+    if(!botCage()){ take(S.gy, {id:me.id, name:me.name || "du"}, x => S.gy.splice(S.gy.indexOf(x), 1)); botAlive().filter(id => id !== BOT_ID).forEach(id => { const b = botOf(id); take(b.gy, {id, name:displayName(id)}, x => b.gy.splice(b.gy.indexOf(x), 1)); }); }
+    botChanged(); commit(); return true; }
   if(/^clash with target opponent$/i.test(t)){ botClashMe(card); return true; } // Lorwyn Arena im Zug der KI (Planechase 27.12.2026)
   if(/^remove two time counters from each suspended card you own$/i.test(t) || /^you may exile a nonland card from your hand with a number of time counters on it equal to its mana value\. If it doesn't have suspend, it gains suspend$/i.test(t)){ botLog(`${card.n}: die KI setzt keine Karten aus (Suspend)`); return true; } // Talon Gates, Amy's Home (27.12.2026)
   if(/^activated abilities of artifact tokens you control cost \{2\} less to activate this turn$/i.test(t)){ botLog(`${card.n}: Fähigkeiten von Artefakt-Token der KI kosten {2} weniger (die KI nutzt das nicht)`); return true; } // The Dining Car (27.12.2026)
@@ -11730,6 +11740,8 @@ function matchStep2(p, src, full, SELF){
     if(/^each creature you control$/i.test(w)) return [W({t:"allCounter", n:m[1]})];
     return [W({t:"targetCounter", n:m[1], who:w.replace(/^up to (one|two|three) /i, "")})];
   }
+  if(/^if it's a main phase, there is an additional combat phase after this phase, followed by an additional main phase$/i.test(p)) return [{t:"extraCombatIfMain"}]; // Sokenzan, Valor's Reach (Planechase 27.12.2026; vorher als «ifIt» falsch verstanden)
+  if(/^untap all creatures that attacked this turn$/i.test(p)) return [{t:"untapAttacked"}]; // Sokenzan (Planechase 27.12.2026)
   if((m = p.match(/^if it'?s an? (.+?), (.+)$/i))) return [W({t:"ifIt", desc:m[1], then:matchStep(m[2], src)})];
   // Token
   // Nacht 20.11.2026: «create a 0/1 green Plant creature token for each land you control» (Avenger of Zendikar)
@@ -17904,6 +17916,8 @@ async function runSteps(steps, src, ctx = {}){
         toast(`<b>${esc(src.n)}:</b> Du steuerst den nächsten Zug von ${esc(oppByPid(t.pid))}. Sprecht euch ab: du sagst an, was gespielt wird.`, 15000);
         break;
       }
+      case "extraCombatIfMain": if(TURN.active === me.id && (TURN.phase === 2 || TURN.phase === 4)){ addExtraCombat(true); act(`${src.n}: nach dieser Hauptphase folgt eine zusätzliche Kampfphase und danach eine zusätzliche Hauptphase`); } else act(`${src.n}: keine Hauptphase – keine zusätzliche Kampfphase`); break; // Sokenzan, Valor's Reach (Planechase 27.12.2026)
+      case "untapAttacked": { const l = S.bf.filter(c => isCreature(c) && c.tap && c.atkKey === turnKey()); l.forEach(c => { c.tap = false; untapEvent(c); }); act(`${src.n}: ${l.length} Kreatur(en), die angegriffen haben, enttappt`); commit(); break; } // Sokenzan (Planechase 27.12.2026)
       case "extraCombat": if(TURN.active === me.id) addExtraCombat(!!st.main); act(`${src.n}: nach dieser ${st.main ? "Hauptphase" : "Phase"} folgt eine zusätzliche Kampfphase${st.main ? " und danach eine zusätzliche Hauptphase" : ""}`); toast(`<b>${esc(src.n)}:</b> Zusätzliche Kampfphase – die App führt dich nach ${st.main ? "dieser Hauptphase" : "diesem Kampf"} nochmals in den Kampf.`, 10000); commit(); break;
       case "czToBf": {
         const list = (S.cz || []).filter(c => c.cmdr || true);
@@ -20898,7 +20912,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.27-6";
+const APP_VERSION = "2026.12.27-10";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
