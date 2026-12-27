@@ -6487,7 +6487,7 @@ async function botTurn(){
         if(trk && trk.a.pump){ trk.a.pump = {p:trk.a.pump.p - trk.pu.p, t:trk.a.pump.t - trk.pu.t}; if(!trk.a.pump.p && !trk.a.pump.t) delete trk.a.pump; if(trk.pu.kw.length && Array.isArray(trk.a.tkw)){ const rm = trk.pu.kw.map(k => k[0].toUpperCase() + k.slice(1)); trk.a.tkw = trk.a.tkw.filter(k => { const i = rm.indexOf(k); if(i >= 0){ rm.splice(i, 1); return false; } return true; }); } } // bis Zugende: nach dem Kampf weg
       }
     }
-    if(BOT.endTurnNow) delete BOT.endTurnNow; else if(plan) (plan.postcombat || []).forEach(runAction); else { botTrig("main2", {}); heurMain2(); botScan(); botUntapRocks(); botNecro(); if(BOT.monarch && BOT.library.length){ botDraw(1); botLog("zieht eine Karte (Monarch)"); } botLaterRun(); botTrig("end", {}); botQ({kind:"ophase", phase:"end", pid:BOT_ID}); } // Ultima (KI verbessern 13.12.2026); Endsegment (KI verbessern 16.12.2026)
+    if(BOT.endTurnNow) delete BOT.endTurnNow; else if(plan) (plan.postcombat || []).forEach(runAction); else { botTrig("main2", {}); heurMain2(); botScan(); botTemple(); /* Temple of Atropos (27.12.2026) */ botUntapRocks(); botNecro(); if(BOT.monarch && BOT.library.length){ botDraw(1); botLog("zieht eine Karte (Monarch)"); } botLaterRun(); botTrig("end", {}); botQ({kind:"ophase", phase:"end", pid:BOT_ID}); } // Ultima (KI verbessern 13.12.2026); Endsegment (KI verbessern 16.12.2026)
     botDiscard7();
     botClearEot(); // KI verbessern (30.11.2026): Massen-Pump bis Zugende wieder weg
     botDashEnd(); // KI verbessern (06.12.2026): Dash/Blitz
@@ -7501,7 +7501,7 @@ function setTurn(t){
   const prev = TURN.active, prevKey = TURN.active + "|" + TURN.n, prevPhase = TURN.phase;
   const prevEx = TURN.ex || 0, oldTK = turnKey();
   TURN = {active: typeof t.active === "string" ? t.active : null, n: Number(t.n) || 0, starter: typeof t.starter === "string" ? t.starter : null,
-    phase: Number.isInteger(t.phase) ? Math.max(0, Math.min(PHASES.length - 1, t.phase)) : 2, ex: Math.max(0, Math.min(99, parseInt(t.ex, 10) || 0))};
+    phase: Number.isInteger(t.phase) ? Math.max(0, Math.min(PHASES.length - 1, t.phase)) : 2, ex: Math.max(0, Math.min(99, parseInt(t.ex, 10) || 0)), rev: !!t.rev}; // rev: umgekehrte Zugreihenfolge (Time Distortion, Temple of Atropos; 27.12.2026)
   LS.set("kt-turn", TURN);
   const newTurn = TURN.active + "|" + TURN.n !== prevKey || (TURN.ex || 0) !== prevEx;
   if(newTurn){
@@ -7514,6 +7514,7 @@ function setTurn(t){
     else if(TURN.active && TURN.active !== me.id) remindTriggers("upkeep", false);
     if(isBotId(TURN.active) && (prev !== TURN.active || newTurn) && botOf(TURN.active).active && net.role !== "client"){ const id = TURN.active, k = TURN.n; setTimeout(() => { if(TURN.active === id && TURN.n === k && !botBusy) botRun(id, botTurn); }, 700); }
   } else if(TURN.phase !== prevPhase && TURN.active){
+    if(TURN.phase === 5 && prevPhase === 4 && TURN.active === me.id && typeof planeMineRe === "function" && planeMineRe(PLANE_TEMPLE_RE) && S.templeKey !== turnKey()){ S.templeKey = turnKey(); setTimeout(templeBeginning, 0); } // Temple of Atropos (Planechase 27.12.2026)
     if((TURN.phase === 2 && prevPhase < 2) || (TURN.phase === 4 && prevPhase < 4)) abilEvent({kind:"phase", phase: TURN.phase === 4 ? "main2" : "main", mine: TURN.active === me.id});
     if(TURN.phase === 3) remindTriggers("combat", TURN.active === me.id);
     if(TURN.phase === 5 && !(TURN.active === me.id && S.endFiredKey === turnKey())){ if(TURN.active === me.id) S.endFiredKey = turnKey(); remindTriggers("end", TURN.active === me.id); }
@@ -7549,13 +7550,23 @@ function setPhase(i){
 function advanceTurn(){
   if(net.role === "client") return;
   const ids = turnIds(); if(!ids.length) return;
-  const i = ids.indexOf(TURN.active);
-  let ni = (i + 1) % ids.length;
-  let n = i < 0 ? Math.max(1, TURN.n) : (ni <= i ? TURN.n + 1 : TURN.n);
-  if(i < 0 && isBotId(TURN.active)){ const o = net.role === "host" ? net.order : [me.id, ...botIds()], p = o.indexOf(TURN.active); if(p >= 0){ const nx = [...o.slice(p + 1), ...o.slice(0, p)].find(id => ids.includes(id)); if(nx){ ni = ids.indexOf(nx); if(o.indexOf(nx) < p) n = TURN.n + 1; } } } // eine KI ist in ihrem eigenen Zug ausgeschieden (17.12.2026)
+  const i = ids.indexOf(TURN.active), rev = !!TURN.rev; // umgekehrte Zugreihenfolge (Planechase 27.12.2026)
+  let ni = rev ? (i < 0 ? ids.length - 1 : (i - 1 + ids.length) % ids.length) : (i + 1) % ids.length;
+  let n = i < 0 ? Math.max(1, TURN.n) : ((rev ? ni >= i : ni <= i) ? TURN.n + 1 : TURN.n);
+  if(i < 0 && isBotId(TURN.active)){ const o0 = net.role === "host" ? net.order : [me.id, ...botIds()], o = rev ? o0.slice().reverse() : o0, p = o.indexOf(TURN.active); if(p >= 0){ const nx = [...o.slice(p + 1), ...o.slice(0, p)].find(id => ids.includes(id)); if(nx){ ni = ids.indexOf(nx); if(o.indexOf(nx) < p) n = TURN.n + 1; } } } // eine KI ist in ihrem eigenen Zug ausgeschieden (17.12.2026)
   sendLog({from:"", text:`${displayName(ids[ni])} ist am Zug (Runde ${n})`, sys:true});
-  applyTurn({active: ids[ni], n, starter: TURN.starter || ids[ni], phase:2});
+  applyTurn({active: ids[ni], n, starter: TURN.starter || ids[ni], phase:2, rev});
 }
+/* Temple of Atropos (Planechase 27.12.2026): nach meiner zweiten Hauptphase eine zusätzliche Anfangsphase – enttappen, Versorgung, Ziehen */
+const PLANE_TEMPLE_RE = /^At the beginning of each of your postcombat main phases, there is an additional beginning phase after this phase\.?$/im;
+function templeBeginning(){ const was = S.bf.filter(c => c.tap); S.bf.forEach(c => { if(c.tap && !c.fd && !(c.stun > 0) && !c.frz && !auraNoUntap(c) && !/doesn't untap during your untap step/i.test(c.o || "")) c.tap = false; });
+  was.filter(c => !c.tap && S.bf.includes(c)).forEach(c => untapEvent(c)); act("Temple of Atropos: zusätzliche Anfangsphase – enttappt, Versorgung, zieht eine Karte"); remindTriggers("upkeep", true); draw(1); setTimeout(() => abilEvent({kind:"phase", phase:"draw", mine:true}), 0); commit(); }
+function botTemple(){ if(BOT._templeK === turnKey() || !planeBot(BOT_ID).some(x => PLANE_TEMPLE_RE.test(noReminder(x.o || "")))) return; BOT._templeK = turnKey();
+  BOT.bf.forEach(c => { if(c.tap && !(c.stun > 0) && !/doesn't untap during your untap step/i.test(c.o || "")) c.tap = false; }); botLog("Temple of Atropos: zusätzliche Anfangsphase – enttappt, Versorgung, zieht eine Karte"); botTrig("upkeep", {}); botDraw(1); botChanged(); }
+/* «reverse the game's turn order» (Time Distortion, Temple of Atropos; Planechase 27.12.2026) */
+function reverseTurnOrder(srcN, bot){ const msg = `${srcN}: die Zugreihenfolge ist jetzt ${TURN.rev ? "wieder normal" : "umgekehrt"}`;
+  if(net.role === "client"){ (bot ? botLog : act)(`${srcN}: Zugreihenfolge umkehren (bitte den Gastgeber, das von Hand zu beachten)`); return; }
+  applyTurn({...TURN, rev:!TURN.rev}); (bot ? botLog : act)(msg); }
 function takeExtraTurn(){
   { const trouble = c => c && !c.fd && (c.n === "Trouble in Pairs" || /^If an opponent would begin an extra turn, that player skips that turn instead/im.test(c.o || ""));
     const tk = TURN.active, hit = Object.entries(others).some(([id, o]) => id !== tk && Array.isArray(o && o.bf) && o.bf.some(trouble)) || (tk !== me.id && S.bf.some(trouble));
@@ -8058,7 +8069,7 @@ function planeEachBot(kind, ev){
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
 const PLANE_SPLIT_RE = /^(?:[^—]{1,40} — )?All spells have split second\.?$/i; // Lake Silencio (Planechase 25.12.2026): die KI antwortet nicht auf meine Zauber (botsRespond)
-const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_KESSIG_RE, PLANE_FOREST_RE, PLANE_WESTERN_RE, PLANE_SPLIT_RE, PLANE_PRAHV_ATK_RE, PLANE_PRAHV_CAST_RE, PLANE_GRANT_RE, PLANE_GRIXIS_RE, PLANE_NAKTAMUN_RE, PLANE_STORMCAGE_RE, PLANE_VELIS_RE, PLANE_REBOUND_RE, PLANE_EON_RE, PLANE_BOUGHS_RE, PLANE_MALACOL_RE, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, PLANE_TARDIS_RE, PLANE_SKULLS_RE, PLANE_CALDAIA_RE, PLANE_TERMINUS_RE, PLANE_FLAMEKIN_RE, /^Ascend$/i, PLANE_NYX_RE, PLANE_TOWASHI_RE, PLANE_TALON_RE, PLANE_SKYBREEN_RE, PLANE_TOPREV_RE, PLANE_OOD_RE, PLANE_BOAST_RE, /^Creatures enter tapped\.?$/i, PLANE_MOON_RE, /^If a creature would die, instead exile it and that creature's controller loses 2 life\.?$/i]; // TARDIS Bay, The Cave of Skulls, The Caldaia, Terminus (26.12.2026)
+const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_TEMPLE_RE, PLANE_KESSIG_RE, PLANE_FOREST_RE, PLANE_WESTERN_RE, PLANE_SPLIT_RE, PLANE_PRAHV_ATK_RE, PLANE_PRAHV_CAST_RE, PLANE_GRANT_RE, PLANE_GRIXIS_RE, PLANE_NAKTAMUN_RE, PLANE_STORMCAGE_RE, PLANE_VELIS_RE, PLANE_REBOUND_RE, PLANE_EON_RE, PLANE_BOUGHS_RE, PLANE_MALACOL_RE, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, PLANE_TARDIS_RE, PLANE_SKULLS_RE, PLANE_CALDAIA_RE, PLANE_TERMINUS_RE, PLANE_FLAMEKIN_RE, /^Ascend$/i, PLANE_NYX_RE, PLANE_TOWASHI_RE, PLANE_TALON_RE, PLANE_SKYBREEN_RE, PLANE_TOPREV_RE, PLANE_OOD_RE, PLANE_BOAST_RE, /^Creatures enter tapped\.?$/i, PLANE_MOON_RE, /^If a creature would die, instead exile it and that creature's controller loses 2 life\.?$/i]; // TARDIS Bay, The Cave of Skulls, The Caldaia, Terminus (26.12.2026)
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -8212,7 +8223,8 @@ function planeBotFx(card, t){
     const l = BOT.bf.filter(y => !y.fd && !y.tap && y.tok && /\bArtifact\b/.test(y.type || "") && !isCreature(y) && !/\bTreasure\b/.test(y.type || ""));
     l.forEach(y => { botSac(y); const won = PC.coin ? !!PC.coin() : Math.random() < 0.5; botLog(`${card.n}: opfert ${y.n} – Münzwurf ${won ? "gewonnen: 3 Schaden" : "verloren"}`); if(won) dmgAny(3); });
     if(!l.length) botLog(`${card.n}: die KI hat keine entbehrlichen Artefakt-Token`); commit(); return true; }
-  if(/^clash with target opponent$/i.test(t)){ botClashMe(card); return true; } // Lorwyn Arena im Zug der KI (Planechase 27.12.2026)
+  if(/^clash with target opponent$/i.test(t)){ botClashMe(card); return true; }
+  if((m = t.match(/^reverse the game's turn order(\. Then planeswalk)?$/i))){ reverseTurnOrder(card.n, true); commit(); if(m[1] && S.pc) planeswalk(); return true; } // Time Distortion, Temple of Atropos (27.12.2026) // Lorwyn Arena im Zug der KI (Planechase 27.12.2026)
   if(/^remove two time counters from each suspended card you own$/i.test(t) || /^you may exile a nonland card from your hand with a number of time counters on it equal to its mana value\. If it doesn't have suspend, it gains suspend$/i.test(t)){ botLog(`${card.n}: die KI setzt keine Karten aus (Suspend)`); return true; } // Talon Gates, Amy's Home (27.12.2026)
   if(/^activated abilities of artifact tokens you control cost \{2\} less to activate this turn$/i.test(t)){ botLog(`${card.n}: Fähigkeiten von Artefakt-Token der KI kosten {2} weniger (die KI nutzt das nicht)`); return true; } // The Dining Car (27.12.2026)
   if(/^put an indestructible counter on target creature you control that attacked this turn$/i.test(t)){ const x = ownBest(y => y.atkKey === turnKey() && !kwHas(y, "indestructible")); if(x){ x.kwc = [...(x.kwc || []), "indestructible"]; botLog(`${card.n}: ${x.n} erhält eine Unzerstörbar-Marke`); commit(); } return true; } // Besieged Viking Village (27.12.2026)
@@ -10368,6 +10380,7 @@ function matchStep(p, src, full){
     if(/^for each opponent, choose up to one target nonland permanent that opponent controls$/i.test(p) && /They can't phase in for as long as [^.]+ remains face up/i.test(f)) return [{t:"barnPhase", src:p}]; // The Doctor's Childhood Barn (Planechase 26.12.2026)
     if(/(?:^untap those permanents$|^they phase out$|^they can't phase in for as long as .+ remains face up$|^when a player planeswalks, those permanents phase in$)/i.test(p) && /They can't phase in for as long as [^.]+ remains face up/i.test(f)) return [{t:"skip", src:p}];
     if(/^clash with target opponent$/i.test(p)) return [{t:"clash", src:p}];
+    if(/^reverse the game's turn order$/i.test(p)) return [{t:"reverseOrder", src:p}]; // Time Distortion, Temple of Atropos (Planechase 27.12.2026)
     if(/^redistribute any number of players' life totals$/i.test(p)) return [{t:"redistLife", src:p}]; // The Doctor's Tomb (Planechase 26.12.2026) // Lorwyn Arena (Planechase 26.12.2026)
     if(/^for each opponent, choose up to one target creature card in that player's graveyard$/i.test(p) && /Put those cards onto the battlefield face down under your control\. They're 2\/2 Cyberman artifact creatures/i.test(f)) return [{t:"moonbase", src:p}]; // The Moonbase (Planechase 26.12.2026)
     if((/^put those cards onto the battlefield face down under your control$/i.test(p) || /^they're 2\/2 Cyberman artifact creatures$/i.test(p)) && /choose up to one target creature card in that player's graveyard\. Put those cards onto the battlefield face down/i.test(f)) return [{t:"skip", src:p}];
@@ -17755,6 +17768,7 @@ async function runSteps(steps, src, ctx = {}){
           hitOpponent(o.id, {kind:"goad", card:x.u, src:src.n, by:me.name}); act(`${src.n}: stachelt ${x.n} von ${displayName(o.id)} auf – bis zu deinem nächsten Zug darf sie nur durch Angreifen getappt werden`); }
         commit(); break;
       case "westernBlast": await runSteps(parseSteps("create three tapped Treasure tokens", src), src, {}); await runSteps(parseSteps(`${src.n} deals 3 damage to each creature and each planeswalker`, src), src, {}); break; // The Western Cloud (Planechase 27.12.2026): drei Schätze je 1 Schaden; meine Kreaturen schützt die Ebene
+      case "reverseOrder": reverseTurnOrder(src.n, false); commit(); break; // Time Distortion, Temple of Atropos (Planechase 27.12.2026)
       case "kessigChaos": { const l = S.bf.filter(c => isCreature(c) && !c.phased); l.forEach(c => { c.pump = {p:((c.pump && c.pump.p) || 0) + 2, t:((c.pump && c.pump.t) || 0) + 2}; c.tkw = [...(c.tkw || []), "Trample"]; addWerewolfEot(c); }); // Kessig (Planechase 27.12.2026)
         if(l.length) act(`${src.n}: ${l.length} Kreatur(en) +2/+2, Trampelschaden und Werwolf bis Zugende`); commit(); break; }
       case "ravenRun": { const used = new Set(); // Raven's Run (Planechase 27.12.2026): 1, 2 und 3 -1/-1-Marken auf drei verschiedene Kreaturen
@@ -20898,7 +20912,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.27-6";
+const APP_VERSION = "2026.12.27-7";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
