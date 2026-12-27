@@ -718,6 +718,10 @@ async function cascade(src){
 /* Mirrored Depths (Planechase 26.12.2026): wirke ich einen Zauber, werfe ich eine Münze – verloren: der Zauber wird neutralisiert (nur ohne Stapel; die KI wirft noch nicht) */
 function mirrorCounter(c){ if(!c || typeof S === "undefined" || !S || !pcOn() || !S.pc.cur || !PLANE_EACH_RES[7].test(noReminder(S.pc.cur.o || "").split("\n").map(l => l.trim()).find(l => PLANE_EACH_RES[7].test(l)) || "")) return false;
   const won = PC.coin ? !!PC.coin() : Math.random() < 0.5; act(`${S.pc.cur.n}: Münzwurf für ${c.n} – ${won ? "gewonnen" : "verloren, der Zauber wird neutralisiert"}`); return !won; }
+/* Mirrored Depths im Zug der KI (Planechase 27.12.2026): die KI wirft beim Wirken eine Münze; verloren → der Zauber wird neutralisiert (bleibende Karten gehen zurück aus dem Spiel) */
+function botMirrorCounter(c){ if(!c || isLand(c) || !pcOn() || !S.pc.cur || !PLANE_EACH_RES[7].test(noReminder(S.pc.cur.o || "").split("\n").map(l => l.trim()).find(l => PLANE_EACH_RES[7].test(l)) || "")) return false;
+  const won = PC.coin ? !!PC.coin() : Math.random() < 0.5; botLog(`${S.pc.cur.n}: Münzwurf für ${c.n} – ${won ? "gewonnen" : "verloren, der Zauber wird neutralisiert"}`); if(won) return false;
+  if(BOT.bf.includes(c)) BOT.bf.splice(BOT.bf.indexOf(c), 1); c.tap = false; delete c.sick; if(c.cmdr) BOT.cz.push(c); else BOT.gy.push(c); botChanged(); commit(); return true; }
 /* Izzet Steam Maze (Planechase 26.12.2026): wirke ich einen Spontanzauber oder eine Hexerei, kopiere ich ihn (ohne Stapel) */
 function izzetCopies(c){ if(!c || !pcOn() || !S.pc.cur || !/\b(?:Instant|Sorcery)\b/.test(c.type || "")) return 0; return /^Whenever a player casts an instant or sorcery spell, that player copies it\. The player may choose new targets for the copy\.?$/im.test(noReminder(S.pc.cur.o || "")) ? 1 + twinN() : 0; }
 /* Strixhaven (Planechase 26.12.2026): Demonstrate für meine Spontanzauber und Hexereien – ich darf kopieren; dann kopiert ein Gegner meiner Wahl (KI: wie ihr eigener Zauber, Mitspieler von Hand) */
@@ -4397,6 +4401,7 @@ function botDieAll(list, z = "gy"){ const own = !BOT_DEAD; if(own){ BOT_DEAD = [
 function botToZone(c, zone){
   if(zone === "gy" && BOT.bf.includes(c) && isCreature(c) && tombOn()){ zone = "ex"; BOT.life -= 2; botLog(`${c.n} wird verbannt statt zu sterben – die KI verliert 2 Leben (The Doctor's Tomb)`); } // Planechase 26.12.2026
   const was = BOT.bf.includes(c); if(!was){ botToZone0(c, zone); return; }
+  if(c.animU && zone !== "bf"){ const au = c.animU, id = BOT_ID; delete c.animU; setTimeout(() => { if(!BOTS[id]) return; withBot(id, () => { const t = BOT.bf.find(x => x.u === au); if(t){ botSac(t); botLog(`${t.n} wird geopfert (${c.n} hat das Spiel verlassen)`); botChanged(); } }); commit(); }, 0); } // Animate Dead der KI (27.12.2026)
   const ev = {c, own:true, pid:BOT_ID, cre:isCreature(c), p:Math.max(0, power(c)), ctr:c.c || 0, eqs:BOT.bf.filter(x => x.eq === c.u)};
   if(zone !== "gy"){ botToZone0(c, zone); if(zone !== "bf") botTrig("leave", ev); return; }
   botToZone0(c, zone); if(BOT.ex.includes(c)){ botTrig("leave", ev); return; }
@@ -4516,6 +4521,7 @@ function botCastHeur(c, why, opts = {}){
   const plan = castPlan(c, BOT.cz.includes(c) ? 2 * BOT.cmdCasts : 0); if(!plan) return false;
   castFromHand(c, plan);
   botLog(`${isPermanentType(c) ? "spielt" : "wirkt"} ${c.n}${why ? " – " + why : ""}`);
+  if(botMirrorCounter(c)) return true; // Mirrored Depths (Planechase 27.12.2026)
   tardisMark(c, true); if(cascadeN(c)) botCascade(c); // KI verbessern (05.12.2026); TARDIS Bay (26.12.2026)
   heurResolve(c, opts);
   if(c._toLib){ delete c._toLib; BOT.library.push(c); BOT.library = shuffle(BOT.library); } // Green Sun's Zenith (KI verbessern 12.12.2026)
@@ -20849,7 +20855,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.27-1";
+const APP_VERSION = "2026.12.27-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
