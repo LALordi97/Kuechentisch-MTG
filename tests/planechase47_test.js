@@ -1,4 +1,4 @@
-// Planechase (27.12.2026, Paket 11): weitere Lücken der KI aus pc_soak.js – Phoenix Nest beim Wechsel, Pin Trading
+// Planechase (27.12.2026, Paket 11): weitere Lücken der KI aus pc_soak.js – Phoenix Nest beim Wechsel, Pin Trading; Kampfplanung mit The Western Cloud
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -30,5 +30,10 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   // Pin Trading (Phänomen) von der KI aufgedeckt: eine Karte je angelegtem Pin-Token
   start([P[PX]], 'BOT_ID'); w.__k = card('Oger', 'Creature — Ogre', '', 3, 3); ev('BOT.bf.push(window.__k); BOT.bf.push(Object.assign(newCard({n:"Pin", type:"Token Enchantment — Aura Pin", o:"", tok:true}), {eq:window.__k.u})); botChanged()');
   { const h = ev('BOT.hand.length'); w.__p = P["Pin Trading"]; W('planeBotFx(window.__p, "draw a card for each pin you are wearing and each Pin token attached to creatures you control")'); check(ev('BOT.hand.length') === h + 1, `Pin Trading: die KI zieht eine Karte`); }
+  // Kampfplanung der KI mit The Western Cloud: geschützte Kreaturen sterben nicht
+  start([P["The Western Cloud"], P[PX]], 'BOT_ID'); w.__k = card('Wolf', 'Creature — Wolf', '', 2, 2); w.__a = card('Oger', 'Creature — Ogre', '', 3, 3); ev('BOT.bf.push(window.__k); S.bf.push(window.__a); botChanged(); commit()');
+  check(ev('blockOutcome(window.__k, window.__a).aDead') === false, `Western Cloud (Zug der KI): blockOutcome – der Wolf der KI stirbt nicht`);
+  start([P["The Western Cloud"], P[PX]]); w.__a = card('Wolf', 'Creature — Wolf', '', 2, 2); w.__k = card('Oger', 'Creature — Ogre', '', 3, 3); ev('S.bf.push(window.__a); BOT.bf.push(window.__k); botChanged(); commit()');
+  check(ev('blockOutcome(window.__a, window.__k).aDead') === false && ev('blockOutcome(window.__a, window.__k).bDead') === false, `Western Cloud (mein Zug): blockOutcome – mein Wolf stirbt nicht`);
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
