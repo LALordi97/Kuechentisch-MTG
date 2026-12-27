@@ -3731,6 +3731,7 @@ function botTrigText(src, l, kind, ev){
     const A = ev.atk || [];
     if((m = l.match(/^Whenever equipped creature attacks, (.+)$/i))) return ev.c && src.eq === ev.c.u ? m[1] : null;
     if((m = l.match(/^Whenever an? ([A-Za-z ]+?) you control attacks, (.+)$/i))) return ev.c && !/ with |chosen/i.test(m[1]) && botDescFits(ev.c, m[1]) ? m[2] : null;
+    if((m = l.match(/^Whenever a creature attacks, (it gets \+1\/\+1 until end of turn for each other creature its controller controls that shares a creature type with it)\.?$/i))) return ev.c ? m[1] : null; // Mondassian Colony Ship (Planechase 27.12.2026)
     if(ev.c) return null;
     if((m = l.match(/^Whenever you attack(?: a player)?, (.+)$/i))) return m[1];
     if((m = l.match(/^Whenever you attack(?: a player)? with (one|two|three|four|five) or more ([A-Za-z ]+?), (.+)$/i))) return A.filter(x => botDescFits(x, botSing(m[2]))).length >= nWord(m[1]) ? m[3] : null;
@@ -4293,6 +4294,8 @@ function botFx(src, text, ev, dry){
 let BOT_D20 = null; // Tests: fester W20-Wurf der KI (21.12.2026)
 function botTrigSpecial(src, l, kind, ev){
   let m0;
+  if(kind === "attack" && ev.c && /^Whenever a creature attacks, it gets \+1\/\+1 until end of turn for each other creature its controller controls that shares a creature type with it\.?$/i.test(l)){ const c = ev.c; // Mondassian Colony Ship (Planechase 27.12.2026)
+    if(BOT.bf.includes(c)){ const n = BOT.bf.filter(x => x !== c && !x.phased && isCreature(x) && shareCrType(c, x)).length; if(n){ botPumpEot(c, n, n); botLog(`${src.n}: ${c.n} greift an und erhält +${n}/+${n}`); } } return true; }
   if(kind === "enter" && src && src._p && /^Whenever one or more creatures you control enter during your turn, put a flying counter on one of them\. It becomes a Spirit Dragon with base power and toughness 5\/5 in addition to its other types\. This ability triggers only once each turn\.?$/i.test(l)){ // Ureni's Lair im Zug der KI (Planechase 26.12.2026)
     const c = ev.c; if(c && BOT.bf.includes(c) && isCreature(c) && TURN.active === BOT_ID && src._ureniK !== turnKey()){ src._ureniK = turnKey(); c.kwc = [...(c.kwc || []), "flying"]; c.pwO = 5; c.tgO = 5; c.ureni = true; botLog(`${src.n}: ${c.n} erhält eine Flugmarke und wird ein 5/5 Spirit Dragon`); botChanged(); } return true; }
   if(kind === "dmg" && src && src._p && /^Whenever a creature deals damage to one or more players for the first time each turn, put a \+1\/\+1 counter on it\.?$/i.test(l)){ const c = ev.c; if(c && BOT.bf.includes(c) && c._stensK !== turnKey()){ c._stensK = turnKey(); c.c = (c.c || 0) + 1; botLog(`${src.n}: ${c.n} erhält eine +1/+1-Marke`); botChanged(); } return true; } // Stensia im Zug der KI (Planechase 26.12.2026)
@@ -6440,7 +6443,7 @@ async function botTurn(){
       atkKeywords(attackers, false, atkTarget); // Exalted, Dethrone, Mentor (Nacht 05.12.2026)
       botAtkTriggers(attackers); // Angriffs-Auslöser der KI (KI verbessern 15.12.2026; seit 16.12. auch gegen andere KI)
       botTrig("attack", {atk:attackers, victim:atkTarget}); attackers.slice().forEach(c => botTrig("attack", {c, atk:attackers, victim:atkTarget})); // «Whenever you attack», «a Dragon you control attacks» (KI verbessern 16.12.2026)
-      BOT.atkKey = turnKey(); // Angelic Arbiter (Nacht 06.12.2026)
+      BOT.atkKey = turnKey(); attackers.forEach(c => { c.atkKey = BOT.atkKey; }); // Angelic Arbiter (Nacht 06.12.2026); einzeln für Besieged Viking Village (27.12.2026)
       attackers.forEach(c => { if(!kwHas(c, "vigilance")) c.tap = true; });
       botChanged();
       attackers.forEach(c => fxSend({kind:"arrow", style:"attack", from:{u:c.u}, to:{pid:atkTarget}}));
@@ -7987,8 +7990,19 @@ function planeDrawn(cards, bot){
     else queued(async () => { await runSteps(parseSteps(f.t, f.src), f.src, {}); commit(); }); }));
 }
 /* «When you planeswalk to X and at the beginning of your upkeep, …» im Zug der KI (Planechase 23.12.2026) */
+/* Clash im Zug der KI (Lorwyn Arena, Planechase 27.12.2026): die KI gegen mich (oder eine andere KI), höherer Manawert gewinnt; meine Karte bleibt oben */
+function botClashMe(src){
+  const foe = botFoe() || me.id, mine = BOT.library[0] || null; let theirs = null;
+  if(foe === me.id) theirs = S.library[0] || null; else withBot(foe, () => { theirs = BOT.library[0] || null; });
+  if(mine){ const keep = !isLand(mine) ? (mine.cmc || 0) <= BOT.bf.filter(isLand).length + 1 : BOT.bf.filter(isLand).length < 5; if(!keep) BOT.library.push(BOT.library.shift()); }
+  const win = !!mine && (mine.cmc || 0) > ((theirs && theirs.cmc) || 0);
+  botLog(`${src.n}: Clash gegen ${displayName(foe)} – ${mine ? mine.n : "keine Karte"} (${(mine && mine.cmc) || 0}) gegen ${theirs ? theirs.n : "keine Karte"} (${(theirs && theirs.cmc) || 0}): ${win ? "gewonnen" : "nicht gewonnen"}`);
+  if(win && planeBot(BOT_ID).some(p => /^Whenever you win a clash, draw a card\. Then you may cast a spell from your hand without paying its mana cost\.?$/im.test(noReminder(p.o || "")))){ botDraw(1);
+    const g = BOT.hand.filter(x => !isLand(x) && !botNoCast(x)).sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0]; if(g){ castFromHand(g, {srcs:[], life:0}); botLog(`${src.n}: zieht eine Karte und wirkt ${g.n} gratis`); heurResolve(g); } else botLog(`${src.n}: zieht eine Karte`); }
+  commit(); return win;
+}
 function planeBotPhase(kind){
-  planeBot(BOT_ID).forEach(card => noReminder(String(card.o || "")).split("\n").forEach(l0 => { const l = l0.trim().replace(/^[^—]{1,40} — /, ""), m = l.match(/^When you planeswalk (?:to [^,]+?|here) and at the beginning of your (upkeep|first main phase|precombat main phase|end step), (.+)$/i); if(!m) return;
+  planeBot(BOT_ID).forEach(card => noReminder(String(card.o || "")).split("\n").forEach(l0 => { const l = l0.trim().replace(/^[^—]{1,40} — /, ""), m = l.match(/^When you planeswalk (?:to [^,]+?|here),? and at the beginning of your (upkeep|first main phase|precombat main phase|end step), (.+)$/i); if(!m) return;
     if({"upkeep":"upkeep", "first main phase":"main1", "precombat main phase":"main1", "end step":"end"}[m[1].toLowerCase()] !== kind) return;
     let ok = false; try{ ok = planeBotFx(card, m[2].trim()) || botFx(card, m[2].trim(), {kind, pid:BOT_ID}); }catch(e){ console.error(e); }
     botLog(ok ? `${card.n}: ${m[2].trim().slice(0, 90)}` : `${card.n}: «${m[2].trim()}» bitte von Hand ausführen`); }));
@@ -8155,6 +8169,25 @@ function planeBotFx(card, t){
   if(/^destroy all Humans\. They can't be regenerated$/i.test(t)){ myCreatures().filter(y => typeMatch(y, "Human") && !kwHas(y, "indestructible")).forEach(y => moveCard(y.u, "gy")); botDieAll(BOT.bf.filter(y => isCreature(y) && typeMatch(y, "Human") && !kwHas(y, "indestructible"))); return true; } // Ikori
   if(/^put target permanent on top of its owner's library$/i.test(t)){ const x = S.bf.filter(y => !y.fd && !isLand(y) && myTargetable(y, card) && !y.tok).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(x && threatScore(x) >= 3){ moveCard(x.u, "library"); const i = S.library.indexOf(x); if(i > 0){ S.library.splice(i, 1); S.library.unshift(x); } botLog(`${card.n}: ${x.n} oben auf deine Bibliothek`); commit(); } return true; } // Sea of Sand
   if((m = t.match(/^target creature (can't be blocked this turn|gains flying until end of turn)$/i))){ const x = ownBest(y => !kwHas(y, "defender")); if(x){ if(/blocked/.test(m[1])) x.ubAll = turnKey(); else botPumpEot(x, 0, 0, ["flying"]); botLog(`${card.n}: ${x.n} ${/blocked/.test(m[1]) ? "kann nicht geblockt werden" : "erhält Fliegen"}`); } return true; } // Orochi Colony, The Zephyr Maze
+  if(/^clash with target opponent$/i.test(t)){ botClashMe(card); return true; } // Lorwyn Arena im Zug der KI (Planechase 27.12.2026)
+  if(/^remove two time counters from each suspended card you own$/i.test(t) || /^you may exile a nonland card from your hand with a number of time counters on it equal to its mana value\. If it doesn't have suspend, it gains suspend$/i.test(t)){ botLog(`${card.n}: die KI setzt keine Karten aus (Suspend)`); return true; } // Talon Gates, Amy's Home (27.12.2026)
+  if(/^activated abilities of artifact tokens you control cost \{2\} less to activate this turn$/i.test(t)){ botLog(`${card.n}: Fähigkeiten von Artefakt-Token der KI kosten {2} weniger (die KI nutzt das nicht)`); return true; } // The Dining Car (27.12.2026)
+  if(/^put an indestructible counter on target creature you control that attacked this turn$/i.test(t)){ const x = ownBest(y => y.atkKey === turnKey() && !kwHas(y, "indestructible")); if(x){ x.kwc = [...(x.kwc || []), "indestructible"]; botLog(`${card.n}: ${x.n} erhält eine Unzerstörbar-Marke`); commit(); } return true; } // Besieged Viking Village (27.12.2026)
+  if(/^create an 0\/0 green Worm creature token with trample\. Put X \+1\/\+1 counters on it, where X is the number of Foods on the battlefield$/i.test(t)){ // Forbidden Peach Orchard (27.12.2026)
+    const food = bf => (Array.isArray(bf) ? bf : []).filter(y => y && !y.fd && /\bFood\b/.test(y.type || "")).length; let n = food(S.bf); botAlive().forEach(id => { n += food(botOf(id).bf); }); liveOpps().filter(o => !isBotId(o.id)).forEach(o => { n += food((others[o.id] || {}).bf); });
+    const b0 = BOT.bf.length; botTokens("0/0 green Worm creature", 1, false); const w = BOT.bf.length > b0 ? BOT.bf[BOT.bf.length - 1] : null; if(w){ w.kw = [...(w.kw || []), "trample"]; if(n > 0) botPlus(w, n); if(tough(w) <= 0) botToZone(w, "gy"); } botLog(`${card.n}: 0/0-Wurm mit Trampelschaden und ${n} +1/+1-Marke(n)`); commit(); return true; }
+  if(/^for each opponent, goad up to one target creature that opponent controls\. Until your next turn, those creatures can't become tapped unless they're being declared as attackers$/i.test(t)){ // Ood Sphere im Zug der KI (27.12.2026): meine Kreatur, die am meisten blockt
+    const x = myCreatures().filter(y => myTargetable(y, card) && !y.goad).sort((a, b) => tough(b) - tough(a))[0]; if(x){ applyHitToCard(x, {kind:"goad", by:displayName(BOT_ID), src:card.n}, false); botLog(`${card.n}: stachelt ${x.n} auf`); }
+    botAlive().filter(id => id !== BOT_ID).forEach(id => { const y = botOf(id).bf.filter(z => isCreature(z) && !z.fd && !z.goad).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(y){ y.goad = displayName(BOT_ID); y.goadBy = BOT_ID; botLog(`${card.n}: stachelt ${y.n} von ${displayName(id)} auf`); } }); commit(); return true; }
+  if(/^it deals damage to each creature and each player equal to the number of eruption counters on (?:it|Pompeii)\. Each player sacrifices a land of their choice\. Then planeswalk$/i.test(t)){ const n = (card.cn === "eruption" || !card.cn) ? (card.c || 0) : 0; // Pompeii im Zug der KI (27.12.2026)
+    if(n > 0){ myCreatures().filter(y => !kwHas(y, "indestructible") && tough(y) <= archDmg(n, false)).forEach(y => moveCard(y.u, "gy")); botAlive().forEach(id => withBot(id, () => { botDieAll(BOT.bf.filter(y => isCreature(y) && !y.fd && !kwHas(y, "indestructible") && tough(y) <= n)); botChanged(); }));
+      botHurt(me.id, n, card); botAlive().filter(id => id !== BOT_ID).forEach(id => botHurt(id, n, card)); BOT.life -= n; botLog(`${card.n}: ${n} Schaden an jeder Kreatur und jedem Spieler (KI ${BOT.life})`); }
+    { const l = S.bf.filter(y => !y.fd && isLand(y)).sort((a, b) => threatScore(a) - threatScore(b))[0]; if(l){ moveCard(l.u, "gy"); botLog(`${card.n}: du opferst ${l.n}`); } }
+    botAlive().forEach(id => withBot(id, () => { const l = BOT.bf.filter(y => !y.fd && isLand(y)).sort((a, b) => (a.tap ? 0 : 1) - (b.tap ? 0 : 1) || threatScore(a) - threatScore(b))[0]; if(l){ botSac(l); botLog(`${card.n}: opfert ${l.n}`); } botChanged(); }));
+    commit(); if(S.pc) planeswalk(); return true; }
+  if(/^time travel\.?$/i.test(t)){ botLog(`${card.n}: Zeitreise – die KI hat keine ausgesetzten Karten`); return true; } // Amy's Home (Planechase 27.12.2026)
+  if(/^turn target creature face down\. It becomes a 2\/2 Cyberman artifact creature\.?$/i.test(t)){ const y = myCreatures().filter(x => myTargetable(x, card)).sort((a, b) => threatScore(b) - threatScore(a))[0]; // Mondassian Colony Ship (Planechase 27.12.2026): meine grösste Bedrohung
+    if(y && threatScore(y) > 2){ manifestCard(y); y.type = "Artifact Creature — Cyberman"; botLog(`${card.n}: ${y.n} wird verdeckt zu einer 2/2 Cyberman-Artefaktkreatur`); commit(); } return true; }
   if(/^put a -1\/-1 counter on target creature, two -1\/-1 counters on another target creature, and three -1\/-1 counters on a third target creature$/i.test(t)){ const l = myCreatures().filter(y => myTargetable(y, card)).sort((a, b) => threatScore(b) - threatScore(a)); // Raven's Run: die meisten Marken auf die grösste Bedrohung
     [3, 2, 1].forEach((n, i) => { const y = l[i]; if(!y) return; y.c = (y.c || 0) - n; if(tough(y) <= 0) moveCard(y.u, "gy"); botLog(`${card.n}: ${n} -1/-1-Marke(n) auf ${y.n}`); }); commit(); return true; }
   if(/^for each opponent, exile up to one target creature card from that player's graveyard$/i.test(t)){ const g = S.gy.filter(isCreature).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(g && meTargetable()){ moveCard(g.u, "ex"); botLog(`${card.n}: ${g.n} aus deinem Friedhof verbannt`); } return true; } // Orzhova
@@ -8986,6 +9019,7 @@ function condFires(cond, src, ev){
   }
   if(ev.kind === "attack"){
     if(/^you attack$/i.test(s)) return ev.first;
+    if(/^a creature attacks$/i.test(s)) return !!ev.c; // Mondassian Colony Ship (Planechase 27.12.2026): jede einzelne Kreatur
     { const we = s.match(/^(?:you|your team) attacks? with exactly (\w+) creatures$/i); if(we) return !!ev.first && (S.attacking || []).length === (nWord(we[1]) || +we[1] || -1); } // Valor's Reach (Planechase 22.12.2026)
     { const wn = s.match(/^you attack with (\w+) or more creatures$/i); if(wn) return !!ev.first && (S.attacking || []).length >= (nWord(wn[1]) || +wn[1] || 99); } // Twenty-Toed Toad (Nacht 02.12.2026)
     m = s.match(/^(?:a|another|one or more)\s+(.*?)\s*creatures? you control attacks?$/i);
@@ -10294,9 +10328,16 @@ function matchStep(p, src, full){
     if(/^redistribute any number of players' life totals$/i.test(p)) return [{t:"redistLife", src:p}]; // The Doctor's Tomb (Planechase 26.12.2026) // Lorwyn Arena (Planechase 26.12.2026)
     if(/^for each opponent, choose up to one target creature card in that player's graveyard$/i.test(p) && /Put those cards onto the battlefield face down under your control\. They're 2\/2 Cyberman artifact creatures/i.test(f)) return [{t:"moonbase", src:p}]; // The Moonbase (Planechase 26.12.2026)
     if((/^put those cards onto the battlefield face down under your control$/i.test(p) || /^they're 2\/2 Cyberman artifact creatures$/i.test(p)) && /choose up to one target creature card in that player's graveyard\. Put those cards onto the battlefield face down/i.test(f)) return [{t:"skip", src:p}];
+    if(/^put a -1\/-1 counter on target creature, two -1\/-1 counters on another target creature, and three -1\/-1 counters on a third target creature$/i.test(p)) return [{t:"ravenRun", src:p}]; // Raven's Run (Planechase 27.12.2026)
+    if(/^it gets \+1\/\+1 until end of turn for each other creature its controller controls that shares a creature type with it$/i.test(p)) return [{t:"colonyPump", src:p}]; // Mondassian Colony Ship (Planechase 27.12.2026)
+    if(/^turn target creature face down$/i.test(p) && /It becomes a 2\/2 Cyberman artifact creature/i.test(f)) return [{t:"cyberFaceDown", src:p}];
+    if(/^it becomes a 2\/2 Cyberman artifact creature$/i.test(p) && /turn target creature face down\. It becomes a 2\/2 Cyberman/i.test(f)) return [{t:"skip", src:p}];
     if(/^put an indestructible counter on target creature you control that attacked this turn$/i.test(p)) return [{t:"vikingCtr", src:p}]; // Besieged Viking Village (Planechase 26.12.2026)
     if(/^for each opponent, goad up to one target creature that opponent controls$/i.test(p)) return [{t:"goadEachOpp", src:p}]; // Ood Sphere (Planechase 26.12.2026)
     if(/^until your next turn, those creatures can't become tapped unless they're being declared as attackers$/i.test(p) && /goad up to one target creature that opponent controls/i.test(f)) return [{t:"skip", src:p}]; // (noch nicht umgesetzt: nur das Aufstacheln)
+    if(/^you may exile a nonland card from your hand with a number of time counters on it equal to its mana value$/i.test(p) && /If it doesn't have suspend, it gains suspend/i.test(f)) return [{t:"amySuspend", src:p}]; // Amy's Home (Planechase 27.12.2026)
+    if(/^if it doesn't have suspend, it gains suspend$/i.test(p) && /exile a nonland card from your hand with a number of time counters on it equal to its mana value/i.test(f)) return [{t:"skip", src:p}];
+    if(/^time travel$/i.test(p)) return [{t:"timeTravel", src:p}]; // Zeitreise (Amy's Home, Doctor Who; 27.12.2026)
     if(/^remove two time counters from each suspended card you own$/i.test(p)) return [{t:"talonChaos", src:p}]; // Talon Gates (Planechase 26.12.2026)
     if(/^instant and sorcery spells you cast this turn cost \{3\} less to cast$/i.test(p)) return [{t:"izzetLess", src:p}]; // Izzet Steam Maze (Planechase 26.12.2026)
     if(/^for each opponent, put a shy counter on up to one target creature they control$/i.test(p)) return [{t:"shyTown", src:p}]; // Shy Town (Planechase 26.12.2026)
@@ -17667,6 +17708,29 @@ async function runSteps(steps, src, ctx = {}){
           const p = await pickCards(`${src.n}: welche Kreatur von ${displayName(o.id)} aufstacheln (Goad)?`, l, 1, {none:"Keine"}); const x = Array.isArray(p) && p[0]; if(!x) continue;
           hitOpponent(o.id, {kind:"goad", card:x.u, src:src.n, by:me.name}); act(`${src.n}: stachelt ${x.n} von ${displayName(o.id)} auf – bis zu deinem nächsten Zug darf sie nur durch Angreifen getappt werden`); }
         commit(); break;
+      case "ravenRun": { const used = new Set(); // Raven's Run (Planechase 27.12.2026): 1, 2 und 3 -1/-1-Marken auf drei verschiedene Kreaturen
+        for(const n of [1, 2, 3]){ let t = null; for(let i = 0; i < 3; i++){ t = await pickTarget(`${src.n}: ${n} -1/-1-Marke${n > 1 ? "n" : ""} auf ${n === 1 ? "eine" : n === 2 ? "eine andere" : "eine dritte"} Kreatur`, "target creature", true); if(!t || t.kind !== "card" || !used.has(t.card.u)) break; toast(`${esc(src.n)}: das muss eine andere Kreatur sein.`); t = null; }
+          if(!t || t.kind !== "card") continue; used.add(t.card.u);
+          if(t.mine){ const r = applyHitToCard(t.card, {kind:"minus", amount:n, src:src.n}, false); act(`${src.n}: ${n} -1/-1-Marke(n) auf ${t.card.n}${r ? " – " + r : ""}`); }
+          else { hitOpponent(t.pid, {kind:"minus", amount:n, card:t.card.u, src:src.n}); act(`${src.n}: ${n} -1/-1-Marke(n) auf ${t.card.n} von ${oppByPid(t.pid)}`); } }
+        commit(); break; }
+      case "colonyPump": { const c = ctx.ev && ctx.ev.c; if(!c || !S.bf.includes(c)) break; // Mondassian Colony Ship (Planechase 27.12.2026)
+        const n = S.bf.filter(x => x !== c && !x.phased && isCreature(x) && shareCrType(c, x)).length; if(!n) break;
+        c.pump = {p:((c.pump && c.pump.p) || 0) + n, t:((c.pump && c.pump.t) || 0) + n}; act(`${src.n}: ${c.n} greift an und erhält +${n}/+${n} bis Zugende`); commit(); break; }
+      case "cyberFaceDown": { const t = await pickTarget(`${src.n}: welche Kreatur wird verdeckt zu einem 2/2 Cyberman?`, "target creature", false); if(!t || t.kind !== "card") break; // Mondassian Colony Ship (Planechase 27.12.2026)
+        const cy = c => { manifestCard(c); c.type = "Artifact Creature — Cyberman"; };
+        if(t.mine) cy(t.card); else if(isBotId(t.pid)){ const b = botOf(t.pid).bf.find(x => x.u === t.card.u); if(b) withBot(t.pid, () => { cy(b); botChanged(); }); }
+        else { act(`${src.n}: ${t.card.n} von ${oppByPid(t.pid)} wird verdeckt zu einer 2/2 Cyberman-Artefaktkreatur (bitte von Hand)`); break; }
+        act(`${src.n}: ${t.card.n}${t.mine ? "" : " von " + oppByPid(t.pid)} wird verdeckt zu einer 2/2 Cyberman-Artefaktkreatur`); commit(); break; }
+      case "amySuspend": { const l = S.hand.filter(c => !isLand(c)); if(!l.length) break; // Amy's Home (Planechase 27.12.2026): Karte mit Zeitmarken = Manawert ins Exil, sie erhält Suspend
+        const p = await pickCards(`${src.n}: eine Nichtland-Karte aus der Hand mit Zeitmarken (= Manawert) ins Exil?`, l, 1, {none:"Keine"}); const c = Array.isArray(p) && p[0]; if(!c || !S.hand.includes(c)) break;
+        moveCard(c.u, "ex"); c.time = Math.max(0, c.cmc || 0); c.suspended = true; act(`${src.n}: ${c.n} ins Exil mit ${c.time} Zeitmarke(n) – Suspend`); commit(); break; }
+      case "timeTravel": { // Zeitreise: bei jeder ausgesetzten Karte und jeder bleibenden Karte mit Zeitmarken eine Zeitmarke dazu oder weg
+        const l = [...S.ex.filter(c => c && c.suspended), ...S.bf.filter(c => c && !c.fd && c.cn === "time" && (c.c || 0) > 0)]; if(!l.length){ act(`${src.n}: Zeitreise – nichts mit Zeitmarken`); break; }
+        for(const c of l){ const susp = S.ex.includes(c), n0 = susp ? (c.time || 0) : (c.c || 0);
+          const r = await abilModal(`${src.n}: Zeitreise – ${c.n} (${n0} Zeitmarke${n0 === 1 ? "" : "n"})`, (box, done) => { const row = document.createElement("div"); row.className = "row"; row.append(btn("+1", () => done(1), "small"), btn("−1", () => done(-1), "small"), btn("Unverändert", () => done(0), "small")); box.append(row); });
+          if(!r) continue; const n = Math.max(0, n0 + r); if(susp) c.time = n; else c.c = n; act(`${src.n}: Zeitreise – ${c.n} hat jetzt ${n} Zeitmarke${n === 1 ? "" : "n"}`); }
+        commit(); break; }
       case "talonChaos": await suspendUpkeep(2, src.n); break; // Talon Gates (Planechase 26.12.2026)
       case "izzetLess": S.izzetLess = turnKey(); act(`${src.n}: deine Spontanzauber und Hexereien kosten in diesem Zug {3} weniger`); commit(); break; // Izzet Steam Maze (Planechase 26.12.2026)
       case "keraliaSafe": if(pcOn()){ S.pc.keraliaSafe = [...(S.pc.keraliaSafe || []), me.id]; act(`${src.n}: Mount Keralia schadet deinen bleibenden Karten in diesem Spiel nicht mehr`); commit(); } break; // Mount Keralia (Planechase 26.12.2026)
@@ -20785,7 +20849,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.26-6";
+const APP_VERSION = "2026.12.27-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
