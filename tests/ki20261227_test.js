@@ -1,4 +1,4 @@
-// KI verbessern (27.12.2026): Mirrored Depths im Zug der KI (Münzwurf beim Wirken), Animate Dead der KI – verlässt die Aura das Spiel, wird die Kreatur geopfert
+// KI verbessern (27.12.2026): Mirrored Depths im Zug der KI (Münzwurf beim Wirken), Animate Dead der KI – verlässt die Aura das Spiel, wird die Kreatur geopfert; Kerblam! Warehouse im Zug der KI
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -40,5 +40,12 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   check(ev('BOT.bf.includes(window.__k)'), `Animate Dead: wieder belebt`);
   ev('TURN = {active:me.id, n:6, starter:me.id, phase:2}; hitOpponent("bot", {kind:"destroy", card:window.__an.u, src:"Test"})'); await wait(300); await drain();
   check(!ev('BOT.bf.includes(window.__an)') && !ev('BOT.bf.includes(window.__k)'), `Animate Dead: meine Zerstörung der Aura – der Drache wird geopfert`);
+  // Kerblam! Warehouse im Zug der KI: entbehrliche Artefakt-Token opfern, Münzwurf gewonnen → 3 Schaden
+  start([P["Kerblam! Warehouse"], P[PX]], 'BOT_ID'); w.__a = card('Bär', 'Creature — Bear', '', 3, 3); ev('S.bf.push(window.__a); commit()');
+  ev('BOT.bf.push(newCard({n:"Clue", type:"Token Artifact — Clue", o:"", tok:true}), newCard({n:"Treasure", type:"Token Artifact — Treasure", o:"", tok:true})); botChanged(); PC.coin = () => 1');
+  w.__p = ev('S.pc.cur'); W(`planeBotFx(window.__p, ${JSON.stringify('until your next turn, noncreature artifacts you control gain "{T}, Sacrifice this artifact: Flip a coin. If you win the flip, this artifact deals 3 damage to any target."')})`); await wait(200); await drain();
+  check(!ev('BOT.bf.some(c => c.n === "Clue")') && ev('BOT.bf.some(c => c.n === "Treasure")'), `Kerblam!: die KI opfert den Hinweis, behält den Schatz`);
+  check(ev('S.gy.includes(window.__a)') || ev('S.life') === 17, `Kerblam!: 3 Schaden an meinem Bären oder mir (Leben ${ev('S.life')})`);
+  ev('PC.coin = null');
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

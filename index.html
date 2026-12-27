@@ -5086,6 +5086,7 @@ function botOverrun(){
     const wrap = (list, fn) => list.length ? withPump(list[0], pu, () => wrap(list.slice(1), fn)) : fn();
     if(!wrap(cands, () => alphaLethal(cands, blk, S.life, S.poison || 0))) continue;
     if(!botCastLocked(c) && castFromHand(c, plan) !== false){
+      if(botMirrorCounter(c)) return false; // Mirrored Depths (Planechase 27.12.2026): Mana und Karte sind weg, kein Alpha-Schlag
       BOT.gy.push(c); BOT.eot = BOT.eot || [];
       BOT.bf.filter(x => isCreature(x)).forEach(x => { x.pump = {p:((x.pump && x.pump.p) || 0) + pu.p, t:((x.pump && x.pump.t) || 0) + pu.t}; const kw = pu.kw.map(k => k[0].toUpperCase() + k.slice(1)); if(kw.length) x.tkw = [...(x.tkw || []), ...kw]; BOT.eot.push({u:x.u, p:pu.p, t:pu.t, kw}); });
       botLog(`wirkt ${c.n} (+${pu.p}/+${pu.t}${pu.kw.length ? ", " + pu.kw.join(", ") : ""}) – tödlicher Angriff`); return true;
@@ -6382,6 +6383,7 @@ function runAction(a){
     if(!plan){ botLog(`wollte ${c.n} wirken, hat aber nicht das passende Mana`); return; }
     castFromHand(c, plan);
     botLog(`${isPermanentType(c) ? "spielt" : "wirkt"} ${c.n}`);
+    if(botMirrorCounter(c)) return; // Mirrored Depths (Planechase 27.12.2026)
     if(Array.isArray(a.effects) && a.effects.length) applyEffects(c, a.effects); else if(!isPermanentType(c)) heurResolve(c);
     if(!isPermanentType(c)) BOT.gy.push(c);
     if(a.note) botLog(`${c.n}: ${String(a.note).slice(0, 220)}`);
@@ -8175,6 +8177,10 @@ function planeBotFx(card, t){
   if(/^destroy all Humans\. They can't be regenerated$/i.test(t)){ myCreatures().filter(y => typeMatch(y, "Human") && !kwHas(y, "indestructible")).forEach(y => moveCard(y.u, "gy")); botDieAll(BOT.bf.filter(y => isCreature(y) && typeMatch(y, "Human") && !kwHas(y, "indestructible"))); return true; } // Ikori
   if(/^put target permanent on top of its owner's library$/i.test(t)){ const x = S.bf.filter(y => !y.fd && !isLand(y) && myTargetable(y, card) && !y.tok).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(x && threatScore(x) >= 3){ moveCard(x.u, "library"); const i = S.library.indexOf(x); if(i > 0){ S.library.splice(i, 1); S.library.unshift(x); } botLog(`${card.n}: ${x.n} oben auf deine Bibliothek`); commit(); } return true; } // Sea of Sand
   if((m = t.match(/^target creature (can't be blocked this turn|gains flying until end of turn)$/i))){ const x = ownBest(y => !kwHas(y, "defender")); if(x){ if(/blocked/.test(m[1])) x.ubAll = turnKey(); else botPumpEot(x, 0, 0, ["flying"]); botLog(`${card.n}: ${x.n} ${/blocked/.test(m[1]) ? "kann nicht geblockt werden" : "erhält Fliegen"}`); } return true; } // Orochi Colony, The Zephyr Maze
+  if(/^until your next turn, noncreature artifacts you control gain "\{T\}, Sacrifice this artifact: Flip a coin\. If you win the flip, this artifact deals 3 damage to any target\.?"$/i.test(t)){ // Kerblam! Warehouse im Zug der KI (27.12.2026): entbehrliche Artefakt-Token (keine Schätze) sofort opfern
+    const l = BOT.bf.filter(y => !y.fd && !y.tap && y.tok && /\bArtifact\b/.test(y.type || "") && !isCreature(y) && !/\bTreasure\b/.test(y.type || ""));
+    l.forEach(y => { botSac(y); const won = PC.coin ? !!PC.coin() : Math.random() < 0.5; botLog(`${card.n}: opfert ${y.n} – Münzwurf ${won ? "gewonnen: 3 Schaden" : "verloren"}`); if(won) dmgAny(3); });
+    if(!l.length) botLog(`${card.n}: die KI hat keine entbehrlichen Artefakt-Token`); commit(); return true; }
   if(/^clash with target opponent$/i.test(t)){ botClashMe(card); return true; } // Lorwyn Arena im Zug der KI (Planechase 27.12.2026)
   if(/^remove two time counters from each suspended card you own$/i.test(t) || /^you may exile a nonland card from your hand with a number of time counters on it equal to its mana value\. If it doesn't have suspend, it gains suspend$/i.test(t)){ botLog(`${card.n}: die KI setzt keine Karten aus (Suspend)`); return true; } // Talon Gates, Amy's Home (27.12.2026)
   if(/^activated abilities of artifact tokens you control cost \{2\} less to activate this turn$/i.test(t)){ botLog(`${card.n}: Fähigkeiten von Artefakt-Token der KI kosten {2} weniger (die KI nutzt das nicht)`); return true; } // The Dining Car (27.12.2026)
@@ -20855,7 +20861,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.27-2";
+const APP_VERSION = "2026.12.27-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
