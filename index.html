@@ -1940,6 +1940,9 @@ function openPtDialog(c){
 
 /* ---------- Stapel und Priorität ---------- */
 let REDIRECT = null;
+let FORCE_TGT = null, TGT_REC = null; // Glimmervoid Basin (Planechase 28.12.2026): Ziel einer Kopie vorgeben, Ziele eines Zaubers mitschreiben
+const PLANE_GLIMMER_RE = /^Whenever a player casts an instant or sorcery spell with a single target, that player copies that spell for each other spell, permanent, card not on the battlefield, and\/or player the spell could target\. Each copy targets a different one of them\.?$/im;
+const glimmerOn = () => typeof S !== "undefined" && !!S && typeof pcOn === "function" && pcOn() && planeActive().some(x => PLANE_GLIMMER_RE.test(noReminder(x.o || "")));
 // Ein Zauber liegt auf dem Stapel, bis alle anderen «OK» gegeben haben. Wer antwortet, legt seinen Zauber oben drauf.
 const usesStack = () => net.role !== "solo";
 function cardPublic(c){ return {u:c.u, n:c.n, img:c.img, back:c.back, type:c.type, mc:c.mc, cmc:c.cmc, o:(c.o || "").slice(0, 400), pw:c.pw, tg:c.tg, kw:(c.kw || []).slice(0, 8), free:!!c.lastFree}; }
@@ -6820,7 +6823,7 @@ async function declareAttack(chosen, def){
   { const k = new Set([...chosen.values()].filter(pid => pid && pid !== me.id)).size; attackers.filter(c => /^Melee\b/im.test(c.o || "")).forEach(c => { c.pump = {p:((c.pump && c.pump.p) || 0) + k, t:((c.pump && c.pump.t) || 0) + k}; act(`${c.n}: Melee +${k}/+${k}`); }); } // Tifa (Nacht 02.12.2026)
   mobilize(attackers, chosen);
   if(attackers.some(c => !c.tok && (/^Myriad\b/m.test(noReminder(c.o || "")) || (c.kw || []).some(k => /^myriad$/i.test(k))))) await myriad(attackers, chosen); // Nacht 06.12.2026 (Zweig): nur dann warten (Stapel-Reihenfolge der Angriffs-Auslöser)
-  if(abilAuto() && [...S.bf, ...archActive()].some(x => !x.fd && ATK_JOIN_RE.some(r => r.test(x.o || "")))){ S.atkJoin = []; await queued(() => {}); joinAttack(attackers, chosen, def); }
+  if(abilAuto() && [...S.bf, ...archActive(), ...(pcOn() ? planeMine() : [])].some(x => !x.fd && ATK_JOIN_RE.some(r => r.test(x.o || "")))){ S.atkJoin = []; await queued(() => {}); joinAttack(attackers, chosen, def); }
   curseOnAttack(new Set([...chosen.values()]));
   try{ botOppAttacked(attackers, chosen); }catch(e){ console.error(e); } // Mangara (KI verbessern 20.12.2026)
   new Set([...chosen.values()]).forEach(pid => { if(pid && pid !== me.id) abilEvent({kind:"playerAttacked", pid}); });
@@ -8061,7 +8064,7 @@ function planeEachBot(kind, ev){
 // automatisch = Prüfung «auto» und nur Auslöser (Dauereffekte einer Ebene wie «Creatures can't block» gelten für alle und kennt die App noch nicht)
 // Etappe 2 (18.12.2026): dazu Dauereffekte, welche die App kennt («All creatures get +2/+2», «All creatures have vigilance», «Creatures you control have haste» …)
 const PLANE_SPLIT_RE = /^(?:[^—]{1,40} — )?All spells have split second\.?$/i; // Lake Silencio (Planechase 25.12.2026): die KI antwortet nicht auf meine Zauber (botsRespond)
-const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_KESSIG_RE, PLANE_FOREST_RE, PLANE_WESTERN_RE, PLANE_SPLIT_RE, PLANE_PRAHV_ATK_RE, PLANE_PRAHV_CAST_RE, PLANE_GRANT_RE, PLANE_GRIXIS_RE, PLANE_NAKTAMUN_RE, PLANE_STORMCAGE_RE, PLANE_VELIS_RE, PLANE_REBOUND_RE, PLANE_EON_RE, PLANE_BOUGHS_RE, PLANE_MALACOL_RE, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, PLANE_TARDIS_RE, PLANE_SKULLS_RE, PLANE_CALDAIA_RE, PLANE_TERMINUS_RE, PLANE_FLAMEKIN_RE, /^Ascend$/i, PLANE_NYX_RE, PLANE_TOWASHI_RE, PLANE_TALON_RE, PLANE_SKYBREEN_RE, PLANE_TOPREV_RE, PLANE_OOD_RE, PLANE_BOAST_RE, /^Creatures enter tapped\.?$/i, PLANE_MOON_RE, /^If a creature would die, instead exile it and that creature's controller loses 2 life\.?$/i]; // TARDIS Bay, The Cave of Skulls, The Caldaia, Terminus (26.12.2026)
+const PLANE_STATIC_OK = [...PLANE_EACH_RES, PLANE_GLIMMER_RE, PLANE_KESSIG_RE, PLANE_FOREST_RE, PLANE_WESTERN_RE, PLANE_SPLIT_RE, PLANE_PRAHV_ATK_RE, PLANE_PRAHV_CAST_RE, PLANE_GRANT_RE, PLANE_GRIXIS_RE, PLANE_NAKTAMUN_RE, PLANE_STORMCAGE_RE, PLANE_VELIS_RE, PLANE_REBOUND_RE, PLANE_EON_RE, PLANE_BOUGHS_RE, PLANE_MALACOL_RE, PLANE_ALL_PT_RE, PLANE_ALL_KW_RE, PLANE_MV_RE, PLANE_LESS_RE, /^Creatures can't block\.?$/i, /^Players have no maximum hand size\.?$/i, PLANE_PEEK_RE, /^You may play any number of lands on each of your turns\.?$/i, /^Creatures with power \d+ or greater can't attack or block\.?$/i, /^Creatures without flying or islandwalk can't attack\.?$/i, /^Players may cast enchantment spells as though they had flash\.?$/i, /^Creatures you control with flying have lifelink\.?$/i, /^Creatures with(?:out)? flying get [+-]\d+\/[+-]\d+\.?$/i, /^All lands have "\{T\}: Add one mana of any colou?r\."\.?$/i, /^Instant and sorcery cards in graveyards have flashback\. The flashback cost is equal to the card's mana cost\.?$/i, /^If an effect would create one or more tokens, it creates twice that many of those tokens instead\.?$/i, /^Whenever a player taps an? (?:permanent|land) for mana, that player adds one mana of any type that (?:permanent|land) produced\.?$/i, /^If an effect would put one or more counters on a permanent, it puts twice that many of those counters on that permanent instead\.?$/i, /^Creatures you control (?:get \+\d+\/\+\d+|have (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)(?:(?:,| and|, and) (?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance))*)\.?$/i, PLANE_TARDIS_RE, PLANE_SKULLS_RE, PLANE_CALDAIA_RE, PLANE_TERMINUS_RE, PLANE_FLAMEKIN_RE, /^Ascend$/i, PLANE_NYX_RE, PLANE_TOWASHI_RE, PLANE_TALON_RE, PLANE_SKYBREEN_RE, PLANE_TOPREV_RE, PLANE_OOD_RE, PLANE_BOAST_RE, /^Creatures enter tapped\.?$/i, PLANE_MOON_RE, /^If a creature would die, instead exile it and that creature's controller loses 2 life\.?$/i]; // TARDIS Bay, The Cave of Skulls, The Caldaia, Terminus (26.12.2026)
 function planeAuto(p){ try{ const ls = noReminder(p.o).split("\n").map(l => l.trim()).filter(Boolean), st = l => PLANE_STATIC_OK.some(re => re.test(l)), rest = ls.filter(l => !st(l));
   return rest.map(l => l.replace(/^[^—]{1,40} — /, "")).every(l => /^(When|Whenever|At the beginning)\b/i.test(l)) && (!rest.length || cardCheck({n:p.n, type:p.type || "Plane", o:rest.join("\n")}).status === "auto"); }catch(e){ return false; } }
 /* Ebenen-Deck: 10 Karten, höchstens 2 Phänomene, zuerst die automatischen */
@@ -9099,6 +9102,7 @@ function condFires(cond, src, ev){
   if(ev.kind === "attack"){
     if(/^you attack$/i.test(s)) return ev.first;
     if(/^a creature attacks$/i.test(s)) return !!ev.c; // Mondassian Colony Ship (Planechase 27.12.2026): jede einzelne Kreatur
+    if(/^a creature you control attacks a player$/i.test(s)) return !!ev.c && !ev.opp && S.bf.includes(ev.c); // Kharasha Foothills (Planechase 28.12.2026): Angriffe gehen in der App immer an Spieler
     { const we = s.match(/^(?:you|your team) attacks? with exactly (\w+) creatures$/i); if(we) return !!ev.first && (S.attacking || []).length === (nWord(we[1]) || +we[1] || -1); } // Valor's Reach (Planechase 22.12.2026)
     { const wn = s.match(/^you attack with (\w+) or more creatures$/i); if(wn) return !!ev.first && (S.attacking || []).length >= (nWord(wn[1]) || +wn[1] || 99); } // Twenty-Toed Toad (Nacht 02.12.2026)
     m = s.match(/^(?:a|another|one or more)\s+(.*?)\s*creatures? you control attacks?$/i);
@@ -10419,6 +10423,12 @@ function matchStep(p, src, full){
     if(/^until your next turn, those creatures can't become tapped unless they're being declared as attackers$/i.test(p) && /goad up to one target creature that opponent controls/i.test(f)) return [{t:"skip", src:p}]; // (noch nicht umgesetzt: nur das Aufstacheln)
     if(/^you may exile a nonland card from your hand with a number of time counters on it equal to its mana value$/i.test(p) && /If it doesn't have suspend, it gains suspend/i.test(f)) return [{t:"amySuspend", src:p}]; // Amy's Home (Planechase 27.12.2026)
     if(/^if it doesn't have suspend, it gains suspend$/i.test(p) && /exile a nonland card from your hand with a number of time counters on it equal to its mana value/i.test(f)) return [{t:"skip", src:p}];
+    if(/^for each other opponent, you may create a token that's a copy of that creature, tapped and attacking that opponent$/i.test(p)) return [{t:"kharashaCopy", src:p}]; // Kharasha Foothills (Planechase 28.12.2026)
+    if(/^exile those tokens at the beginning of the next end step$/i.test(p) && /tapped and attacking that opponent\. Exile those tokens at the beginning of the next end step/i.test(f)) return [{t:"skip", src:p}];
+    if(/^you may sacrifice any number of creatures$/i.test(p) && /you may sacrifice any number of creatures\. If you do, [^.]+ deals that much damage to target creature/i.test(f)) return [{t:"kharashaChaos", src:p}];
+    if(/^if you do, .+ deals that much damage to target creature$/i.test(p) && /you may sacrifice any number of creatures\. If you do, [^.]+ deals that much damage/i.test(f)) return [{t:"skip", src:p}];
+    if(/^choose target creature$/i.test(p) && /choose target creature\. Each player except that creature's controller creates a token that's a copy of that creature/i.test(f)) return [{t:"glimmerChaos", src:p}]; // Glimmervoid Basin (Planechase 28.12.2026)
+    if(/^each player except that creature's controller creates a token that's a copy of that creature$/i.test(p)) return [{t:"skip", src:p}];
     if(/^time travel$/i.test(p)) return [{t:"timeTravel", src:p}]; // Zeitreise (Amy's Home, Doctor Who; 27.12.2026)
     if(/^remove two time counters from each suspended card you own$/i.test(p)) return [{t:"talonChaos", src:p}]; // Talon Gates (Planechase 26.12.2026)
     if(/^instant and sorcery spells you cast this turn cost \{3\} less to cast$/i.test(p)) return [{t:"izzetLess", src:p}]; // Izzet Steam Maze (Planechase 26.12.2026)
@@ -13471,7 +13481,7 @@ async function scheduleReturn(t, src){
 function manifestCard(c){ if(typeof S !== "undefined" && S) S.fdEnterKey = turnKey(); c._stO = c.o; c._stType = c.type; c._stKw = c.kw; c.mfd = true; c.o = ""; c.type = "Creature"; c.kw = []; c.pwO = 2; c.tgO = 2; c.fd = true; delete c._ab; delete c._abO; }
 function unmanifest(c){ if(!c.mfd) return; delete c.mfd; if(c._stO != null){ c.o = c._stO; c.type = c._stType || c.type; if(c._stKw) c.kw = c._stKw; } delete c._stO; delete c._stType; delete c._stKw; delete c._ab; delete c._abO; c.pwO = null; c.tgO = null; }
 /* Ainok/Winota: Kreaturen, die «getappt und angreifend» ins Spiel kommen, nach den Angriffsauslösern in den Angriff aufnehmen */
-const ATK_JOIN_RE = [/attacks an opponent, you may put an? [A-Z][a-z]+(?:, [A-Z][a-z]+)*,? or [A-Z][a-z]+ creature card from your hand onto the battlefield tapped and attacking that opponent/i, /for each opponent, create a 1\/1 red Goblin creature token that's tapped and attacking that player/i, /You may put a Human creature card from among them onto the battlefield tapped and attacking/i, /attacks?, [^.]*create (?:a|an|one|two|three|four|five|\d+) \d+\/\d+ [a-z ,]+? creature tokens?(?: with [a-z ,]+?)? that(?: are| is|'s) tapped and attacking/i, /are attacking, and you both own and control them, exile them, then meld them into/i];
+const ATK_JOIN_RE = [/attacks an opponent, you may put an? [A-Z][a-z]+(?:, [A-Z][a-z]+)*,? or [A-Z][a-z]+ creature card from your hand onto the battlefield tapped and attacking that opponent/i, /for each opponent, create a 1\/1 red Goblin creature token that's tapped and attacking that player/i, /You may put a Human creature card from among them onto the battlefield tapped and attacking/i, /attacks?, [^.]*create (?:a|an|one|two|three|four|five|\d+) \d+\/\d+ [a-z ,]+? creature tokens?(?: with [a-z ,]+?)? that(?: are| is|'s) tapped and attacking/i, /are attacking, and you both own and control them, exile them, then meld them into/i, /for each other opponent, you may create a token that's a copy of that creature, tapped and attacking that opponent/i]; // Kharasha Foothills (Planechase 28.12.2026)
 function joinAttack(attackers, chosen, def){
   const list = Array.isArray(S.atkJoin) ? S.atkJoin : []; S.atkJoin = null;
   // Wer das Spiel inzwischen verlassen hat (z. B. durch Verschmelzen), greift nicht mehr an
@@ -13616,6 +13626,7 @@ function botSwatRedirect(r, who){
 }
 async function pickTarget(title, who, opt){
   const r = botSwatRedirect(await pickTarget0(title, who, opt), who);
+  if(TGT_REC) TGT_REC.push({who, r}); // Glimmervoid Basin (Planechase 28.12.2026)
   if(r && CUR_AB_KIND && CUR_AB_KIND !== "spell") setTimeout(() => abilEvent({kind:"abilTarget"}), 0);
   if(r && CUR_AB_KIND === "spell" && r.kind === "card" && r.mine && isCreature(r.card)){ const tc = r.card; setTimeout(() => abilEvent({kind:"spellTargetsMine", c:tc}), 0); } // Venerated Rotpriest (Nacht 03.12.2026)
   if(r && r.kind === "player" && r.pid && r.pid !== me.id) setTimeout(() => abilEvent({kind:"playerTargeted", pid:r.pid}), 0);
@@ -13633,6 +13644,7 @@ async function pickTarget(title, who, opt){
   return r;
 }
 function pickTarget0(title, who, opt){
+  if(FORCE_TGT){ const r = FORCE_TGT; FORCE_TGT = null; return Promise.resolve(r); } // Glimmervoid Basin: Ziel der Kopie steht fest
   const sp = targetSpec(who);
   return abilModal(title, (box, done) => {
     if(REDIRECT) box.append(Object.assign(document.createElement("p"), {className:"err", textContent:`Umgelenkt: das Ziel muss ${REDIRECT} sein.`}));
@@ -17809,6 +17821,27 @@ async function runSteps(steps, src, ctx = {}){
         if(t.mine) cy(t.card); else if(isBotId(t.pid)){ const b = botOf(t.pid).bf.find(x => x.u === t.card.u); if(b) withBot(t.pid, () => { cy(b); botChanged(); }); }
         else { act(`${src.n}: ${t.card.n} von ${oppByPid(t.pid)} wird verdeckt zu einer 2/2 Cyberman-Artefaktkreatur (bitte von Hand)`); break; }
         act(`${src.n}: ${t.card.n}${t.mine ? "" : " von " + oppByPid(t.pid)} wird verdeckt zu einer 2/2 Cyberman-Artefaktkreatur`); commit(); break; }
+      case "glimmerChaos": { // Glimmervoid Basin (Planechase 28.12.2026): jeder Spieler ausser dem Beherrscher der Ziel-Kreatur erzeugt eine Token-Kopie
+        const t = await pickTarget(`${src.n}: welche Kreatur? (alle anderen Spieler erhalten eine Token-Kopie)`, "target creature", false); if(!t || t.kind !== "card") break;
+        const x = t.card, own = t.mine ? me.id : t.pid;
+        if(own !== me.id){ await runSteps([{t:"tokenCopy", n:"a", who:"it"}], src, {last:x}); }
+        botAlive().filter(id => id !== own).forEach(id => withBot(id, () => { const z = newCard({n:x.n, type:/^Token\b/.test(x.type || "") ? x.type : "Token " + (x.type || ""), o:x.o, mc:x.mc, cmc:x.cmc, pw:x.pwO ?? x.pw, tg:x.tgO ?? x.tg, kw:[...(x.kw || [])], img:x.img || null, tok:true}); z.sick = true; BOT.bf.push(z); botEnterState(z); botLog(`${src.n}: Token-Kopie von ${x.n}`); botEtb(z); botChanged(); }));
+        const rem = liveOpps().filter(o => o.id !== own && !isBotId(o.id));
+        act(`${src.n}: Token-Kopien von ${x.n} für alle ausser ${own === me.id ? "dich" : oppByPid(own)}${rem.length ? ` (${rem.map(o => o.name).join(", ")}: bitte von Hand)` : ""}`); commit(); break; }
+      case "kharashaCopy": { // Kharasha Foothills (Planechase 28.12.2026): Token-Kopien des Angreifers greifen getappt jeden anderen Gegner an, Exil in der nächsten Endphase
+        const a = ctx.ev && ctx.ev.c; if(!a || !S.bf.includes(a)) break;
+        const def = (S.atkTo || {})[a.u] || null, opps = liveOpps().filter(o => o.id !== def && !(isBotId(o.id) && botOf(o.id).life <= 0)); if(!opps.length){ act(`${src.n}: kein anderer Gegner`); break; }
+        if(!(await confirmMay(src, `für ${opps.length === 1 ? opps[0].name : opps.length + " andere Gegner"} je eine Token-Kopie von ${a.n} erzeugen, getappt und angreifend`))) break;
+        const join = Array.isArray(S.atkJoin);
+        for(const o of opps){ const before = new Set(S.bf); await runSteps([{t:"tokenCopy", n:"a", who:"it"}], src, {last:a});
+          S.bf.filter(x => !before.has(x)).forEach(t => { t.tap = true; S.delayed = Array.isArray(S.delayed) ? S.delayed : []; S.delayed.push({when:"end", action:"exile", u:t.u, n:t.n, src:src.n}); if(join) S.atkJoin.push({u:t.u, pid:o.id}); }); }
+        act(`${src.n}: ${opps.length} Token-Kopie(n) von ${a.n} greifen ${opps.map(o => o.name).join(", ")} an${join ? "" : " (Angriff bitte von Hand ergänzen)"}; Exil in der nächsten Endphase`); commit(); break; }
+      case "kharashaChaos": { // Kharasha Foothills (Planechase 28.12.2026): beliebig viele Kreaturen opfern, so viel Schaden an eine Kreatur
+        const l = S.bf.filter(c => !c.fd && !c.phased && isCreature(c)); if(!l.length) break;
+        const p = await pickCards(`${src.n}: beliebig viele Kreaturen opfern? (so viel Schaden an eine Ziel-Kreatur)`, l, l.length, {none:"Keine"}); const sac = (Array.isArray(p) ? p : []).filter(c => S.bf.includes(c)); if(!sac.length) break;
+        for(const c of sac){ noteSac(c); moveCard(c.u, "gy"); abilEvent({kind:"youSac", c}); }
+        act(`${src.n}: opfert ${sac.map(c => c.n).join(", ")}`); commit();
+        await runSteps(parseSteps(`${src.n} deals ${sac.length} damage to target creature`, src), src, {}); break; }
       case "amySuspend": { const l = S.hand.filter(c => !isLand(c)); if(!l.length) break; // Amy's Home (Planechase 27.12.2026): Karte mit Zeitmarken = Manawert ins Exil, sie erhält Suspend
         const p = await pickCards(`${src.n}: eine Nichtland-Karte aus der Hand mit Zeitmarken (= Manawert) ins Exil?`, l, 1, {none:"Keine"}); const c = Array.isArray(p) && p[0]; if(!c || !S.hand.includes(c)) break;
         moveCard(c.u, "ex"); c.time = Math.max(0, c.cmc || 0); c.suspended = true; act(`${src.n}: ${c.n} ins Exil mit ${c.time} Zeitmarke(n) – Suspend`); commit(); break; }
@@ -18654,6 +18687,7 @@ function trigMatches(ab, src, ev){
   if(/^this creature attacks a player and isn't blocked$/i.test(cond) && MASTER_RE.test(noReminder(src.o || ""))) return false; // Master of Cruelties: läuft in computeCombat
   if(new RegExp(`^(?:this creature|${SELF}) attacks or becomes the target of a spell$`, "i").test(cond)) return (ev.kind === "attack" || ev.kind === "spellTargetsMine") && ev.c === src; // Goldspan Dragon (Nacht 05.12.2026; nur eigene Zauber als Ziel-Quelle)
   if(new RegExp(`^(?:this Vehicle|${SELF}) becomes crewed(?: for the first time each turn)?$`, "i").test(cond)) return ev.kind === "crewed" && ev.c === src; // Nacht 05.12.2026
+  if(/^a player casts an instant or sorcery spell with a single target$/i.test(cond)) return false; // Glimmervoid Basin: läuft in abilSpellResolve (glimmerCopies)
   if(/^a player attacks$/i.test(cond)) return (ev.kind === "attack" && !!ev.first) || ev.kind === "attackedYou"; // Norn's Decree (Nacht 05.12.2026)
   if(ev.kind === "dealtDmg"){ const dm = cond.match(new RegExp(`^(?:this creature|${SELF}) is dealt damage$|^an? ([A-Z][a-z]+) you control is dealt damage$`, "i")); return !!dm && !!ev.c && (dm[1] ? (S.bf.includes(ev.c) || S.gy.includes(ev.c)) && typeMatch(ev.c, dm[1]) : ev.c === src); } // Enrage (Nacht 05.12.2026)
   if(ev.kind === "ringTempts") return /^the Ring tempts you$/i.test(cond); // Nazgûl (Nacht 27.11.2026)
@@ -19652,6 +19686,27 @@ function abilMenuItems(c, zone){
   return items;
 }
 /* Zaubereffekte beim Verrechnen */
+/* Glimmervoid Basin (Planechase 28.12.2026): mein Spontanzauber/meine Hexerei mit genau einem Ziel wird für jedes andere mögliche Ziel (Spieler, bleibende Karten) kopiert; Ziele auf dem Stapel oder im Friedhof zählen hier nicht */
+function glimmerTargets(rec){
+  const sp = targetSpec(rec.who), r = rec.r, out = [];
+  if(sp.players){ if(!sp.oppOnly && !(r.kind === "player" && r.pid === me.id)) out.push({kind:"player", pid:me.id}); liveOpps().forEach(o => { if(isBotId(o.id) && botOf(o.id).life <= 0) return; if(!(r.kind === "player" && r.pid === o.id)) out.push({kind:"player", pid:o.id}); }); }
+  if(sp.cardsWanted){
+    if(!sp.notMine) S.bf.filter(c => !c.fd && !c.phased && sp.filter(c)).forEach(c => { if(!(r.kind === "card" && r.card && r.card.u === c.u)) out.push({kind:"card", pid:me.id, card:c, mine:true}); });
+    if(!sp.mineOnly) liveOpps().forEach(o => (Array.isArray((others[o.id] || {}).bf) ? others[o.id].bf : []).filter(c => c && !c.fd && !c.phased && sp.filter(c)).forEach(c => { if(!(r.kind === "card" && r.card && r.card.u === c.u)) out.push({kind:"card", pid:o.id, card:c, mine:false}); }));
+  }
+  return out;
+}
+async function glimmerCopies(c, rec, ctx){
+  if(!rec.r || !["player", "card"].includes(rec.r.kind)) return;
+  const list = glimmerTargets(rec).slice(0, 40); if(!list.length) return;
+  act(`${c.n}: Glimmervoid Basin – ${list.length} Kopie(n), je eine für jedes andere mögliche Ziel`);
+  for(const t of list){
+    if(t.kind === "card" && !(t.mine ? S.bf.some(x => x.u === t.card.u) : (Array.isArray((others[t.pid] || {}).bf) ? others[t.pid].bf : []).some(x => x && x.u === t.card.u))) continue; // inzwischen weg
+    const sh = newCard({n:c.n, type:c.type, o:c.o, mc:c.mc, cmc:c.cmc, img:c.img || null, tok:true}); sh._glimCopy = true; // gleicher Name, damit «<Name> deals …» passt
+    for(const ab of parseAbilities(sh).filter(a => a.kind === "spell")){ FORCE_TGT = /\btarget\b/i.test(ab.text || "") ? t : null; try{ await runAbility(sh, ab, {X:ctx.X}); } finally { FORCE_TGT = null; } }
+  }
+  commit();
+}
 async function abilSpellResolve(c){
   if(!abilAuto() || !c) return;
   if(c.gift && !c.gift.done) await deliverGift(c);
@@ -19660,6 +19715,8 @@ async function abilSpellResolve(c){
   const abs = parseAbilities(c).filter(a => a.kind === "spell");
   if(!abs.length) return;
   const ctx = {X: c.lastX ?? null, much: typeof LAST_E_PAID === "number" ? LAST_E_PAID : undefined};
+  const glim = glimmerOn() && /\b(Instant|Sorcery)\b/.test(c.type || "") && !c._glimCopy && !TGT_REC; if(glim) TGT_REC = [];
+  try{
   for(let i = 0; i < abs.length; i++){
     const ab = abs[i], nx = abs[i + 1];
     const iv = String(ab.text || "").match(/^If there are four or more card types among cards in your graveyard, instead (.+)$/i);
@@ -19669,6 +19726,7 @@ async function abilSpellResolve(c){
     { const im = nx && String(nx.text || "").match(/^(?:[A-Z][a-z]+ — )?.+ instead if (.+?)\.?$/); if(im && interveningIf(`if ${im[1]}, x`, c).ok){ act(`${c.n}: stattdessen die stärkere Wirkung`); continue; } } // Feed the Clan (Nacht 23.11.2026)
     await runAbility(c, ab, ctx);
   }
+  } finally { if(glim){ const rec = TGT_REC; TGT_REC = null; if(rec && rec.length === 1 && rec[0].r) await glimmerCopies(c, rec[0], ctx); } }
   // Splice onto Arcane: Effekte der gespleissten Karten
   for(const su of (c.splices || [])){ const sp = findCard(su); if(!sp) continue; act(`${c.n}: gespleisst mit ${sp.c.n}`); await ritualResolve(sp.c); for(const ab of parseAbilities(sp.c).filter(a => a.kind === "spell")) await runAbility(sp.c, ab, {}); }
   delete c.splices;
@@ -20938,7 +20996,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.27-14";
+const APP_VERSION = "2026.12.28-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
