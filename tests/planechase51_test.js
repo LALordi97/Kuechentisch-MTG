@@ -40,5 +40,12 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   start([P[FS], P[GC], P[PX]], 'BOT_ID'); w.__x = card('Stein', 'Artifact', ''); w.__y = card('Hund', 'Creature — Dog', '', 2, 2); ev('S.library.unshift(window.__x); BOT.library.unshift(window.__y); botChanged()');
   { const pr = ev('withBot("bot", () => planeswalk())'); await wait(800); await drain(); await pr; await wait(300); }
   check(ev('S.bf.some(x => x.n === "Hund")') && ev('BOT.bf.some(x => x.n === "Stein")'), 'Gravitational Capture im Zug der KI: Karten getauscht');
+  // Riptide Island im Zug der KI (aus pc_soak): ihre Slivers +X/+X und Eile
+  start([P['Riptide Island'], P[PX]], 'BOT_ID'); w.__s1 = card('Sliver A', 'Creature — Sliver', '', 1, 1); w.__s2 = card('Sliver B', 'Creature — Sliver', '', 1, 1); w.__o = card('Oger', 'Creature — Ogre', '', 3, 3); ev('BOT.bf.push(window.__s1, window.__s2, window.__o); botChanged()');
+  w.__c = ev('S.pc.cur'); check(ev('withBot("bot", () => planeBotFx(window.__c, "Slivers you control gain haste and get +X/+X until end of turn, where X is the number of Slivers you control."))') === true, 'Riptide Island KI-Chaos verstanden');
+  check(ev('withBot("bot", () => power(window.__s1))') === 3 && ev('withBot("bot", () => power(window.__o))') === 3, `Riptide Island KI-Chaos: Sliver 3/3, Oger unverändert (${ev('withBot("bot", () => power(window.__s1))')})`);
+  // Pompeii im Zug der KI (aus pc_soak): «put an eruption counter on it»
+  start([P['Pompeii'], P[PX]], 'BOT_ID'); w.__c = ev('S.pc.cur'); const c0 = ev('S.pc.cur.c || 0');
+  check(ev('withBot("bot", () => planeBotFx(window.__c, "put an eruption counter on it"))') === true && ev('S.pc.cur.c') === c0 + 1 && ev('S.pc.cur.cn') === 'eruption', `Pompeii KI: Ausbruchsmarke auf der Ebene (${ev('S.pc.cur.c')})`);
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
