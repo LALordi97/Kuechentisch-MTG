@@ -3544,6 +3544,15 @@ function botSacWorst(c){ // was die KI opfert, wenn sie muss (Korvold): Token, d
 }
 function botEtbMore(c, t){
   if(claudeOn()) return false; t = t.replace(/\.$/, ""); let m;
+  const c0 = c;
+  if(/^return target card from your graveyard to your hand, then choose an opponent\. That player returns a card from their graveyard to their hand$/i.test(t)){ // Skullwinder (Bericht CEDH Animar, 29.12.2026)
+    { const c = botGyBest(); if(c){ BOT.gy.splice(BOT.gy.indexOf(c), 1); BOT.hand.push(c); botLog(`${c.n} kommt aus dem Friedhof auf die Hand (${c0.n})`); } }
+    const gyN = id => id === me.id ? S.gy.length : isBotId(id) ? botOf(id).gy.length : ((others[id] || {}).gy || []).length; const os = botFoes(); const pid = os.slice().sort((a, b) => gyN(a) - gyN(b))[0] || me.id; const sn = c0.n;
+    botLog(`${sn}: wählt ${displayName(pid)}`);
+    if(isBotId(pid)){ withBot(pid, () => { const c = botGyBest(); if(c){ BOT.gy.splice(BOT.gy.indexOf(c), 1); BOT.hand.push(c); botLog(`nimmt ${c.n} aus dem Friedhof auf die Hand (${sn})`); botChanged(); } }); }
+    else route({t:"req", to:pid, from:BOT_ID, by:botName(), id:uid(), req:{kind:"gyReturnHand", src:sn}});
+    return true;
+  }
   if(/^if /i.test(t) && /^if (?:it was kicked|(?:\{[WUBRGC]\})+ was spent to cast it), /i.test(t)){ const q = botIf(c, t, {kind:"self", c, pid:BOT_ID}); if(q && !q.ok) return true; if(q && q.ok && q.rest !== t) return botEtbMore(c, q.rest) || botEtbTarget(c, q.rest.replace(/\.$/, "")); } // Incarnations, Kicker (KI verbessern 20.12.2026)
   if(/^return up to one other target nonland permanent to its owner's hand$/i.test(t)){ // Deceit
     const rem = {kind:"bounce", any:true}, sc = remScore(rem), x = bestTarget(remPool(rem).filter(y => y !== c && myTargetable(y, c)), remFits(rem, false), sc); if(x && sc(x) >= 2) applyRemovalToMe(c, rem); return true; }
@@ -4099,10 +4108,12 @@ function botAeHit(src, kind, n, re){
   let k = 0; for(let i = 0; i < n; i++){ const x = bestTarget(S.bf.filter(y => !y.fd && re.test(y.type || "") && myTargetable(y, src) && !(kind === "destroy" && kwHas(y, "indestructible"))), null, aeScore); if(!x || !botPayWard(x, src.n, false)) break; moveCard(x.u, kind === "exile" ? "ex" : "gy"); botLog(`${src.n}: ${kind === "exile" ? "verbannt" : "zerstört"} ${x.n}`); k++; } return k;
 }
 function botPutBf(src, c, zone, tapped){ if(/\bCreature\b/.test(c.type || "") && !c.tok && (zone === BOT.gy || zone === BOT.library || botRule(/^If a nontoken creature would enter (?:the battlefield )?and it wasn't cast, exile it instead/m, "any", /^Containment Priest$/))){ const cg = botCage(); if(cg){ if(/Priest/.test(cg.n) && zone.includes(c)){ zone.splice(zone.indexOf(c), 1); BOT.ex.push(c); } botLog(`${c.n} kann nicht ins Spiel kommen (${cg.n})`); return; } } zone.splice(zone.indexOf(c), 1); c.sick = !isLand(c); c.tap = !!tapped; BOT.bf.push(c); if(!isLand(c)) botEnterState(c); if(tapped) c.tap = true; botLog(`${src.n}: ${c.n} kommt${tapped ? " getappt" : ""} ins Spiel`); botEtb(c); }
+function botGyBest(){ const g = BOT.gy.filter(c => !c.tok); if(!g.length) return null; return g.slice().sort((a, b) => (isLand(a) ? 1 : 0) - (isLand(b) ? 1 : 0) || threatScore(b) - threatScore(a) || (b.cmc || 0) - (a.cmc || 0))[0]; }
 function botBounceOwn(src, pool, what){ const x = pool.sort((a, b) => (b.tap ? 1 : 0) - (a.tap ? 1 : 0) || (/\bBasic\b/.test(b.type || "") ? 1 : 0) - (/\bBasic\b/.test(a.type || "") ? 1 : 0))[0]; if(x){ botToZone(x, "hand"); botLog(`${src.n}: nimmt ${x.n} auf die Hand zurück`); } else botLog(`${src.n}: ${what}`); }
 function botFxEtb(src, t, ev, run, num, R){
   let k; const onBf = () => BOT.bf.includes(src);
   if(/^return a land you control to its owner's hand$/i.test(t)) return run(() => botBounceOwn(src, BOT.bf.filter(x => isLand(x) && (x !== src || BOT.bf.filter(isLand).length === 1)), "kein Land")); // Golgari Rot Farm (zuvor behielt die KI das Land)
+  if(/^return a nonland permanent you control to its owner's hand$/i.test(t)) return run(() => { const etb = BOT.bf.filter(x => x !== src && !isLand(x) && !x.tok && !x.fd && typeof botEtbVal === "function" && botEtbVal(x)); botBounceOwn(src, etb.length ? etb : BOT.bf.filter(x => !isLand(x) && !x.fd && (x === src || !x.tok)), "nichts"); }); // Ancestral Statue
   if(/^return a permanent you control to its owner's hand$/i.test(t)) return run(() => botBounceOwn(src, BOT.bf.some(x => isLand(x) && x.tap) ? BOT.bf.filter(x => isLand(x) && x.tap) : BOT.bf.filter(x => x !== src && !x.tok), "nichts")); // Kor Skyfisher
   if(/^return a creature you control to its owner's hand$/i.test(t)) return run(() => { const l = BOT.bf.filter(x => isCreature(x) && !x.tok).sort((a, b) => (a.cmc || 0) - (b.cmc || 0)); if(l[0]){ botToZone(l[0], "hand"); botLog(`${src.n}: nimmt ${l[0].n} auf die Hand zurück`); } }); // Whitemane Lion
   if(/^you become the monarch$/i.test(t)) return run(() => { if(BOT.monarch) return; if(S.monarch) S.monarch = false; botIds().forEach(id => { botOf(id).monarch = false; }); liveOpps().filter(o => !isBotId(o.id) && (others[o.id] || {}).monarch).forEach(o => sendTo(o.id, {t:"hit", kind:"loseMonarch", amount:0, card:null, src:src.n, kw:"", srcType:""})); BOT.monarch = true; botLog(`${src.n}: wird Monarch`); });
@@ -10835,6 +10846,11 @@ function matchStep2(p, src, full, SELF){
     if((m = p.match(/^each opponent mills (\w+) cards$/i))) return [{t:"oppMill", n:nWord(m[1]) || +m[1], ifNotKicked:true}];
     if(/^if this spell was kicked, instead each opponent mills half their library, rounded up$/i.test(p)) return [{t:"oppMill", n:0, half:true, ifKicked:true}]; }
   if(/^return a permanent you control to its owner's hand$/i.test(p)) return [{t:"bouncePerm"}]; // Kor Skyfisher
+  // Bericht CEDH Animar (29.12.2026)
+  if(/^return a nonland permanent you control to its owner's hand$/i.test(p)) return [{t:"bouncePerm", nonland:true}]; // Ancestral Statue
+  if(/^you may return another permanent you control that shares a permanent type with it to its owner's hand$/i.test(p)) return [{t:"curioBounce"}]; // Cloudstone Curio
+  if(/^choose an opponent$/i.test(p) && /That player returns a card from their graveyard to their hand/i.test(full || (src && src.o) || "")) return [{t:"skip"}]; // Skullwinder
+  if(/^that player returns a card from their graveyard to their hand$/i.test(p)) return [{t:"oppGyReturn"}];
   if((m = p.match(/^remove up to (one|two|three|four|\d+) counters from ((?:another )?target creature(?: or planeswalker)?)$/i))) return [{t:"rmCtrTarget", n:nWord(m[1]) || +m[1], who:m[2]}]; // Mabel
   if(/^draw a card if that creature has a \+1\/\+1 counter on it$/i.test(p)) return [{t:"marcus"}]; // Marcus, Mutant Mayor
   if(/^if it doesn't, put a \+1\/\+1 counter on it$/i.test(p) && /draw a card if that creature has a \+1\/\+1 counter on it/i.test(full || (src && src.o) || "")) return [{t:"skip"}];
@@ -16729,7 +16745,23 @@ async function runSteps(steps, src, ctx = {}){
         while(left > 0){ const col = await pickColor(`${src.n}: noch ${left} Mana – welche Farbe?`, COLORS); if(!col) break; const k = left === 1 ? 1 : Math.max(0, Math.min(left, (await askNumber(`${src.n}: wie viele {${col}}?`, `Noch ${left}.`, left)) ?? left)); if(!k) break; got.push(...Array(k).fill(col)); left -= k; }
         if(got.length){ poolAdd(got); ctx.lastMana = got; src._manaKey = turnKey(); act(`${src.n}: ${got.length} Mana in den Pool (${got.join("")})`); } commit(); break; }
       // Nacht 26.11.2026
-      case "bouncePerm": { const l = S.bf.filter(c => !c.fd); if(!l.length) break; const p = l.length === 1 ? l : await pickCards(`${src.n}: welche bleibende Karte auf die Hand?`, l, 1, {none:"Erste"}); const c = (p && p[0]) || l[0]; moveCard(c.u, "hand"); act(`${src.n}: ${c.n} geht auf die Hand`); commit(); break; }
+      case "bouncePerm": { const l = S.bf.filter(c => !c.fd && !(st.nonland && isLand(c))); if(!l.length) break; const p = l.length === 1 ? l : await pickCards(`${src.n}: welche ${st.nonland ? "bleibende Karte (kein Land)" : "bleibende Karte"} auf die Hand?`, l, 1, {none:"Erste"}); const c = (p && p[0]) || l[0]; moveCard(c.u, "hand"); act(`${src.n}: ${c.n} geht auf die Hand`); commit(); break; }
+      case "curioBounce": {
+        const e = (ctx.ev && ctx.ev.c) || null; if(!e){ act(`${src.n}: welche Karte ist ins Spiel gekommen? – von Hand`); break; }
+        const TY = ["Artifact", "Creature", "Enchantment", "Land", "Planeswalker", "Battle"];
+        const tys = TY.filter(t => typeMatch(e, t));
+        const l = S.bf.filter(c => c !== e && !c.fd && tys.some(t => typeMatch(c, t)));
+        if(!l.length){ act(`${src.n}: keine andere bleibende Karte mit gemeinsamem Typ`); break; }
+        const p = await pickCards(`${src.n}: eine andere bleibende Karte (${tys.map(t => ({Artifact:"Artefakt", Creature:"Kreatur", Enchantment:"Verzauberung", Land:"Land", Planeswalker:"Planeswalker", Battle:"Schlacht"})[t]).join("/")}) auf die Hand?`, l, 1, {none:"Keine"});
+        if(!p || !p[0] || !S.bf.includes(p[0])) break;
+        moveCard(p[0].u, "hand"); act(`${src.n}: ${p[0].n} geht auf die Hand`); commit(); break;
+      }
+      case "oppGyReturn": {
+        const os = liveOpps(); if(!os.length) break;
+        const pid = os.length === 1 ? os[0].id : (((await pickPlayers(`${src.n}: welcher Gegner holt eine Karte aus seinem Friedhof?`, 1)) || []).find(x => x !== me.id) || os[0].id);
+        const r = await requestOpp(pid, {kind:"gyReturnHand", src:src.n});
+        act(`${src.n}: ${oppByPid(pid)} nimmt ${r && r.n ? r.n : "keine Karte"} aus dem Friedhof auf die Hand`); break;
+      }
       case "rmCtrTarget": { const t = await pickTarget(`${src.n}: bis zu ${st.n} Marken entfernen von …`, st.who.replace(/^another /i, ""), false); if(!t || t.kind !== "card") break; if(t.mine && t.card === src && /^another /i.test(st.who)){ toast(`${esc(src.n)}: Ziel muss eine andere Kreatur sein.`); break; }
         if(t.mine){ act(`${src.n}: ${applyHitToCard(t.card, {kind:"rmCtr", amount:st.n}, false)}`); } else { hitOpponent(t.pid, {kind:"rmCtr", amount:st.n, card:t.card.u, src:src.n}); act(`${src.n}: entfernt bis zu ${st.n} Marken von ${t.card.n} (${oppByPid(t.pid)})`); } commit(); break; }
       case "marcus": { const c = ctx.ev && ctx.ev.c; if(!c) break; if(S.bf.includes(c) && (c.c || 0) > 0 && (!c.cn || c.cn === "+1/+1")){ draw(1); act(`${src.n}: ${c.n} hat eine +1/+1-Marke – du ziehst eine Karte`); } else if(S.bf.includes(c)){ const n = plusCtrN(c, 1); c.c = (c.c || 0) + n; act(`${src.n}: +${n} +1/+1-Marke auf ${c.n}`); abilEvent({kind:"countersOn", c}); } break; }
@@ -20399,6 +20431,7 @@ function receiveReq(m){
   if(q.kind === "darkDeal"){ const k = S.hand.length; S.hand.slice().forEach(c => moveCard(c.u, "gy")); if(k > 1) draw(k - 1); act(`wirft ${k} Karte(n) ab und zieht ${Math.max(0, k - 1)} (${by}: ${src})`); commit(); reply({n:k}); return; }
   if(q.kind === "lastGift"){ const sac = S.bf.filter(c => !c.fd && isCreature(c)); sac.forEach(c => moveCard(c.u, "gy")); const back = S.gy.filter(c => isCreature(c) && !sac.includes(c)); back.forEach(c => moveCard(c.u, "bf")); act(`opfert ${sac.length} Kreatur(en), holt ${back.length} zurück (${by}: ${src})`); commit(); reply({sac:sac.length, back:back.length}); return; }
   if(q.kind === "chaosTop"){ const c = S.library[0]; const perm = !!c && isPermanentType(c); if(perm) moveCard(c.u, "bf"); act(c ? `deckt ${c.n} auf${perm ? " und bringt sie ins Spiel" : ""} (${by}: ${src})` : `Bibliothek leer (${by}: ${src})`); commit(); reply({card:c ? c.n : null, perm}); return; }
+  if(q.kind === "gyReturnHand"){ queued(async () => { if(!S.gy.length){ reply({n:null}); return; } const p = await pickCards(`${by} (${src}): welche Karte aus deinem Friedhof nimmst du auf die Hand?`, S.gy.slice(), 1, {none:"Erste"}); const c = (p && p[0] && S.gy.includes(p[0])) ? p[0] : S.gy[S.gy.length - 1]; moveCard(c.u, "hand"); act(`nimmt ${c.n} aus dem Friedhof auf die Hand (${by}: ${src})`); commit(); reply({n:c.n}); }); return; }
   if(q.kind === "exileUntilMv"){ const lim = Math.max(1, Math.min(200, parseInt(q.n, 10) || 20)); const out = []; let t = 0; while(S.library.length && t < lim){ const c = S.library.shift(); S.ex.push(c); out.push(c); t += c.cmc || 0; } act(`verbannt ${out.length} Karte(n) von oben (Manawert ${t}; ${by}: ${src})`); commit(); reply({cards:out.map(pubCard)}); return; }
   if(q.kind === "mill"){ const n = q.half ? Math.ceil(S.library.length / 2) : Math.max(0, Math.min(500, parseInt(q.n, 10) || 0)); const m2 = S.library.splice(0, n); S.gy.push(...m2); noteMilled(m2); act(`mahlt ${m2.length} Karte(n) (${by}: ${src})`); commit(); reply({cards:m2.map(pubCard)}); hedgeLands(m2); return; }
   if(q.kind === "mayTap"){ const c = S.bf.find(x => x.u === q.u); if(!c || c.tap){ reply({tapped:false}); return; } queued(async () => { const ok = await confirmMay({n:`${by}: ${src}`}, `${c.n} tappen (sonst bekommt ${by} ein Token)`); if(ok && S.bf.includes(c)){ c.tap = true; act(`tappt ${c.n} (${src})`); commit(); } reply({tapped:!!ok}); }); return; }
@@ -20594,6 +20627,7 @@ function botReq(m){
   if(q.kind === "darkDeal"){ const k = BOT.hand.length; BOT.gy.push(...BOT.hand.splice(0)); if(k > 1) botDraw(k - 1); botLog(`wirft ${k} Karte(n) ab und zieht ${Math.max(0, k - 1)}`); botChanged(); reply({n:k}); return; }
   if(q.kind === "lastGift"){ const sac = BOT.bf.filter(c => isCreature(c)); sac.forEach(c => botToZone(c, "gy")); const back = BOT.gy.filter(c => isCreature(c) && !sac.includes(c)); back.forEach(c => { BOT.gy.splice(BOT.gy.indexOf(c), 1); c.tap = false; BOT.bf.push(c); }); botLog(`opfert ${sac.length} Kreatur(en), holt ${back.length} zurück`); botChanged(); reply({sac:sac.length, back:back.length}); return; }
   if(q.kind === "chaosTop"){ const c = BOT.library[0]; const perm = !!c && isPermanentType(c); if(perm){ BOT.library.shift(); c.tap = false; BOT.bf.push(c); } botLog(c ? `deckt ${c.n} auf${perm ? " und bringt sie ins Spiel" : ""}` : "Bibliothek leer"); botChanged(); reply({card:c ? c.n : null, perm}); return; }
+  if(q.kind === "gyReturnHand"){ const c = botGyBest(); if(c){ BOT.gy.splice(BOT.gy.indexOf(c), 1); BOT.hand.push(c); botLog(`nimmt ${c.n} aus dem Friedhof auf die Hand`); botChanged(); } reply({n:c ? c.n : null}); return; }
   if(q.kind === "exileUntilMv"){ const lim = Math.max(1, Math.min(200, parseInt(q.n, 10) || 20)); const out = []; let t = 0; while(BOT.library.length && t < lim){ const c = BOT.library.shift(); BOT.ex.push(c); out.push(c); t += c.cmc || 0; } botLog(`verbannt ${out.length} Karte(n) von oben (Manawert ${t})`); botChanged(); reply({cards:out.map(pubCard)}); return; }
   if(q.kind === "mill"){ const n = q.half ? Math.ceil(BOT.library.length / 2) : Math.max(0, parseInt(q.n, 10) || 0); const m2 = BOT.library.splice(0, n); BOT.gy.push(...m2); botLog(`mahlt ${m2.length}`); botChanged(); reply({cards:m2.map(pubCard)}); return; }
   if(q.kind === "mayTap"){ const c = BOT.bf.find(x => x.u === q.u); const ok = !!c && !c.tap && !isCreature(c); if(ok){ c.tap = true; botLog(`tappt ${c.n}`); botChanged(); } reply({tapped:ok}); return; }
@@ -21199,7 +21233,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.29-7";
+const APP_VERSION = "2026.12.29-8";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

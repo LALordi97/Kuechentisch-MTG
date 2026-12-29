@@ -22,3 +22,4 @@ node parse_dump.js report27_cards.json   # zeigt, wie die App Kartentexte zerleg
 - `node archenemy_test.js`: Archenemy (Komplott-Deck aus `oracle_schemes.json`, Komplotte in Gang setzen, Team, Neues Spiel; seriell in reg.sh).
 - `node legal_test.js`: Regeltreue aus einer echten Partie (Gegenzauber der KI, Silence, Flusterstorm zahlen, Ohne-Mana-Wirken, Mulligan, Commander, Fetchländer, 0 Leben, Handbewegungen).
 - `node deck_out_test.js`: Verlieren beim Ziehen aus leerer Bibliothek (KI und ich, Laboratory Maniac).
+- `node report32_test.js`: Bericht CEDH Animar – Ancestral Statue, Cloudstone Curio, Skullwinder (ich und KI, Anfrage `gyReturnHand`).
