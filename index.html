@@ -3641,6 +3641,27 @@ function botAtkTriggers(attackers){
     });
   });
 }
+/* Kharasha Foothills im Zug der KI (Planechase 29.12.2026): für jeden Angreifer und jeden anderen Gegner (ich und die anderen KI) eine Token-Kopie, getappt und angreifend,
+   Exil in der nächsten Endphase; die KI nimmt das «you may» immer an (die Kopien verschwinden ohnehin). Ergebnis: Map Verteidiger → Token */
+const KHARASHA_RE = /^Whenever a creature you control attacks a player, for each other opponent, you may create a token that's a copy of that creature, tapped and attacking that opponent\. Exile those tokens at the beginning of the next end step\.?$/m;
+function botKharasha(attackers, def){
+  const out = new Map(); if(claudeOn() || typeof pcOn !== "function" || !pcOn() || !planeBot(BOT_ID).some(p => KHARASHA_RE.test(noReminder(p.o || "")))) return out;
+  const foes = botFoes().filter(id => id !== def && (id === me.id ? S.life > 0 : isBotId(id)));
+  attackers.filter(a => BOT.bf.includes(a) && isCreature(a)).forEach(a => foes.forEach(id => {
+    const k = newCard({n:a.n, type:String(a.type || ""), o:a.o, mc:a.mc, cmc:a.cmc, pw:a.pwO ?? a.pw, tg:a.tgO ?? a.tg, kw:[...(a.kw || [])], img:a.img || null, tok:true});
+    k.tap = true; k.sick = false; BOT.bf.push(k); botEnterState(k); k.atkKey = turnKey(); botLater({u:k.u, exile:true, src:"Kharasha Foothills"}); out.set(id, [...(out.get(id) || []), k]); }));
+  if(out.size){ botLog(`Kharasha Foothills: ${[...out.values()].reduce((n, l) => n + l.length, 0)} Token-Kopie(n) greifen ${[...out.keys()].map(displayName).join(", ")} an; Exil in der nächsten Endphase`); botChanged(); }
+  return out;
+}
+async function botKharashaFight(khx){
+  for(const [id, toks] of khx || []){
+    const atk = toks.filter(t => BOT.bf.includes(t)); if(!atk.length || BOT.life <= 0) continue;
+    atk.forEach(c => fxSend({kind:"arrow", style:"attack", from:{u:c.u}, to:{pid:id}}));
+    if(isBotId(id)){ if(botOf(id).life > 0) botVsBotCombat(atk, id); continue; }
+    if(id !== me.id || S.life <= 0) continue;
+    OPP_ATK = {key:turnKey(), cards:atk}; const blocks = await openBlockDialog(atk); resolveCombat(atk, blocks, true);
+  }
+}
 /* KI verbessern (15.12.2026): versteht botSimpleFx diesen Satz? (ohne Wirkung) */
 function botSimpleTest(t){
   return [/^(?:you may )?draw (a|one|two|three|\d+) cards?$/i, /^create (a|an|one|two|three|\d+) (\d+\/\d+ [a-z ]+?) creature tokens?(?: with ([a-z, ]+?))?$/i, /^you gain (\d+|one|two|three|four|five) life$/i, /^(?:it|this creature|[^,]+?) deals (\d+) damage to each opponent$/i,
@@ -4161,6 +4182,7 @@ function botLater(r){ (BOT.later = BOT.later || []).push(r); }
 function botLaterRun(){
   const l = BOT.later || []; if(!l.length) return; BOT.later = [];
   l.forEach(r => {
+    if(r.exile){ const x = BOT.bf.find(y => y.u === r.u); if(x){ botToZone(x, "ex"); botLog(`${x.n} wird verbannt (${r.src || "Endsegment"})`); } return; } // Kharasha Foothills (Planechase 29.12.2026)
     if(r.sac){ const x = BOT.bf.find(y => y.u === r.u); if(x){ botSac(x); botLog(`opfert ${x.n} (${r.src || "Endsegment"})`); } return; } // City of the Daleks (21.12.2026)
     if(r.mine){ const x = S.ex.find(y => y.u === r.u); if(x){ moveCard(x.u, "bf"); botLog(`${x.n} kommt zu dir zurück`); } return; }
     const z = [BOT.gy, BOT.ex].find(a => a.some(y => y.u === r.u)), x = z && z.find(y => y.u === r.u); if(!x) return;
@@ -6513,6 +6535,7 @@ async function botTurn(){
     if(attackers.length){
       atkKeywords(attackers, false, atkTarget); // Exalted, Dethrone, Mentor (Nacht 05.12.2026)
       botAtkTriggers(attackers); // Angriffs-Auslöser der KI (KI verbessern 15.12.2026; seit 16.12. auch gegen andere KI)
+      const khx = botKharasha(attackers, atkTarget); // Kharasha Foothills (Planechase 29.12.2026)
       botTrig("attack", {atk:attackers, victim:atkTarget}); attackers.slice().forEach(c => botTrig("attack", {c, atk:attackers, victim:atkTarget})); // «Whenever you attack», «a Dragon you control attacks» (KI verbessern 16.12.2026)
       BOT.atkKey = turnKey(); attackers.forEach(c => { c.atkKey = BOT.atkKey; }); // Angelic Arbiter (Nacht 06.12.2026); einzeln für Besieged Viking Village (27.12.2026)
       attackers.forEach(c => { if(!kwHas(c, "vigilance")) c.tap = true; });
@@ -6530,6 +6553,7 @@ async function botTurn(){
         abilEvent({kind:"attackedYou", n:attackers.length, pid:BOT_ID, opp:true}); // Nacht 05.12.2026: auch KI-Angriffe (Mangara, Norn's Decree); erst nach dem Block-Fenster
         if(trk && trk.a.pump){ trk.a.pump = {p:trk.a.pump.p - trk.pu.p, t:trk.a.pump.t - trk.pu.t}; if(!trk.a.pump.p && !trk.a.pump.t) delete trk.a.pump; if(trk.pu.kw.length && Array.isArray(trk.a.tkw)){ const rm = trk.pu.kw.map(k => k[0].toUpperCase() + k.slice(1)); trk.a.tkw = trk.a.tkw.filter(k => { const i = rm.indexOf(k); if(i >= 0){ rm.splice(i, 1); return false; } return true; }); } } // bis Zugende: nach dem Kampf weg
       }
+      await botKharashaFight(khx); // Kharasha Foothills: die Token-Kopien kämpfen gegen die anderen Gegner (Planechase 29.12.2026)
     }
     if(BOT.endTurnNow) delete BOT.endTurnNow; else if(plan) (plan.postcombat || []).forEach(runAction); else { botTrig("main2", {}); heurMain2(); botScan(); botUntapRocks(); botNecro(); if(BOT.monarch && BOT.library.length){ botDraw(1); botLog("zieht eine Karte (Monarch)"); } botLaterRun(); botTrig("end", {}); botQ({kind:"ophase", phase:"end", pid:BOT_ID}); } // Ultima (KI verbessern 13.12.2026); Endsegment (KI verbessern 16.12.2026)
     botDiscard7();
@@ -21096,7 +21120,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.29-1";
+const APP_VERSION = "2026.12.29-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
