@@ -4727,6 +4727,23 @@ function botTopCast(reserve = 0){
     BOT.hand.push(BOT.library.shift()); if(manaUnits().length - (x.cmc || 0) < reserve || !botCastHeur(x, "von der Bibliothek")){ if(BOT.hand.includes(x)){ BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.library.unshift(x); BOT_SEEN.delete(BOT); botScan(); } break; }
   }
 }
+/* Windriddle Palaces im Zug der KI (Planechase 29.12.2026): auch von oben der Bibliotheken der anderen Spieler (ich und die anderen KI) bleibende Karten wirken;
+   Besitzer bleibt der andere Spieler (ow), beim Verlassen des Spiels geht die Karte über botGiveBack zurück */
+function botWrForeign(reserve = 0){
+  if(claudeOn() || typeof planeBot !== "function" || !planeBot(BOT_ID).some(y => PLANE_WR_PLAY_RE.test(noReminder(y.o || "")))) return 0; let n = 0;
+  for(const pid of [me.id, ...botAlive().filter(id => id !== BOT_ID)]){
+    if(pid === me.id ? S.life <= 0 : botOf(pid).life <= 0) continue;
+    for(let g = 0; g < 5; g++){
+      const lib = pid === me.id ? S.library : botOf(pid).library, x = lib && lib[0];
+      if(!x || isLand(x) || !isPermanentType(x) || botCastLocked(x) || animateOf(x) || manaUnits().length - (x.cmc || 0) < reserve || !castPlan(x)) break;
+      const k = newCard({n:x.n, img:x.img || null, back:x.back || null, type:x.type || "", o:x.o || "", mc:x.mc || "", cmc:x.cmc || 0, pw:x.pwO ?? x.pw ?? null, tg:x.tgO ?? x.tg ?? null, kw:[...(x.kw || [])], loy:x.loy ?? null});
+      k.ow = {id:pid, name:pid === me.id ? me.name : botName(pid)}; lib.shift(); BOT.hand.push(k);
+      if(!botCastHeur(k, `von oben der Bibliothek von ${pid === me.id ? "dir" : botName(pid)} (Windriddle Palaces)`)){ if(BOT.hand.includes(k)) BOT.hand.splice(BOT.hand.indexOf(k), 1); lib.unshift(x); break; }
+      n++; if(pid === me.id) commit(); else withBot(pid, () => botChanged());
+    }
+  }
+  return n;
+}
 /* noch ein Land, wenn erlaubt (auch nachdem Azusa & Co. erst in der zweiten Hauptphase kamen) */
 function botMoreLand(){ const k = turnKey(); if(BOT._ldN && BOT._ldN.k === k && BOT._ldN.n > botLandExtra()) return; BOT.landPlayed = false; botPlayLand(); BOT.landPlayed = !!(BOT._ldN && BOT._ldN.k === k); }
 function botPlayLand(){
@@ -6063,7 +6080,7 @@ function heurMain2(){
     if(!pick) break;
     botCastHeur(pick.c);
   }
-  if(!claudeOn()){ botGenSpells(reserve); botGyCast(reserve); if(!botNoGyCast()) botTopCast(reserve); if((BOT._turnK === turnKey() || botLandExtra()) && (BOT.hand.some(isLand) || BOT.gy.some(isLand) && botGyLands() || (BOT.library.length && isLand(BOT.library[0]) && botTopFits(BOT.library[0])))) botMoreLand(); } // KI verbessern (17.12.2026)
+  if(!claudeOn()){ botGenSpells(reserve); botGyCast(reserve); if(!botNoGyCast()) botTopCast(reserve); botWrForeign(reserve); /* Windriddle Palaces (Planechase 29.12.2026) */ if((BOT._turnK === turnKey() || botLandExtra()) && (BOT.hand.some(isLand) || BOT.gy.some(isLand) && botGyLands() || (BOT.library.length && isLand(BOT.library[0]) && botTopFits(BOT.library[0])))) botMoreLand(); } // KI verbessern (17.12.2026)
   // Restmana für Kartenziehen am Zugende (Spontanzauber)
   BOT.hand.filter(c => isInstant(c) && (drawCount(c) || digOf(c)) && !removalOf(c) && !counterMatch(c, {type:"Creature"})).forEach(c => { // digOf: KI verbessern (11.12.2026)
     if(manaUnits().length - (c.cmc || 0) >= reserve) botCastHeur(c, "am Zugende");
@@ -21174,7 +21191,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.29-4";
+const APP_VERSION = "2026.12.29-5";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
