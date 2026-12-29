@@ -3043,7 +3043,7 @@ function remScore(rem){ return x => threatScore(x) * (rem.kind === "bounce" && !
 function applyRemovalToMe(card, rem){
   const pool = remPool(rem).filter(myTargetable);
   const t = bestTarget(pool.filter(x => !rem.attacking || (S.attackKey === turnKey() && (S.attacking || []).includes(x.u))), remFits(rem, true), remScore(rem));
-  if(!t) return false;
+  if(!t) return false; GLIM_HIT = t.u; // Glimmervoid Basin (Planechase 29.12.2026): das Ziel des Originals bekommt keine Kopie
   if(!botPayWard(t, card.n, /\b(Instant|Sorcery)\b/.test(card.type || ""))) return true;
   const zone = rem.kind === "exile" ? "ex" : rem.kind === "bounce" ? "hand" : rem.kind === "tuck" && !t.tok ? "library" : "gy";
   botLog(`${card.n} trifft ${t.fd ? "eine verdeckte Karte" : t.n}`); botTrig("crime", {}); // KI verbessern (17.12.2026)
@@ -3058,6 +3058,46 @@ function applyRemovalToMe(card, rem){
     commit(); }
   if(lifeBack){ S.life += lifeBack; botLog(`${card.n}: du erhältst ${lifeBack} Leben`); }
   return true;
+}
+/* Glimmervoid Basin (Planechase 29.12.2026): Spontanzauber/Hexerei der KI mit genau einem Ziel wird für jedes andere mögliche Ziel kopiert –
+   meine bleibenden Karten, die aller KI (auch die eigenen) und bei «any target»/«target player» jeder Spieler; hit = Ziel des Originals (u oder Spieler-id) */
+let GLIM_HIT = null;
+function botGlimmer(c, rem, hit){
+  if(typeof glimmerOn !== "function" || !glimmerOn() || !c || !/\b(Instant|Sorcery)\b/.test(c.type || "") || c._glimCopy || claudeOn()) return 0;
+  const o = noReminder(xo(c)); if((o.match(/\btargets?\b/gi) || []).length !== 1) return 0; // nur Zauber mit genau einem Ziel
+  if(rem && (rem.kind === "edict" || rem.kind === "tuck" || rem.divided || rem.n > 1 || rem.attacking || rem.bite)) return 0;
+  const amt = rem ? (rem.kind === "damage" ? rem.amount : 0) : burnFace(c), cid = BOT_ID; let n = 0; const log = [];
+  const legal = x => !!rem && !x.fd && remFits({...rem, kind:"legal", shrink:false, attacking:false})(x) && (rem.any && rem.kind !== "damage" ? !isLand(x) : (isCreature(x) || (!!rem.pw && isPwOnly(x))));
+  const zone = x => rem.kind === "exile" ? "ex" : rem.kind === "bounce" ? "hand" : "gy";
+  const lifeBack = rem && /(?:That creature's|Its) controller gains life equal to its power/i.test(c.o || "");
+  if(rem){
+    S.bf.filter(x => x.u !== hit && legal(x) && myTargetable(x, c)).slice(0, 40).forEach(x => { if(!S.bf.includes(x)) return; n++;
+      if(!botPayWard(x, c.n, true)){ log.push(`${x.n} (Ward)`); return; }
+      if(!remFits(rem, true)(x)){ log.push(`${x.n} überlebt`); return; }
+      if(zone(x) === "gy" && /^(destroy|damage)$/.test(rem.kind) && umbraSave(x)){ log.push(`${x.n} (Umbra)`); return; }
+      const lb = lifeBack && isCreature(x) ? Math.max(0, power(x)) : 0; moveCard(x.u, zone(x)); if(lb) S.life += lb; log.push(x.n); });
+    botAlive().forEach(id => withBot(id, () => {
+      BOT.bf.filter(x => x.u !== hit && legal(x) && !kwHas(x, "shroud") && (id === cid || !kwHas(x, "hexproof"))).slice(0, 40).forEach(x => { if(!BOT.bf.includes(x)) return; n++;
+        if(rem.shrink){ botPumpEot(x, -amt, -amt); if(tough(x) > 0){ log.push(`${x.n} (-${amt}/-${amt})`); return; } }
+        else if(rem.kind === "damage" && (kwHas(x, "indestructible") || (isPwOnly(x) ? (x.c || 0) > amt : tough(x) > amt))){ log.push(`${x.n} überlebt`); return; }
+        else if(rem.kind === "destroy" && kwHas(x, "indestructible")){ log.push(`${x.n} ist unzerstörbar`); return; }
+        const lb = lifeBack && isCreature(x) ? Math.max(0, power(x)) : 0; botToZone(x, rem.shrink ? "gy" : zone(x)); if(lb) BOT.life += lb; log.push(`${x.n} (${displayName(id)})`); });
+      botChanged(); }));
+  }
+  if(!rem || rem.face) [...botFoes(), cid].filter((id, i, a) => a.indexOf(id) === i && id !== hit && (id !== me.id || meTargetable())).forEach(id => { n++; withBot(cid, () => botHurt(id, amt, c)); });
+  if(n){ botLog(`${c.n}: Glimmervoid Basin – ${n} Kopie(n)${log.length ? `: ${log.join(", ")}` : ""}`); if(liveOpps().some(p => !isBotId(p.id)) && rem) botLog(`${c.n}: Kopien für bleibende Karten menschlicher Mitspieler bitte von Hand`); botChanged(); commit(); }
+  return n;
+}
+/* Glimmervoid Basin: lohnt sich der Zauber für die KI noch, wenn er jedes andere mögliche Ziel mittrifft? (Wert meiner gegen den der eigenen Verluste) */
+function botGlimmerBad(c, rem){
+  if(typeof glimmerOn !== "function" || !glimmerOn() || !rem || !/\b(Instant|Sorcery)\b/.test(c.type || "") || (noReminder(xo(c)).match(/\btargets?\b/gi) || []).length !== 1) return false;
+  if(rem.kind === "edict" || rem.kind === "tuck" || rem.divided || rem.n > 1 || rem.attacking || rem.bite) return false;
+  const legal = x => !x.fd && remFits({...rem, kind:"legal", shrink:false, attacking:false})(x) && (rem.any && rem.kind !== "damage" ? !isLand(x) : (isCreature(x) || (!!rem.pw && isPwOnly(x))));
+  const amt = rem.kind === "damage" ? rem.amount : 0, dies = x => rem.kind === "damage" ? !kwHas(x, "indestructible") && (isPwOnly(x) ? (x.c || 0) : tough(x)) <= amt : rem.kind === "destroy" ? !kwHas(x, "indestructible") : true;
+  const gain = S.bf.filter(x => legal(x) && myTargetable(x, c) && remFits(rem, false)(x)).reduce((v, x) => v + threatScore(x) + 1, 0);
+  const loss = BOT.bf.filter(x => legal(x) && !kwHas(x, "shroud") && dies(x)).reduce((v, x) => v + (x.tok ? 0.5 : threatScore(x) + 1), 0);
+  if(rem.face && BOT.life <= amt + 2) return true; // die Kopie an die KI selbst wäre (fast) tödlich
+  return loss > gain;
 }
 function discardFromMe(card){
   const crit = /noncreature, nonland/i.test(card.o || "") ? (x => !isLand(x) && !isCreature(x)) : (x => !isLand(x));
@@ -3445,7 +3485,7 @@ function heurResolve(c, opts = {}){
   { const r = !perm && impulseOf(c); if(r){ botImpulseResolve(c, r); return; } } // KI verbessern (11.12.2026): Impulse-Ziehen
   const rem = perm ? etbRemoval(c) : removalOf(c);
   if(!perm && isDiscard(c)) discardFromMe(c);
-  if(opts.face && !perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); } // KI verbessern (02.12.2026): tödlicher Brand geht ins Gesicht
+  if(opts.face && !perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); botGlimmer(c, rem && rem.face ? rem : null, me.id); } // KI verbessern (02.12.2026): tödlicher Brand geht ins Gesicht
   else if(rem && rem.kind === "edict"){ const t = edictPick(rem); if(t){ botLog(`${c.n}: du ${rem.exile ? "verbannst" : "opferst"} ${t.n}`); moveCard(t.u, rem.exile ? "ex" : "gy"); }
     if(rem.all){ const o = BOT.bf.filter(isCreature).sort((a, b) => (a.tok ? -1 : 0) - (b.tok ? -1 : 0) || threatScore(a) - threatScore(b))[0]; if(o){ botSac(o); botLog(`${c.n}: opfert selbst ${o.n}`); } } // Innocent Blood (KI verbessern 12.12.2026)
     if(rem.gy && S.gy.length){ const n = S.gy.length; S.gy.slice().forEach(x => moveCard(x.u, "ex")); botLog(`${c.n}: du verbannst deinen Friedhof (${n} Karten)`); } } // Strategic Betrayal (KI verbessern 12.12.2026)
@@ -3453,8 +3493,8 @@ function heurResolve(c, opts = {}){
     while(left > 0 && k++ < 8){ const r2 = {...rem, amount:left}; const t = bestTarget(remPool(r2).filter(myTargetable), remFits(r2, true), remScore(r2)); if(!t) break;
       const need = Math.max(1, isPwOnly(t) ? (t.c || 0) : tough(t)); if(!applyRemovalToMe(c, {...rem, amount:Math.min(need, left)})) break; left -= Math.min(need, left); } }
   else if(rem && rem.n > 1){ for(let i = 0; i < rem.n; i++) if(!applyRemovalToMe(c, rem)){ if(rem.face && meTargetable()){ const v = oppDmgToMe(rem.amount, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); } break; } } // Cast into the Fire, Prismari Charm: bis zu zwei Ziele (KI verbessern 15.12.2026)
-  else if(rem){ if(!applyRemovalToMe(c, rem) && rem.face && meTargetable()){ const v = oppDmgToMe(rem.amount, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); } }
-  else if(!perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); }
+  else if(rem){ GLIM_HIT = null; if(!applyRemovalToMe(c, rem) && rem.face && meTargetable()){ GLIM_HIT = me.id; const v = oppDmgToMe(rem.amount, c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich`); } if(!perm && GLIM_HIT) botGlimmer(c, rem, GLIM_HIT); }
+  else if(!perm && burnFace(c)){ const v = oppDmgToMe(burnFace(c), c.n); S.life -= v; botLog(`${c.n}: ${v} Schaden an dich (Leben ${S.life})`); botGlimmer(c, null, me.id); }
   if(!perm && lossFace(c) && !S.lifeLock){ const n = lossFace(c); S.life -= n; botLog(`${c.n}: du verlierst ${n} Leben (Leben ${S.life})`); const g = noReminder(c.o || "").match(/loses? \d+ life and you gain (\d+) life/i); if(g){ BOT.life += +g[1]; botLog(`${c.n}: erhält ${g[1]} Leben`); }
     else if(/\. You gain life equal to the life lost this way\./i.test(noReminder(c.o || ""))){ BOT.life += n; botLog(`${c.n}: erhält ${n} Leben`); } } // Exsanguinate (KI verbessern 12.12.2026)
   if(!perm && /^[^\n]*\. Each opponent gets a poison counter\.$/m.test(noReminder(c.o || ""))){ S.poison = (S.poison || 0) + 1; botLog(`${c.n}: du erhältst eine Giftmarke (${S.poison})`); } // Infectious Bite (KI verbessern 12.12.2026) // KI verbessern (02.12.2026)
@@ -4949,7 +4989,7 @@ function heurPrecombat(){
     const rem = removalOf(c);
     const sc = remScore(rem);
     const t = rem.kind === "edict" ? edictPick(rem) : bestTarget(remPool(rem).filter(x => myTargetable(x, c) && (!myWard(x) || !!castPlan(c, myWard(x)))), remFits(rem, false), sc); // Edikt: ich opfere das Schwächste, ohne Ziel (KI verbessern 15.12.2026)
-    if(!t) return;
+    if(!t || botGlimmerBad(c, rem)) return; // Glimmervoid Basin (Planechase 29.12.2026)
     const urgent = sc(t) >= 5;
     if(!urgent && !trickOk(c, res)){ if(!isInstant(c) && sc(t) >= 2.5) held = true; return; }
     if((!isInstant(c) && sc(t) >= 2.5) || urgent) botCastHeur(c, `gegen ${t.n}`);
@@ -5008,7 +5048,7 @@ function botEotPlays(){
     for(const c of rems){
       const rem = removalOf(c), sc = remScore(rem);
       const t = rem.kind === "edict" ? edictPick(rem) : bestTarget(remPool(rem).filter(x => myTargetable(x, c) && (!myWard(x) || !!castPlan(c, myWard(x)))), remFits(rem, false), sc); // Edikt: ich opfere das Schwächste, ohne Ziel (KI verbessern 15.12.2026)
-      if(!t || sc(t) < 2.5 || !castPlan(c)) continue;
+      if(!t || sc(t) < 2.5 || !castPlan(c) || botGlimmerBad(c, rem)) continue; // Glimmervoid Basin (Planechase 29.12.2026)
       if(botCastHeur(c, `am Ende deines Zuges, gegen ${t.n}`)){ n++; done = true; break; }
     }
     if(done) continue;
@@ -21056,7 +21096,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.28-5";
+const APP_VERSION = "2026.12.29-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
