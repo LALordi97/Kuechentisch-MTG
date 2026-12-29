@@ -39,5 +39,13 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   ev('withBot("bot", () => { botHits([{a:window.__k, amount:2}], me.id); botHits([{a:window.__k, amount:2}], "bot2"); })');
   check(ev('withBot("bot", () => cdHitN(BOT))') === 2, 'KI: Kampfschaden an zwei Gegnern gemerkt');
   { const h0 = ev('BOTS.bot.hand.length'); ev('withBot("bot", () => botTrig("main2", {}))'); check(ev('BOTS.bot.life') === 18 && ev('BOTS.bot.hand.length') === h0 + 2, `KI-Tymna: zahlt 2 Leben, zieht 2 (Leben ${ev('BOTS.bot.life')})`); }
+  // Kraum: ich ziehe, wenn ein Gegner seinen zweiten Zauber im Zug wirkt (nicht beim ersten und dritten)
+  reset(); w.__kr = mk("Kraum, Ludevic's Opus", 4, 4); ev('S.bf.push(window.__kr); commit()');
+  for(const nth of [1, 2, 3]){ ev(`abilEvent({kind:"oppCast", c:newCard({n:"Opt", type:"Instant", o:"Scry 1. Draw a card."}), opp:true, pid:"bot", nth:${nth}})`); await wait(300); await drain(); await wait(100); }
+  check(ev('S.hand.length') === 1, `Kraum: genau eine Karte beim zweiten Zauber des Gegners (${ev('S.hand.length')})`);
+  // ohne nth: über OPP_COUNT gezählt (wie im echten Spiel)
+  reset(); w.__kr = mk("Kraum, Ludevic's Opus", 4, 4); ev('S.bf.push(window.__kr); TURN = {active:"bot", n:7, starter:me.id, phase:2}; commit()');
+  for(let i = 0; i < 2; i++){ ev(`abilEvent({kind:"oppCast", c:newCard({n:"Opt", type:"Instant", o:"Scry 1. Draw a card."}), opp:true, pid:"bot2"})`); await wait(300); await drain(); await wait(100); }
+  check(ev('S.hand.length') === 1, `Kraum: zweiter Zauber von KI 2 (gezählt) – eine Karte (${ev('S.hand.length')})`);
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
