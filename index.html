@@ -11258,6 +11258,8 @@ function matchStep2(p, src, full, SELF){
   if(/^each player sacrifices a land of their choice$/i.test(p) && /Pompeii deals damage to each creature and each player/i.test(String((src && src.o) || full || ""))) return [{t:"eachSacLand"}];
   if(/^each player chooses one or two creatures they control$/i.test(p) && /Each player creates a token that's a copy of the first creature they chose, except it isn't legendary/i.test(full || "")) return [{t:"metaCrisis"}]; // Human—Time Lord Meta-Crisis (Planechase 28.12.2026)
   if((/^each player creates a token that's a copy of the first creature they chose, except it isn't legendary$/i.test(p) || /^(?:then )?each player who chose a second creature puts a number of \+1\/\+1 counters on the token they created equal to the power of the second creature they chose$/i.test(p)) && /each player chooses one or two creatures they control/i.test(full || "")) return [{t:"skip"}];
+  if(/^each player chooses a creature controlled by the player to their left$/i.test(p) && /Each player creates a token that's a copy of the creature they chose, except it has menace/i.test(full || "")) return [{t:"parallelUni"}]; // Caught in a Parallel Universe (Planechase 29.12.2026)
+  if(/^each player creates a token that's a copy of the creature they chose, except it has menace$/i.test(p) && /each player chooses a creature controlled by the player to their left/i.test(full || "")) return [{t:"skip"}];
   if(/^each player reveals cards from the top of their library until they reveal a nonland permanent card with mana value (\d+) or less$/i.test(p) && /Each player puts that card onto the battlefield under the control of the player on their left/i.test(full || "")) return [{t:"gravCapture", mv:+p.match(/(\d+) or less/)[1]}]; // Gravitational Capture (Planechase 28.12.2026)
   if(/^each player puts that card onto the battlefield under the control of the player on their left and the other cards they revealed on the bottom of their library in a random order$/i.test(p)) return [{t:"skip"}];
   if(/^starting with you, each player may put a permanent card from their hand onto the battlefield$/i.test(p)) return [{t:"realityShape"}]; // Reality Shaping (Planechase 25.12.2026)
@@ -17737,6 +17739,25 @@ async function runSteps(steps, src, ctx = {}){
           botLog(`${src.n}: Token-Kopie von ${a.n}${n ? ` mit ${n} +1/+1-Marke(n)` : ""}`); botEtb(z); botChanged(); }));
         if(liveOpps().some(o => !isBotId(o.id))) act(`${src.n}: die Mitspieler wählen ihre Kreaturen selbst (bitte von Hand)`);
         commit(); break; }
+      case "parallelUni": { // Caught in a Parallel Universe (Planechase 29.12.2026): jeder wählt eine Kreatur des Spielers links (nächster in der Zugreihenfolge) und erzeugt eine Token-Kopie mit Menace
+        const ord = turnIds(), left = pid => ord.length > 1 ? ord[(ord.indexOf(pid) + 1) % ord.length] : pid;
+        const picks = [];
+        const crOf = pid => pid === me.id ? S.bf.filter(x => !x.fd && !x.phased && isCreature(x)) : isBotId(pid) ? botOf(pid).bf.filter(x => !x.fd && !x.phased && isCreature(x)) : null;
+        for(const pid of ord){
+          if(pid !== me.id && !isBotId(pid)){ act(`${src.n}: ${oppByPid(pid)} wählt selbst (bitte von Hand)`); continue; }
+          if(isBotId(pid) && botOf(pid).life <= 0) continue;
+          const to = left(pid), pool = crOf(to), whose = to === me.id ? "dir" : isBotId(to) ? botName(to) : oppByPid(to);
+          if(!pool){ act(`${src.n}: ${pid === me.id ? "du wählst" : botName(pid) + " wählt"} eine Kreatur von ${whose} (bitte von Hand)`); continue; }
+          if(!pool.length){ act(`${src.n}: ${whose === "dir" ? "du hast" : whose + " hat"} keine Kreatur – ${pid === me.id ? "keine Kopie für dich" : `keine Kopie für ${botName(pid)}`}`); continue; }
+          if(pid === me.id){ const pk = await pickCards(`${src.n}: welche Kreatur von ${whose} kopierst du (mit Menace)?`, pool, 1, {}); const a = Array.isArray(pk) && pk[0]; if(a) picks.push({pid, a, to, whose}); continue; }
+          picks.push({pid, a:pool.slice().sort((x, y) => threatScore(y) - threatScore(x))[0], to, whose});
+        }
+        for(const {pid, a, to, whose} of picks){ // erst alle wählen, dann die Token erzeugen
+          if(pid === me.id){ await runSteps([{t:"tokenCopy", n:"a", who:"it", except:"it has menace"}], src, {last:a}); continue; }
+          withBot(pid, () => { const z = newCard({n:a.n, type:/^Token\b/.test(a.type || "") ? a.type : "Token " + (a.type || ""), o:a.o, mc:a.mc, cmc:a.cmc, pw:a.pwO ?? a.pw, tg:a.tgO ?? a.tg, kw:[...new Set([...(a.kw || []), "Menace"])], img:a.img || null, tok:true});
+            z.sick = true; BOT.bf.push(z); botEnterState(z); botLog(`${src.n}: Token-Kopie von ${a.n} (${to === pid ? "eigene" : "von " + whose}) mit Menace`); botEtb(z); botChanged(); });
+        }
+        botChanged(); commit(); break; }
       case "gravCapture": { // Gravitational Capture (Planechase 28.12.2026): jeder deckt bis zu einer bleibenden Nichtland-Karte mit Manawert ≤ N auf, sie kommt unter die Kontrolle des Spielers links (nächster in der Zugreihenfolge)
         const ord = turnIds(), left = pid => ord.length > 1 ? ord[(ord.indexOf(pid) + 1) % ord.length] : pid, fits = x => x && !isLand(x) && isPermanentType(x) && (x.cmc || 0) <= st.mv;
         const dig = lib => { const out = []; let hit = null; while(lib.length){ const x = lib.shift(); if(fits(x)){ hit = x; break; } out.push(x); } lib.push(...shuffle(out)); return hit; };
@@ -21120,7 +21141,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.29-2";
+const APP_VERSION = "2026.12.29-3";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
