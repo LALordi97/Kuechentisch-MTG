@@ -23,3 +23,4 @@ node parse_dump.js report27_cards.json   # zeigt, wie die App Kartentexte zerleg
 - `node legal_test.js`: Regeltreue aus einer echten Partie (Gegenzauber der KI, Silence, Flusterstorm zahlen, Ohne-Mana-Wirken, Mulligan, Commander, Fetchländer, 0 Leben, Handbewegungen).
 - `node deck_out_test.js`: Verlieren beim Ziehen aus leerer Bibliothek (KI und ich, Laboratory Maniac).
 - `node report32_test.js`: Bericht CEDH Animar – Ancestral Statue, Cloudstone Curio, Skullwinder (ich und KI, Anfrage `gyReturnHand`).
+- `node animar_test.js`: Animar – Verbilligung pro +1/+1-Marke (ich und KI), Marke beim Wirken einer Kreatur.
