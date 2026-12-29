@@ -47,5 +47,20 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   reset(); w.__kr = mk("Kraum, Ludevic's Opus", 4, 4); ev('S.bf.push(window.__kr); TURN = {active:"bot", n:7, starter:me.id, phase:2}; commit()');
   for(let i = 0; i < 2; i++){ ev(`abilEvent({kind:"oppCast", c:newCard({n:"Opt", type:"Instant", o:"Scry 1. Draw a card."}), opp:true, pid:"bot2"})`); await wait(300); await drain(); await wait(100); }
   check(ev('S.hand.length') === 1, `Kraum: zweiter Zauber von KI 2 (gezählt) – eine Karte (${ev('S.hand.length')})`);
+  // «a player casts …» und «with mana value …»: lösen jetzt aus (vorher nie)
+  const fired = async (name, evs) => { reset(); w.__x = mk(name, 5, 5); ev('S.bf.push(window.__x); TURN = {active:"bot", n:Math.floor(Math.random() * 1e6), starter:me.id, phase:2}; commit()');
+    const n0 = [...d.querySelectorAll("#log > *, .log > *")].length; for(const e of evs) ev(e); await wait(400); const dlg = open() && $('#modalBox').textContent.includes(name.split(',')[0].split(' //')[0]);
+    const lg = [...d.querySelectorAll("#log > *, .log > *")].slice(n0).map(e => e.textContent).join(' | '); await drain(); await wait(100); await drain(); ev('closeModal()'); return dlg || lg.includes(name.split(' //')[0] + ' löst aus') || lg.includes(name.split(',')[0].split(' //')[0]); };
+  const opt = (k = 'oppCast') => `abilEvent({kind:"${k}", c:newCard({n:"Opt", type:"Instant", o:"Scry 1. Draw a card.", mc:"{U}", cmc:1}), opp:${k === 'oppCast'}, pid:${k === 'oppCast' ? '"bot"' : 'me.id'}})`;
+  const bear = `abilEvent({kind:"oppCast", c:newCard({n:"Bear", type:"Creature — Bear", o:"", mc:"{1}{G}", cmc:2}), opp:true, pid:"bot"})`;
+  const big = `abilEvent({kind:"oppCast", c:newCard({n:"Wrath", type:"Sorcery", o:"Destroy all creatures.", mc:"{2}{W}{W}", cmc:4}), opp:true, pid:"bot"})`;
+  check(await fired('Niv-Mizzet, Parun', [opt()]), 'Niv-Mizzet, Parun: Spontanzauber eines Gegners löst aus');
+  check(await fired('Niv-Mizzet, Parun', [opt('cast')]), 'Niv-Mizzet, Parun: mein eigener Spontanzauber löst aus');
+  check(!(await fired('Niv-Mizzet, Parun', [bear])), 'Niv-Mizzet, Parun: Kreaturenzauber löst nicht aus');
+  check(await fired('Magebane Lizard', [opt()]), 'Magebane Lizard: Nichtkreaturenzauber eines Gegners löst aus');
+  check(await fired('Scalding Viper // Steam Clean', [opt()]), 'Scalding Viper: Zauber mit Manawert 1 löst aus');
+  check(!(await fired('Scalding Viper // Steam Clean', [big])), 'Scalding Viper: Manawert 4 löst nicht aus');
+  check(await fired('Pollywog Prodigy', [opt()]), 'Pollywog Prodigy: Manawert 1 < Stärke 5 löst aus');
+  check(!(await fired('Pollywog Prodigy', [bear])), 'Pollywog Prodigy: Kreaturenzauber löst nicht aus');
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
