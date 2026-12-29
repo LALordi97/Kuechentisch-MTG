@@ -3848,7 +3848,7 @@ function botTrigText2(src, l, kind, ev){
   if(kind === "ctr") return x === src && (m = l.match(/^Whenever (?:(?:one or more \+1\/\+1 counters are|a \+1\/\+1 counter is) put on this creature|you put one or more \+1\/\+1 counters on this creature), (.+)$/i)) ? m[1] : null; // Scurry Oak, Fathom Mage
   if(kind === "prolif") return (m = l.match(/^Whenever you proliferate, (.+)$/i)) ? m[1] : null; // Ezuri, Stalker of Spheres
   if(kind === "crime") return (m = l.match(/^Whenever you commit a crime, (.+)$/i)) ? m[1] : null;
-  if(kind === "main2") return (m = l.match(/^At the beginning of your (?:second|postcombat) main phase, (.+)$/i)) ? m[1] : null;
+  if(kind === "main2") return (m = l.match(/^At the beginning of (?:your|each of your) (?:second|postcombat) main phases?, (.+)$/i)) ? m[1] : null; // «each of your postcombat main phases» (Tymna, Nacht 29.12.2026)
   if(kind === "life"){
     if(own && ev.up) return (m = l.match(/^Whenever you gain life(?: for the first time each turn)?, (.+)$/i)) ? m[1] : null;
     if(own) return (m = l.match(/^Whenever you lose life, (.+)$/i)) ? m[1] : null;
@@ -4380,6 +4380,10 @@ function botFx(src, text, ev, dry){
 let BOT_D20 = null; // Tests: fester W20-Wurf der KI (21.12.2026)
 function botTrigSpecial(src, l, kind, ev){
   let m0;
+  if(kind === "main2" && /^At the beginning of your second main phase, for each player dealt combat damage this turn, you get a point counter and create a 2\/2 black Pirate creature token with menace\.?$/i.test(l)){ // Raiders' Allegiance (Planechase 29.12.2026)
+    const n = cdHitN(BOT); if(n){ BOT.pts = (BOT.pts || 0) + n; botTokens("2/2 black Pirate creature", n, false, "menace"); botLog(`${src.n}: ${n} Punktmarke(n), jetzt ${BOT.pts}; ${n} Pirat(en) mit Menace`); } return true; }
+  if(kind === "main2" && /^At the beginning of each of your postcombat main phases, you may pay X life, where X is the number of opponents that were dealt combat damage this turn\. If you do, draw X cards\.?$/i.test(l)){ // Tymna the Weaver (Nacht 29.12.2026)
+    const n = Math.min(cdHitN(BOT), Math.max(0, BOT.library.length - 3)); if(n > 0 && BOT.life - n >= 8){ BOT.life -= n; botDraw(n); botLog(`${src.n}: zahlt ${n} Leben und zieht ${n}`); } return true; }
   if(kind === "attack" && ev.c && /^Whenever a creature attacks, it gets \+1\/\+1 until end of turn for each other creature its controller controls that shares a creature type with it\.?$/i.test(l)){ const c = ev.c; // Mondassian Colony Ship (Planechase 27.12.2026)
     if(BOT.bf.includes(c)){ const n = BOT.bf.filter(x => x !== c && !x.phased && isCreature(x) && shareCrType(c, x)).length; if(n){ botPumpEot(c, n, n); botLog(`${src.n}: ${c.n} greift an und erhält +${n}/+${n}`); } } return true; }
   if(kind === "enter" && src && src._p && /^Whenever one or more creatures you control enter during your turn, put a flying counter on one of them\. It becomes a Spirit Dragon with base power and toughness 5\/5 in addition to its other types\. This ability triggers only once each turn\.?$/i.test(l)){ // Ureni's Lair im Zug der KI (Planechase 26.12.2026)
@@ -4573,7 +4577,8 @@ function botTax(src, pid, cost, k, what, fn){
   else if(isBotId(pid)) go(0);
   else requestOpp(pid, {kind:"taxPay", cost, k, what, src:`${src.n} (${displayName(id)})`}, 60000).then(r => go(r && r.paid));
 }
-function botHits(hits, victim){ if(BOT.ringN >= 4 && (hits || []).some(h => h.a && h.a.ringB && h.amount > 0)) botFoes().forEach(id => botHurt(id, 3, {n:"Der Ring", type:""}, true)); // Ring ab der 4. Versuchung (KI verbessern 17.12.2026)
+function botHits(hits, victim){ if((hits || []).some(h => h && h.amount > 0)) noteCdHit(BOT, victim); // Tymna the Weaver (Nacht 29.12.2026)
+  if(BOT.ringN >= 4 && (hits || []).some(h => h.a && h.a.ringB && h.amount > 0)) botFoes().forEach(id => botHurt(id, 3, {n:"Der Ring", type:""}, true)); // Ring ab der 4. Versuchung (KI verbessern 17.12.2026)
   (hits || []).filter(h => h.a && h.amount > 0).forEach((h, i) => botTrig("dmg", {c:h.a, much:h.amount, victim, pid:victim, first:i === 0, atk:(hits || []).map(y => y.a)})); }
 /* KI verbessern (10.12.2026): Sagas der KI – Kunde-Marke beim Eintreten und zu Beginn ihres ersten Hauptsegments, Kapitel mit einfachen Effekten (botSimpleFx), nach dem letzten Kapitel geopfert */
 const SAGA_ROMAN = {I:1, II:2, III:3, IV:4, V:5, VI:6};
@@ -6685,7 +6690,20 @@ const GOLDSPAN_RE = /^Treasures you control have "(\{T\}, Sacrifice this artifac
 const RADROACH_RE = /^Whenever an opponent mills a nonland card, if this creature is in your graveyard, you may return it to your hand\.?$/m; // Infesting Radroach (in requestOpp)
 function radroachReturn(cards){ if(!(cards || []).some(c => c && !/\bLand\b/.test(c.type || ""))) return; S.gy.filter(x => RADROACH_RE.test(noReminder(x.o || ""))).forEach(x => queuedNow(async () => { if(!S.gy.includes(x)) return; if(await confirmMay(x, "auf die Hand zurücknehmen")){ moveCard(x.u, "hand"); act(`${x.n}: kommt aus dem Friedhof auf die Hand`); commit(); } })); }
 /* Kampfschaden-Auslöser: Ragavan, Psychic Frog … (eigene Angreifer) und «deals combat damage to you» */
+/* Tymna the Weaver (Nacht 29.12.2026): welche Spieler diesen Zug Kampfschaden erhielten – für mich (S.cdHit) und jede KI (BOT.cdHit) */
+/* Raiders' Allegiance (Planechase 29.12.2026): beim Wegwechseln erhält jeder Spieler mit den meisten Punktmarken (auch bei Gleichstand, auch 0) drei Treasure und drei Karten; dann alle Punktmarken weg */
+function raidAwayAll(src){
+  const ids = [me.id, ...botAlive()], pts = id => id === me.id ? (S.pts || 0) : (botOf(id).pts || 0), top = Math.max(0, ...ids.map(pts));
+  ids.filter(id => pts(id) === top).forEach(id => {
+    if(id === me.id){ draw(3); queued(() => runSteps(parseSteps("create three Treasure tokens", src), src, {})); act(`${src.n}: du hast die meisten Punktmarken (${top}) – drei Treasure, drei Karten`); }
+    else withBot(id, () => { botTokens("Treasure", 3); botDraw(3); botLog(`${src.n}: meiste Punktmarken (${top}) – drei Treasure, drei Karten`); botChanged(); }); });
+  if(liveOpps().some(o => !isBotId(o.id))) act(`${src.n}: Punktmarken der Mitspieler bitte von Hand vergleichen`);
+  S.pts = 0; botIds().forEach(id => { BOTS[id].pts = 0; }); commit();
+}
+function noteCdHit(o, pid){ if(!o || !pid) return; const k = turnKey(); if(!o.cdHit || o.cdHit.key !== k) o.cdHit = {key:k, pids:[]}; if(!o.cdHit.pids.includes(pid)) o.cdHit.pids.push(pid); }
+function cdHitN(o){ return o && o.cdHit && o.cdHit.key === turnKey() ? o.cdHit.pids.length : 0; }
 function combatHitEvents(hits, pid){
+  if(pid && (hits || []).some(x => x && x.amount > 0)) noteCdHit(S, pid);
   (hits || []).forEach((x, i) => { if(x.a && S.bf.includes(x.a) || x.a && S.gy.includes(x.a)) abilEvent({kind:"combatDamage", c:x.a, pid, much:x.amount, first:i === 0}, [x.a]); });
   (hits || []).forEach(x => { if(!x.a || !S.bf.includes(x.a) || !(x.amount > 0)) return; S.bf.filter(e => !e.fd && e.eq === x.a.u && CLEAVER_RE.test(noReminder(e.o || ""))).forEach(e => queuedNow(async () => { act(`${x.a.n} (${e.n}): ${x.amount} Treasure`); await makeTokens({t:"token", n:String(x.amount), desc:"Treasure", extra:"", tapped:false}, x.a, {}); commit(); })); }); // The Reaver Cleaver (Nacht 02.12.2026)
 }
@@ -8467,6 +8485,7 @@ function planeBotFx(card, t){
     const i = S.library.findIndex(isCreature); if(i >= 0){ const rev = S.library.slice(0, i), y = S.library[i]; moveCard(y.u, "bf"); S.library = S.library.filter(z => !rev.includes(z)); S.library.push(...shuffle(rev)); act(`${card.n}: ${y.n} kommt aus der Bibliothek ins Spiel`); } commit(); return true; }
   if(/^choose target creature\. Each player except that creature's controller creates a token that's a copy of that creature$/i.test(t)){ const x = myCreatures().filter(y => myTargetable(y, card)).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(!x) return true; // Glimmervoid Basin: meine beste Kreatur, jede KI bekommt eine Kopie
     botAlive().forEach(id => withBot(id, () => { const z = newCard({n:x.n, type:String(x.type || ""), o:x.o, mc:x.mc, cmc:x.cmc, pw:x.pwO ?? x.pw, tg:x.tgO ?? x.tg, kw:[...(x.kw || [])], img:x.img || null, tok:true}); z.sick = true; BOT.bf.push(z); botEnterState(z); botLog(`${card.n}: Token-Kopie von ${x.n}`); botEtb(z); })); commit(); return true; }
+  if(/^each player with the most point counters or tied for the most point counters creates three Treasure tokens and draws three cards\. Then remove all point counters from each player$/i.test(t)){ raidAwayAll(card); return true; } // Raiders' Allegiance (Planechase 29.12.2026)
   if(/^proliferate for each Pirate you control$/i.test(t)){ const n = Math.min(10, BOT.bf.filter(y => isCreature(y) && typeMatch(y, "Pirate")).length); for(let i = 0; i < n; i++) botProliferate(card); if(n) botLog(`${card.n}: ${n}× Wuchern`); return true; } // Raiders' Allegiance
   if(/^create X 3\/3 black Dalek artifact creature tokens with menace, where X is one plus the number of cards exiled with [^,]+$/i.test(t)){ botTokens("3/3 black Dalek artifact creature", 1 + (card.exN || 0), false, "menace"); return true; } // Gardens of Tranquil Repose
   if(/^for each opponent, you create a 3\/3 black Dalek artifact creature token with menace that attacks that opponent this turn if able\. Those tokens gain haste\. Sacrifice them at the beginning of the next end step$/i.test(t)){ // City of the Daleks
@@ -10286,6 +10305,7 @@ function xExpr(e, src){
   let m;
   if(/^1 plus the number of nonbasic land types among lands (?:that player|you) controls?$/.test(e)) return 1 + nonbasicLandTypes(S.bf); // Mojave Desert (Planechase 26.12.2026)
   if(/^(?:other )?spells? you've cast before it this turn$/.test(e)) return Math.max(0, spellsThisTurn() - 1);
+  if(/^the number of (?:opponents|players) (?:that were|who were|you've) dealt combat damage (?:to )?this turn$/.test(e)) return cdHitN(S); // Tymna the Weaver (Nacht 29.12.2026)
   if((m = e.match(/^twice (.+)$/))){ const v = xExpr(m[1], src); return v == null ? null : 2 * v; }
   if(/^cards? you've drawn this turn$/.test(e)) return typeof S !== "undefined" && S && S.drawKey === turnKey() ? (S.drawN || 0) : 0; // Deem Inferior (Nacht 22.11.2026)
   if((m = e.match(/^the number of ([a-z]+?)s? that entered the battlefield under your control this turn$/))){ const ty = m[1]; return S.bf.filter(c => !c.fd && c.enterKey === turnKey() && typeMatch(c, ty[0].toUpperCase() + ty.slice(1))).length; } // Hobgoblin Bandit Lord (Nacht 25.11.2026; nur noch vorhandene)
@@ -11258,6 +11278,12 @@ function matchStep2(p, src, full, SELF){
   if(/^each player sacrifices a land of their choice$/i.test(p) && /Pompeii deals damage to each creature and each player/i.test(String((src && src.o) || full || ""))) return [{t:"eachSacLand"}];
   if(/^each player chooses one or two creatures they control$/i.test(p) && /Each player creates a token that's a copy of the first creature they chose, except it isn't legendary/i.test(full || "")) return [{t:"metaCrisis"}]; // Human—Time Lord Meta-Crisis (Planechase 28.12.2026)
   if((/^each player creates a token that's a copy of the first creature they chose, except it isn't legendary$/i.test(p) || /^(?:then )?each player who chose a second creature puts a number of \+1\/\+1 counters on the token they created equal to the power of the second creature they chose$/i.test(p)) && /each player chooses one or two creatures they control/i.test(full || "")) return [{t:"skip"}];
+  if(/^for each player dealt combat damage this turn, you get a point counter(?: and create a 2\/2 black Pirate creature token with menace)?$/i.test(p)) return [{t:"raidPts"}]; // Raiders' Allegiance (Planechase 29.12.2026)
+  if(/^create a 2\/2 black Pirate creature token with menace$/i.test(p) && /for each player dealt combat damage this turn, you get a point counter and create a 2\/2 black Pirate/i.test(full || "")) return [{t:"skip"}]; // macht raidPts
+  if(/^each player with the most point counters or tied for the most point counters creates three Treasure tokens(?: and draws three cards)?$/i.test(p)) return [{t:"raidAway"}];
+  if(/^draws three cards$/i.test(p) && /most point counters creates three Treasure tokens and draws three cards/i.test(full || "")) return [{t:"skip"}]; // macht raidAway
+  if(/^proliferate for each Pirate you control$/i.test(p)) return [{t:"proliferateN", what:"Pirate"}];
+  if(/^(?:then )?remove all point counters from each player$/i.test(p) && /most point counters/i.test(full || "")) return [{t:"skip"}];
   if(/^each player chooses a creature controlled by the player to their left$/i.test(p) && /Each player creates a token that's a copy of the creature they chose, except it has menace/i.test(full || "")) return [{t:"parallelUni"}]; // Caught in a Parallel Universe (Planechase 29.12.2026)
   if(/^each player creates a token that's a copy of the creature they chose, except it has menace$/i.test(p) && /each player chooses a creature controlled by the player to their left/i.test(full || "")) return [{t:"skip"}];
   if(/^each player reveals cards from the top of their library until they reveal a nonland permanent card with mana value (\d+) or less$/i.test(p) && /Each player puts that card onto the battlefield under the control of the player on their left/i.test(full || "")) return [{t:"gravCapture", mv:+p.match(/(\d+) or less/)[1]}]; // Gravitational Capture (Planechase 28.12.2026)
@@ -17739,6 +17765,12 @@ async function runSteps(steps, src, ctx = {}){
           botLog(`${src.n}: Token-Kopie von ${a.n}${n ? ` mit ${n} +1/+1-Marke(n)` : ""}`); botEtb(z); botChanged(); }));
         if(liveOpps().some(o => !isBotId(o.id))) act(`${src.n}: die Mitspieler wählen ihre Kreaturen selbst (bitte von Hand)`);
         commit(); break; }
+      case "raidPts": { // Raiders' Allegiance (Planechase 29.12.2026): je Spieler mit Kampfschaden diesen Zug eine Punktmarke und ein 2/2-Pirat mit Menace
+        const n = cdHitN(S); if(!n){ act(`${src.n}: diesen Zug hat kein Spieler Kampfschaden erhalten`); break; }
+        S.pts = (S.pts || 0) + n; await runSteps(parseSteps(`create ${n} 2/2 black Pirate creature token${n > 1 ? "s" : ""} with menace`, src), src, ctx);
+        act(`${src.n}: ${n} Punktmarke(n), jetzt ${S.pts}`); commit(); break; }
+      case "raidAway": raidAwayAll(src); break;
+      case "proliferateN": { const n = Math.min(10, S.bf.filter(x => !x.fd && isCreature(x) && typeMatch(x, st.what)).length); for(let i = 0; i < n; i++) await proliferate(src); act(`${src.n}: ${n}× Wuchern`); break; } // Raiders' Allegiance (Planechase 29.12.2026)
       case "parallelUni": { // Caught in a Parallel Universe (Planechase 29.12.2026): jeder wählt eine Kreatur des Spielers links (nächster in der Zugreihenfolge) und erzeugt eine Token-Kopie mit Menace
         const ord = turnIds(), left = pid => ord.length > 1 ? ord[(ord.indexOf(pid) + 1) % ord.length] : pid;
         const picks = [];
@@ -18866,6 +18898,7 @@ function trigMatches(ab, src, ev){
   if((m0 = cond.match(/^enchanted creature deals (combat )?damage to (?:an opponent|a player)$/i))) return (ev.kind === "combatDamage" || (!m0[1] && ev.kind === "noncombatOpp")) && !!src.eq && !!ev.c && src.eq === ev.c.u;
   if(ev.kind === "phase"){
     if(/^the beginning of each of your main phases$/i.test(cond)) return ev.mine && (ev.phase === "main" || ev.phase === "main2");
+    if(/^the beginning of (?:each of )?your (?:second|postcombat) main phases?$/i.test(cond)) return ev.mine && ev.phase === "main2"; // Tymna the Weaver, Ninja Pizza (Nacht 29.12.2026): lief bisher nie
     const m = cond.match(/^the beginning of (your|each|each opponent's|your opponents'|the|each player's)? ?(upkeep|end step|combat on your turn|each combat|draw step|precombat main phase|first main phase)/i);
     if(!m) return false;
     const whose = (m[1] || "").toLowerCase(), ph = m[2].toLowerCase();
@@ -21141,7 +21174,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.29-3";
+const APP_VERSION = "2026.12.29-4";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
