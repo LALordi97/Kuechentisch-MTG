@@ -27,3 +27,4 @@ node parse_dump.js report27_cards.json   # zeigt, wie die App Kartentexte zerleg
 - `node report33_test.js`: Bericht CEDH Baron Pip – 18 Karten (Zemo, Chain of Smog, Necromancy, Ooze, Pox, Pox Plague, Asmodeus, Chainer, Dance of the Dead, Doomsday Excruciator, Broodlord, K'rrik, Lake of the Dead, Obliterator, Onyx, Spymaster's Vault, Stinkweed Imp, Temporal Extortion).
 - `node report34_test.js`: Bericht CEDH Schund – Tinybones Joins Up (Spieler nach Wahl), Reyhan (Marken beim Sterben und in die Kommandozone).
 - `node report35_test.js`: Bericht CEDH Schund 2 – Destiny Spinner (Zielland wird X/X-Kreatur).
+- `node report36_test.js`: Bonus Round – Kopien für mich und die KI, endet mit dem Zug.

@@ -1693,7 +1693,7 @@ function pub(){
     return c.fd ? {...base, fd:true} : {...base, n:c.n, img:c.img, back:c.back, flip:c.flip, tok:c.tok, pw:c.pwO ?? c.pw, tg:c.tgO ?? c.tg, pto: c.pwO != null, kw:[...(c.kw || []), ...(c.tkw || []), ...(c.kwc || []), ...(innWard(c) ? [`Ward {${innWard(c)}}`] : [])].filter(k => !(c.tkwOff || []).includes(String(k).toLowerCase())).slice(0, 10), mc:String(c.mc || "").slice(0, 40), cmc:Number(c.cmc) || 0, cmdr: c.cmdr ? true : undefined};
   };
   const m = S.match || {w:0, l:0};
-  return {name: me.name, life:S.life, poison:S.poison, turn:S.turn, handN:S.hand.length, libN:S.library.length,
+  return {name: me.name, life:S.life, poison:S.poison, turn:S.turn, handN:S.hand.length, libN:S.library.length, bonusTK:S.bonusTK || null,
     initiative: !!S.initiative, monarch: !!S.monarch, taxNext: !!S.taxNext, bf:S.bf.map(strip), gy:S.gy.map(strip), ex:S.ex.map(strip), cz:S.cz.map(strip), match: (m.w || m.l) ? `${m.w}–${m.l}` : "",
     pool: poolStr(poolOf()), marks: marksPub(), protect: !!(S.protect), arch: archPub(), locks: (Array.isArray(S.locks) ? S.locks : []).filter(l => l && (l.key === turnKey() || l.untilNext)).slice(0, 5).map(l => ({key:l.untilNext ? turnKey() : l.key, noncreature:!!l.noncreature, creature:!!l.creature, noAttack:!!l.noAttack, noBlockNoFly:!!l.noBlockNoFly, noBlockCol: typeof l.noBlockCol === "string" ? l.noBlockCol.slice(0, 5) : null, pid: typeof l.pid === "string" ? l.pid.slice(0, 40) : null, src:String(l.src || "").slice(0, 60)})), companion: S.companion ? String(S.companion.n).slice(0, 80) : "", mat: LOOK.mat, sleeve: okColor(LOOK.sleeve) ? LOOK.sleeve : "", avatar: okImg(LOOK.avatar) ? LOOK.avatar : "", deckName: String(S.deckName || "").slice(0, 40)};
 }
@@ -4639,7 +4639,9 @@ function botCastHeur(c, why, opts = {}){
   botLog(`${isPermanentType(c) ? "spielt" : "wirkt"} ${c.n}${why ? " – " + why : ""}`);
   if(botMirrorCounter(c)) return true; // Mirrored Depths (Planechase 27.12.2026)
   tardisMark(c, true); if(cascadeN(c)) botCascade(c); // KI verbessern (05.12.2026); TARDIS Bay (26.12.2026)
+  if(/\b(?:Instant|Sorcery)\b/.test(c.type || "") && bonusRoundOn()){ botLog(`kopiert ${c.n} (Bonus Round)`); heurResolve(c, opts); } // Bonus Round (30.12.2026)
   heurResolve(c, opts);
+  if(BONUS_RE.test(noReminder(c.o || ""))){ BOT.bonusTK = turnKey(); botLog(`${c.n}: bis Zugende kopiert jeder Spieler seine Spontanzauber und Hexereien`); }
   if(c._toLib){ delete c._toLib; BOT.library.push(c); BOT.library = shuffle(BOT.library); } // Green Sun's Zenith (KI verbessern 12.12.2026)
   else if(!isPermanentType(c) && fromHand && (/^Rebound\b/m.test(noReminder(String(c.o || ""))) || (planeRebound() && /\b(?:Instant|Sorcery)\b/.test(c.type || "")))){ /* Trail of the Mage-Rings (Planechase 24.12.2026) */ c._rebound = true; BOT.ex.push(c); botLog(`${c.n} geht ins Exil (Rebound)`); } // KI verbessern (13.12.2026)
   else if(!isPermanentType(c)) BOT.gy.push(c);
@@ -9405,7 +9407,7 @@ function markOnCast(c){ if(c && !isLand(c)) S.gameSpells = (S.gameSpells || 0) +
   if(c && !isLand(c) && !isCreature(c)){ const k = turnKey(); if(S.ncKey !== k){ S.ncKey = k; S.ncCount = 0; } S.ncCount++; }
   if(c && /\b(Instant|Sorcery)\b/.test(c.type || "")){ const k = turnKey(); if(S.isKey !== k){ S.isKey = k; S.isCount = 0; } S.isCount++; }
   if(c && isCreature(c) && planeJund() && ["B", "R", "G"].some(k => colorsOfMc(c.mc).includes(k))) c._jund = true; // Jund (Planechase 24.12.2026): Devour 5
-  if(c && !isLand(c)){ c.wasCast = true; c._castFrom = castOrigin(c); noteSpellCast(c); noteSpellSeen(c.u); c.stormN = ((c.kw || []).some(k => /^storm$/i.test(k)) || /^Storm\b/m.test(c.o || "")) ? Math.max(0, (S.spellsCast || 1) - 1) : 0; markEvent({kind:"cast", c}); abilEvent({kind:"cast", c, from:c._castFrom}); abilEvent({kind:"castSelf", c}, [c]); folkHero(c); } }
+  if(c && !isLand(c)){ c.wasCast = true; c._castFrom = castOrigin(c); noteSpellCast(c); noteSpellSeen(c.u); c.stormN = ((c.kw || []).some(k => /^storm$/i.test(k)) || /^Storm\b/m.test(c.o || "")) ? Math.max(0, (S.spellsCast || 1) - 1) : 0; markEvent({kind:"cast", c}); abilEvent({kind:"cast", c, from:c._castFrom}); abilEvent({kind:"castSelf", c}, [c]); folkHero(c); if(/\b(?:Instant|Sorcery)\b/.test(c.type || "") && bonusRoundOn()) queued(() => runSteps([{t:"copyEvSpell"}], newCard({n:"Bonus Round", type:"Emblem", o:""}), {ev:{kind:"cast", c}})); } } /* Bonus Round (30.12.2026) */
 /* Herkunft meines Zaubers (Nacht 30.12.2026): «hand», «gy», «ex», «library», «cz» oder null (Kopie) */
 function castOrigin(c){ if(c._castZ){ const z = c._castZ; delete c._castZ; return z; } if(c._fromZone) return c._fromZone; if(c.fromGy) return "gy"; const f = findCard(c.u); return f ? f.z : null; }
 /* Folk Hero (Nacht 07.12.2026): Kommandeur-Kreaturen erhalten «Zauber mit gemeinsamem Kreaturtyp → Karte ziehen», je Kommandeur einmal pro Zug */
@@ -10924,6 +10926,8 @@ function matchStep2(p, src, full, SELF){
     if(/^if this spell was kicked, instead each opponent mills half their library, rounded up$/i.test(p)) return [{t:"oppMill", n:0, half:true, ifKicked:true}]; }
   if(/^return a permanent you control to its owner's hand$/i.test(p)) return [{t:"bouncePerm"}]; // Kor Skyfisher
   // Bericht CEDH Schund (30.12.2026)
+  if(/^until end of turn, whenever a player casts an instant or sorcery spell, that player copies it(?: and may choose new targets for the copy)?$/i.test(p)) return [{t:"bonusRound"}]; // Bonus Round
+  if(/^(?:that player )?may choose new targets for the copy$/i.test(p) && BONUS_RE.test((src && src.o) || "")) return [{t:"skip"}];
   if((m = p.match(/^target land you control becomes an? (X|\d+)\/(X|\d+) ([A-Z][a-z]+) creature(?: with ([a-z ,]+?))? until end of turn$/i))) return [{t:"animLand", p:m[1], tg:m[2], sub:m[3], kw:m[4] || ""}]; // Destiny Spinner
   if(/^it's still a land$/i.test(p) && /^\{[^:]+: Target land you control becomes an? (?:X|\d+)\/(?:X|\d+) /im.test((src && src.o) || "")) return [{t:"skip"}];
   if(/^you may put that many \+1\/\+1 counters on target creature$/i.test(p) && /if it had one or more \+1\/\+1 counters on it/i.test((src && src.o) || full || "")) return [{t:"reyhanMove"}]; // Reyhan
@@ -16906,6 +16910,7 @@ async function runSteps(steps, src, ctx = {}){
         if(got.length){ poolAdd(got); ctx.lastMana = got; src._manaKey = turnKey(); act(`${src.n}: ${got.length} Mana in den Pool (${got.join("")})`); } commit(); break; }
       // Nacht 26.11.2026
       case "bouncePerm": { const l = S.bf.filter(c => !c.fd && !(st.nonland && isLand(c))); if(!l.length) break; const p = l.length === 1 ? l : await pickCards(`${src.n}: welche ${st.nonland ? "bleibende Karte (kein Land)" : "bleibende Karte"} auf die Hand?`, l, 1, {none:"Erste"}); const c = (p && p[0]) || l[0]; moveCard(c.u, "hand"); act(`${src.n}: ${c.n} geht auf die Hand`); commit(); break; }
+      case "bonusRound": S.bonusTK = turnKey(); act(`${src.n}: bis Zugende kopiert jeder Spieler jeden Spontanzauber und jede Hexerei, die er wirkt`); commit(); break;
       case "animLand": { // Destiny Spinner (30.12.2026): Zielland wird bis Zugende eine Kreatur
         const t = await pickTarget(`${src.n}: welches deiner Länder wird eine Kreatur?`, "target land you control", false); if(!t || t.kind !== "card" || !t.mine || !isLand(t.card)) break;
         const x = st.xexpr ? Math.max(0, xExpr(st.xexpr, src) || 0) : 0; const v = k => /^X$/i.test(k) ? x : +k;
@@ -19925,6 +19930,9 @@ async function activateAbility(c, ab){
   if(!(await abilOnStack(c, ab, `${ab.cost}: ${ab.text}`))) return;
   await runAbility(c, ab, ctx);
 }
+/* Bonus Round (30.12.2026): «until end of turn, whenever a player casts an instant or sorcery spell, that player copies it» – gilt für alle am Tisch */
+const BONUS_RE = /^Until end of turn, whenever a player casts an instant or sorcery spell, that player copies it and may choose new targets for the copy\.?$/im;
+function bonusRoundOn(){ const k = turnKey(); if(S.bonusTK === k) return true; if(typeof BOTS === "object" && Object.values(BOTS).some(b => b && b.bonusTK === k)) return true; return Object.values(others || {}).some(o => o && o.bonusTK === k); }
 function turnKey(){ return `${TURN.n}|${TURN.active}${TURN.ex ? "|x" + TURN.ex : ""}`; }
 async function activateLoyalty(c, ab){
   const oath = S.bf.some(x => !x.fd && OATH_RE.test(x.o || "")); // Oath of Teferi (Nacht 27.11.2026)
@@ -21471,7 +21479,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.30-7";
+const APP_VERSION = "2026.12.30-8";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
