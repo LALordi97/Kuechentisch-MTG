@@ -1951,7 +1951,7 @@ function putOnStack(card, dest, target, extra){
   S[f.z].splice(f.i, 1); S.st.push(card);
   commit();
   const x = extra || {};
-  toHost({t:"st_push", item:{id:uid(), ...cardPublic(card), dest, target: target || null, targets: x.targets || [], newTarget: x.newTarget || null, redirect: x.redirect || null}});
+  toHost({t:"st_push", item:{id:uid(), ...cardPublic(card), castFrom:card._castFrom || null, dest, target: target || null, targets: x.targets || [], newTarget: x.newTarget || null, redirect: x.redirect || null}});
 }
 /* Ziele auf dem Stapel: Gegenzauber, Mindbreak Trap (mehrere), Misdirection/Deflecting Swat (umlenken) */
 async function stackTargets(card){
@@ -2544,7 +2544,7 @@ function botGyCast(reserve = 0){
     const opts = BOT.gy.filter(x => !isLand(x) && isPermanentType(x) && (/^You may cast this card from your graveyard as long as you control a Zombie\.?$/m.test(x.o || "") && BOT.bf.some(y => typeMatch(y, "Zombie")) || mul && free(x)) && !animateOf(x)).sort((a, b) => threatScore(b) - threatScore(a));
     const x = opts.find(y => { BOT.hand.push(y); const ok = !!castPlan(y) && !botCastLocked(y) && manaUnits().length - (y.cmc || 0) >= reserve; BOT.hand.pop(); return ok; }); if(!x) return;
     const self = /^You may cast this card from your graveyard/m.test(x.o || ""), ty = free(x); BOT.gy.splice(BOT.gy.indexOf(x), 1); BOT.hand.push(x);
-    if(!botCastHeur(x, "aus dem Friedhof")){ if(BOT.hand.includes(x)){ BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); } return; } if(!self && ty) BOT._gyT.t.push(ty);
+    if(!botCastZ("gy", () => botCastHeur(x, "aus dem Friedhof"))){ if(BOT.hand.includes(x)){ BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); } return; } if(!self && ty) BOT._gyT.t.push(ty);
   }
 }
 /* KI verbessern (12.12.2026): Rituale der KI (Dark Ritual, Cabal Ritual, Rite of Flame, Seething Song, Pyretic/Desperate Ritual, Simian/Elvish Spirit Guide) –
@@ -3105,11 +3105,15 @@ function discardFromMe(card){
   botLog(`sieht deine Hand: ${S.hand.map(c => c.n).join(", ") || "leer"}`);
   if(t){ botLog(`wählt ${t.n} aus deiner Hand`); moveCard(t.u, "gy"); }
 }
+/* Herkunft eines Zaubers der KI (Nacht 30.12.2026): River Kelpie «casts a spell from a graveyard», Ghostly Pilferer «from anywhere other than their hand» */
+let BOT_CAST_Z = null;
+function botCastZ(z, f){ BOT_CAST_Z = z; try { return f(); } finally { BOT_CAST_Z = null; } }
 function castFromHand(c, plan, extra){
+  const castZ = BOT_CAST_Z || (BOT.cz.includes(c) ? "cz" : c._imp ? "ex" : "hand"); BOT_CAST_Z = null; c._castFrom = castZ;
   payPlan(plan); BOT_CASTED.add(c); if(!isLand(c) && !/\bArtifact\b/.test(c.type || "")) BOT._naK = turnKey();
   if(!isLand(c)) c._spent = botSpentCols(c, plan && plan.ucols); // «if {G}{G} was spent to cast it» (KI verbessern 20.12.2026)
   if(!isLand(c) && plan && plan.ucols) c._conv = botConvergeN(plan); // Converge, Sunburst: verschiedene Farben (KI verbessern 20.12.2026)
-  if(!isLand(c)){ noteOppNc(BOT_ID, c); abilEvent({kind:"oppCast", c, opp:true, pid:BOT_ID}); noteSpellSeen(c.u); }
+  if(!isLand(c)){ noteOppNc(BOT_ID, c); abilEvent({kind:"oppCast", c, opp:true, pid:BOT_ID, from:castZ}); noteSpellSeen(c.u); }
   if(!isPermanentType(c) && botModes(c)){ delete c._mode; c._mode = botModeText(c); botLog(`${c.n}: Modus «${c._mode}»`); } // KI verbessern (11.12.2026): modale Zauber
   delete c._imp; // KI verbessern (11.12.2026)
   const fromCz = BOT.cz.includes(c);
@@ -3117,7 +3121,7 @@ function castFromHand(c, plan, extra){
   else BOT.hand.splice(BOT.hand.indexOf(c), 1);
   if(isPermanentType(c)){ c.sick = true; c.tap = false; BOT.bf.push(c); if(/\bPlaneswalker\b/.test(c.type || "") && c.loy != null && !(c.c > 0)){ c.c = oppCtrHalf(parseInt(c.loy, 10) || 0, c); c.cn = "loyalty"; } botEnterState(c); botAuraAttach(c); } // Loyalität, Auren (Nacht 29.11.2026)
   if(!isLand(c)) botCastSelf(c); // «When you cast this spell, …» (KI verbessern 17.12.2026)
-  if(!isLand(c)) botTrig("cast", {c, pid:BOT_ID, nth:OPP_COUNT[`oppCast|${BOT_ID}|${turnKey()}`] || 1, nthNc:typeof oppNcSpells === "function" ? oppNcSpells(BOT_ID) : 0}); // KI verbessern (16.12.2026)
+  if(!isLand(c)) botTrig("cast", {c, pid:BOT_ID, from:castZ, nth:OPP_COUNT[`oppCast|${BOT_ID}|${turnKey()}`] || 1, nthNc:typeof oppNcSpells === "function" ? oppNcSpells(BOT_ID) : 0}); // KI verbessern (16.12.2026)
 }
 /* KI verbessern (29.11.2026): Auren und Ausrüstung der KI wirken auf ihre Kreaturen (und KI-Auren auf meine) */
 function attachPool(){
@@ -3848,6 +3852,9 @@ const botDescS = d => String(d || "").replace(/and\/or/g, "or").replace(/\b(non\
 /* KI verbessern (17.12.2026): weitere Auslöser – Leben gewinnen/verlieren, abwerfen, opfern, Friedhof, Verlassen des Spiels, zweite Karte, fremde Segmente. undefined = nicht zuständig */
 function botTrigText2(src, l, kind, ev){
   let m; const x = ev.c, own = ev.pid === BOT_ID;
+  if(kind === "cast"){ // River Kelpie, Ghostly Pilferer: Herkunft des Zaubers (Nacht 30.12.2026)
+    if((m = l.match(/^Whenever a player casts a spell from a graveyard, (.+)$/i))) return ev.from === "gy" ? m[1] : null;
+    if((m = l.match(/^Whenever an opponent casts a spell from anywhere other than their hand, (.+)$/i))) return !own && !!ev.from && ev.from !== "hand" ? m[1] : null; }
   if(kind === "cast"){ // «spell with mana value 3 or greater» (Y'shtola, Scalding Viper)
     if(!(m = l.match(/^Whenever (you|a player|an opponent) casts? an? (.*?)\s?spell with mana value (\d+) or (less|greater), (.+)$/i))) return undefined;
     const who = m[1].toLowerCase(), v = x.cmc || 0; return (who === "you" ? !own : who === "an opponent" ? own : false) || (m[4].toLowerCase() === "less" ? v > +m[3] : v < +m[3]) || !botDescFits(x, m[2]) ? null : m[5];
@@ -4541,7 +4548,7 @@ function botsWatch(ev){
   const pid = own ? me.id : ev.pid, key = turnKey(); if(BOT_WCNT.key !== key){ BOT_WCNT.key = key; BOT_WCNT.by = {}; }
   const n = BOT_WCNT.by[pid] = BOT_WCNT.by[pid] || {cast:0, nc:0, draw:0}, c = ev.c || null;
   if(!botAlive().some(id => id !== pid && botOf(id).bf.length)) { if(k === "cast" || k === "oppCast"){ n.cast++; if(c && !/\bCreature\b/.test(c.type || "")) n.nc++; } else if(k === "youDraw" || k === "oppDraw") n.draw++; return; }
-  if(k === "cast" || k === "oppCast"){ if(!c || isLand(c)) return; n.cast++; const nc = !/\bCreature\b/.test(c.type || ""); if(nc) n.nc++; BOT_WQ.push({kind:"cast", c, pid, nth:n.cast, nthNc:nc ? n.nc : 0}); }
+  if(k === "cast" || k === "oppCast"){ if(!c || isLand(c)) return; n.cast++; const nc = !/\bCreature\b/.test(c.type || ""); if(nc) n.nc++; BOT_WQ.push({kind:"cast", c, pid, from:ev.from || null, nth:n.cast, nthNc:nc ? n.nc : 0}); }
   else if(k === "youDraw" || k === "oppDraw"){ n.draw++; const first = own ? TURN.active === me.id && n.draw === 1 && (TURN.phase || 0) <= 2 : !!ev.first; BOT_WQ.push({kind:"odraw", pid, nth:n.draw, first}); }
   else { if(!c) return;
     if(k === "enter" && own && isCreature(c) && S.bf.includes(c) && !c.tap){ const a = botAlive().map(id => botOf(id).bf.find(x => !x.fd && !x.noAb && /^Creatures your opponents control enter tapped\.?$/m.test(x.o || ""))).find(Boolean); if(a) setTimeout(() => { if(S.bf.includes(c) && !c.tap){ c.tap = true; act(`${c.n} kommt getappt ins Spiel (${a.n})`); commit(); } }, 0); } // Authority of the Consuls
@@ -4635,7 +4642,7 @@ function botCascade(src){
   for(let k = cascadeN(src); k > 0; k--){
     const mv = src.cmc || 0, ex = []; let hit = null;
     while(BOT.library.length){ const x = BOT.library.shift(); ex.push(x); if(!isLand(x) && (x.cmc || 0) < mv){ hit = x; break; } }
-    if(hit){ ex.pop(); BOT.hand.push(hit); castFromHand(hit, {srcs:[], life:0}); botLog(`Cascade (${src.n}): wirkt ${hit.n} gratis`); heurResolve(hit); if(!isPermanentType(hit)) BOT.gy.push(hit); }
+    if(hit){ ex.pop(); BOT.hand.push(hit); botCastZ("ex", () => castFromHand(hit, {srcs:[], life:0})); botLog(`Cascade (${src.n}): wirkt ${hit.n} gratis`); heurResolve(hit); if(!isPermanentType(hit)) BOT.gy.push(hit); }
     else botLog(`Cascade (${src.n}): nichts gefunden`);
     BOT.library.push(...shuffle(ex));
   }
@@ -4734,8 +4741,8 @@ function botTopCast(reserve = 0){
     const x = BOT.library[0], f = botTopFits(x); if(!f) break;
     if(isLand(x)){ const n0 = BOT.library.length; botMoreLand(); if(BOT.library.length === n0) break; continue; }
     if(!isPermanentType(x) && !drawCount(x) || botCastLocked(x) || animateOf(x)) break;
-    if(f === 2){ const mv = x.cmc || 0; if(BOT.life - mv < 9) break; BOT.hand.push(BOT.library.shift()); castFromHand(x, {srcs:[], life:mv}); botLog(`spielt ${x.n} von oben für ${mv} Leben (Leben ${BOT.life})`); heurResolve(x); if(!isPermanentType(x)) BOT.gy.push(x); else botScan(); botChanged(); commit(); continue; }
-    BOT.hand.push(BOT.library.shift()); if(manaUnits().length - (x.cmc || 0) < reserve || !botCastHeur(x, "von der Bibliothek")){ if(BOT.hand.includes(x)){ BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.library.unshift(x); BOT_SEEN.delete(BOT); botScan(); } break; }
+    if(f === 2){ const mv = x.cmc || 0; if(BOT.life - mv < 9) break; BOT.hand.push(BOT.library.shift()); botCastZ("library", () => castFromHand(x, {srcs:[], life:mv})); botLog(`spielt ${x.n} von oben für ${mv} Leben (Leben ${BOT.life})`); heurResolve(x); if(!isPermanentType(x)) BOT.gy.push(x); else botScan(); botChanged(); commit(); continue; }
+    BOT.hand.push(BOT.library.shift()); if(manaUnits().length - (x.cmc || 0) < reserve || !botCastZ("library", () => botCastHeur(x, "von der Bibliothek"))){ if(BOT.hand.includes(x)){ BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.library.unshift(x); BOT_SEEN.delete(BOT); botScan(); } break; }
   }
 }
 /* Windriddle Palaces im Zug der KI (Planechase 29.12.2026): auch von oben der Bibliotheken der anderen Spieler (ich und die anderen KI) bleibende Karten wirken;
@@ -4749,7 +4756,7 @@ function botWrForeign(reserve = 0){
       if(!x || isLand(x) || !isPermanentType(x) || botCastLocked(x) || animateOf(x) || manaUnits().length - (x.cmc || 0) < reserve || !castPlan(x)) break;
       const k = newCard({n:x.n, img:x.img || null, back:x.back || null, type:x.type || "", o:x.o || "", mc:x.mc || "", cmc:x.cmc || 0, pw:x.pwO ?? x.pw ?? null, tg:x.tgO ?? x.tg ?? null, kw:[...(x.kw || [])], loy:x.loy ?? null});
       k.ow = {id:pid, name:pid === me.id ? me.name : botName(pid)}; lib.shift(); BOT.hand.push(k);
-      if(!botCastHeur(k, `von oben der Bibliothek von ${pid === me.id ? "dir" : botName(pid)} (Windriddle Palaces)`)){ if(BOT.hand.includes(k)) BOT.hand.splice(BOT.hand.indexOf(k), 1); lib.unshift(x); break; }
+      if(!botCastZ("library", () => botCastHeur(k, `von oben der Bibliothek von ${pid === me.id ? "dir" : botName(pid)} (Windriddle Palaces)`))){ if(BOT.hand.includes(k)) BOT.hand.splice(BOT.hand.indexOf(k), 1); lib.unshift(x); break; }
       n++; if(pid === me.id) commit(); else withBot(pid, () => botChanged());
     }
   }
@@ -5297,7 +5304,7 @@ function botFlashback(reserve = 0){
     opts.sort((a, b) => (removalOf(b.c) ? 1 : 0) - (removalOf(a.c) ? 1 : 0) || costUnits(b.cost) - costUnits(a.cost)); const x = opts[0];
     BOT.gy.splice(BOT.gy.indexOf(x.c), 1); BOT.hand.push(x.c); x.c.payMc = x.cost;
     const fod = x.esc ? botEscapeFodder(x.c) : []; if(x.esc && fod.length < 3){ BOT.hand.splice(BOT.hand.indexOf(x.c), 1); BOT.gy.push(x.c); delete x.c.payMc; break; }
-    const ok = botCastHeur(x.c, x.esc ? `mit Escape (Underworld Breach, ${x.cost})` : `mit Flashback (${x.cost})`); delete x.c.payMc;
+    const ok = botCastZ("gy", () => botCastHeur(x.c, x.esc ? `mit Escape (Underworld Breach, ${x.cost})` : `mit Flashback (${x.cost})`)); delete x.c.payMc;
     if(!ok){ const i = BOT.hand.indexOf(x.c); if(i >= 0){ BOT.hand.splice(i, 1); BOT.gy.push(x.c); } break; }
     if(x.esc){ fod.forEach(y => { const i = BOT.gy.indexOf(y); if(i >= 0){ BOT.gy.splice(i, 1); BOT.ex.push(y); } }); botLog(`verbannt ${fod.map(y => y.n).join(", ")} aus dem Friedhof (Escape)`); done = true; continue; } // Escape: der Zauber bleibt im Friedhof
     const g = BOT.gy.indexOf(x.c); if(g >= 0){ BOT.gy.splice(g, 1); BOT.ex.push(x.c); } done = true;
@@ -9338,7 +9345,9 @@ function markOnCast(c){ if(c && !isLand(c)) S.gameSpells = (S.gameSpells || 0) +
   if(c && !isLand(c) && !isCreature(c)){ const k = turnKey(); if(S.ncKey !== k){ S.ncKey = k; S.ncCount = 0; } S.ncCount++; }
   if(c && /\b(Instant|Sorcery)\b/.test(c.type || "")){ const k = turnKey(); if(S.isKey !== k){ S.isKey = k; S.isCount = 0; } S.isCount++; }
   if(c && isCreature(c) && planeJund() && ["B", "R", "G"].some(k => colorsOfMc(c.mc).includes(k))) c._jund = true; // Jund (Planechase 24.12.2026): Devour 5
-  if(c && !isLand(c)){ c.wasCast = true; noteSpellCast(c); noteSpellSeen(c.u); c.stormN = ((c.kw || []).some(k => /^storm$/i.test(k)) || /^Storm\b/m.test(c.o || "")) ? Math.max(0, (S.spellsCast || 1) - 1) : 0; markEvent({kind:"cast", c}); abilEvent({kind:"cast", c}); abilEvent({kind:"castSelf", c}, [c]); folkHero(c); } }
+  if(c && !isLand(c)){ c.wasCast = true; c._castFrom = castOrigin(c); noteSpellCast(c); noteSpellSeen(c.u); c.stormN = ((c.kw || []).some(k => /^storm$/i.test(k)) || /^Storm\b/m.test(c.o || "")) ? Math.max(0, (S.spellsCast || 1) - 1) : 0; markEvent({kind:"cast", c}); abilEvent({kind:"cast", c, from:c._castFrom}); abilEvent({kind:"castSelf", c}, [c]); folkHero(c); } }
+/* Herkunft meines Zaubers (Nacht 30.12.2026): «hand», «gy», «ex», «library», «cz» oder null (Kopie) */
+function castOrigin(c){ if(c._castZ){ const z = c._castZ; delete c._castZ; return z; } if(c._fromZone) return c._fromZone; if(c.fromGy) return "gy"; const f = findCard(c.u); return f ? f.z : null; }
 /* Folk Hero (Nacht 07.12.2026): Kommandeur-Kreaturen erhalten «Zauber mit gemeinsamem Kreaturtyp → Karte ziehen», je Kommandeur einmal pro Zug */
 const COMMUNAL_RE = /^Whenever you cast a creature spell, that creature enters with X additional \+1\/\+1 counters on it, where X is the number of ingredient counters on this enchantment\.?$/m; // Communal Brewing (beim Eintreten, siehe oben)
 const FOLK_HERO_RE = /^Commander creatures you own have "Whenever you cast a spell that shares a creature type with this creature, draw a card\. This ability triggers only once each turn\."/im;
@@ -18965,6 +18974,8 @@ function trigMatches(ab, src, ev){
       if(vm) return (ev.c.cmc || 0) <= +vm[1];
       if(wm) return !isCreature(ev.c) && (ev.c.cmc || 0) < power(src);
       return pm[1].split(/\s+or\s+/).some(k => descMatch(k, ev.c)); } }
+  if(/^a player casts a spell from a graveyard$/i.test(cond)) return (ev.kind === "cast" || ev.kind === "oppCast") && ev.from === "gy"; // River Kelpie (Nacht 30.12.2026)
+  if(/^an opponent casts a spell from anywhere other than their hand$/i.test(cond)) return ev.kind === "oppCast" && !!ev.from && ev.from !== "hand"; // Ghostly Pilferer (Nacht 30.12.2026)
   if(ev.kind === "oppCast"){
     if(/^a player casts a spell$/i.test(cond)) return true;
     { const nm = cond.match(/^an opponent casts their (second|third) spell each turn$/i); if(nm) return ev.nth === {second:2, third:3}[nm[1].toLowerCase()]; } // Kraum, Ludevic's Opus (Nacht 29.12.2026): lief bisher nie («their second» galt als Kartenfilter)
@@ -19984,7 +19995,7 @@ async function tibaltFx(name){
 /* Gratis wirken (Finale of Promise, Invoke Calamity, Storm of Memories) */
 async function castFree(c, opts = {}){
   const f = findCard(c.u); if(!f) return;
-  if(!/\b(Instant|Sorcery)\b/.test(c.type || "")){ S[f.z].splice(f.i, 1); S.hand.push(c); c.payMc = ""; await play(c.u); return; }
+  if(!/\b(Instant|Sorcery)\b/.test(c.type || "")){ S[f.z].splice(f.i, 1); S.hand.push(c); c.payMc = ""; c._castZ = f.z; try { await play(c.u); } finally { delete c._castZ; } return; }
   act(`wirkt ${c.n} gratis${opts.exile ? " (danach ins Exil)" : ""}`); markOnCast(c);
   moveCard(c.u, opts.exile ? "ex" : "gy");
   await markOnResolve(c); await ritualResolve(c); await abilSpellResolve(c);
@@ -20006,7 +20017,7 @@ function oppStackScan(){
   (STACK || []).forEach(it => {
     if(!it || seenOppStack.has(it.id)) return;
     seenOppStack.add(it.id);
-    if(it.owner && it.owner !== me.id && !it.abil){ noteOppNc(it.owner, it); } if(it.owner && it.owner !== me.id && !it.abil) abilEvent({kind:"oppCast", c:{n:it.n, type:it.type, mc:it.mc, cmc:it.cmc, free:it.free, stackId:it.id}, opp:true, pid:it.owner});
+    if(it.owner && it.owner !== me.id && !it.abil){ noteOppNc(it.owner, it); } if(it.owner && it.owner !== me.id && !it.abil) abilEvent({kind:"oppCast", c:{n:it.n, type:it.type, mc:it.mc, cmc:it.cmc, free:it.free, stackId:it.id}, opp:true, pid:it.owner, from:it.castFrom || null});
   });
 }
 const OPP_HAND = {};
@@ -21233,7 +21244,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.29-9";
+const APP_VERSION = "2026.12.30-1";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
