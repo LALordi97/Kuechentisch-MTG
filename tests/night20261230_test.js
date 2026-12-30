@@ -48,5 +48,11 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   reset(); w.__r = mk('River Kelpie', 3, 3); ev('BOTS.bot.bf.push(window.__r); botChanged(); commit()');
   await botCast("gy"); check(ev('BOTS.bot.hand.length') === 1, `KI-Kelpie: eigener Zauber aus dem Friedhof → KI zieht (KI-Hand ${ev('BOTS.bot.hand.length')})`);
   await botCast("hand"); check(ev('BOTS.bot.hand.length') === 1, `KI-Kelpie: aus der Hand → nichts (KI-Hand ${ev('BOTS.bot.hand.length')})`);
+  // River Kelpie, erste Zeile: «this creature or another permanent enters from a graveyard»
+  reset(); w.__k = mk('River Kelpie', 3, 3); ev('S.bf.push(window.__k); TURN.active = me.id; window.__g = newCard({n:"Grizzly", type:"Creature — Bear", o:"", pw:2, tg:2}); S.gy.push(window.__g); commit()');
+  ev('moveCard(window.__g.u, "bf")'); await wait(400); await drain(); await wait(200); await drain();
+  check(ev('S.hand.length') === 1, `River Kelpie: meine Kreatur kommt aus dem Friedhof ins Spiel → ich ziehe (Hand ${ev('S.hand.length')})`);
+  ev('S.hand = []; window.__h = newCard({n:"Bär2", type:"Creature — Bear", o:"", pw:2, tg:2}); S.hand.push(window.__h); commit(); moveCard(window.__h.u, "bf")'); await wait(400); await drain();
+  check(ev('S.hand.length') === 0, `River Kelpie: aus der Hand ins Spiel → nichts (Hand ${ev('S.hand.length')})`);
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
