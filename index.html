@@ -4641,6 +4641,7 @@ function botCastHeur(c, why, opts = {}){
   tardisMark(c, true); if(cascadeN(c)) botCascade(c); // KI verbessern (05.12.2026); TARDIS Bay (26.12.2026)
   if(/\b(?:Instant|Sorcery)\b/.test(c.type || "") && bonusRoundOn()){ botLog(`kopiert ${c.n} (Bonus Round)`); heurResolve(c, opts); } // Bonus Round (30.12.2026)
   heurResolve(c, opts);
+  if(/\bArtifact\b/.test(c.type || "") && BOT.bf.includes(c) && rootMazeOn()) c.tap = true; // Root Maze (30.12.2026)
   if(BONUS_RE.test(noReminder(c.o || ""))){ BOT.bonusTK = turnKey(); botLog(`${c.n}: bis Zugende kopiert jeder Spieler seine Spontanzauber und Hexereien`); }
   if(c._toLib){ delete c._toLib; BOT.library.push(c); BOT.library = shuffle(BOT.library); } // Green Sun's Zenith (KI verbessern 12.12.2026)
   else if(!isPermanentType(c) && fromHand && (/^Rebound\b/m.test(noReminder(String(c.o || ""))) || (planeRebound() && /\b(?:Instant|Sorcery)\b/.test(c.type || "")))){ /* Trail of the Mage-Rings (Planechase 24.12.2026) */ c._rebound = true; BOT.ex.push(c); botLog(`${c.n} geht ins Exil (Rebound)`); } // KI verbessern (13.12.2026)
@@ -4842,6 +4843,7 @@ function botEnterState(c){
 }
 /* KI verbessern (01.12.2026): Länder der KI, die getappt ins Spiel kommen (wie enterTapped bei mir) */
 function botLandTapped(c){
+  if(rootMazeOn()) return {tapped:true, life:0}; // Root Maze (30.12.2026)
   if(BOT.bf.some(x => !x.fd && !x.noAb && /^Lands you control enter untapped\.?$/m.test(x.o || ""))) return {tapped:false, life:0}; // Spelunking (KI verbessern 17.12.2026)
   const t = String(c.o || ""), SELF = selfPat(c);
   const line = t.split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim()); const has = re => line.some(l => re.test(l));
@@ -10272,7 +10274,10 @@ function manaEnter(c){
   }
 }
 /* Länder und Karten, die getappt ins Spiel kommen */
+const ROOT_MAZE_RE = /^Artifacts and lands enter tapped\.?$/m; // Root Maze (30.12.2026): gilt für alle Spieler
+function rootMazeOn(){ return allBfCards().some(x => x && !x.fd && !x.noAb && ROOT_MAZE_RE.test(noReminder(x.o || ""))); }
 function enterTapped(c, t){
+  if((isLand(c) || /\bArtifact\b/.test(c.type || "")) && rootMazeOn()){ c.tap = true; return; } // Root Maze
   if(isCreature(c) && barnOn()){ c.tap = true; return; } // The Doctor's Childhood Barn (Planechase 26.12.2026)
   const SELF = selfPat(c);
   const line = t.split("\n").map(l => l.replace(/\([^)]*\)/g, "").trim());
@@ -10926,6 +10931,10 @@ function matchStep2(p, src, full, SELF){
     if(/^if this spell was kicked, instead each opponent mills half their library, rounded up$/i.test(p)) return [{t:"oppMill", n:0, half:true, ifKicked:true}]; }
   if(/^return a permanent you control to its owner's hand$/i.test(p)) return [{t:"bouncePerm"}]; // Kor Skyfisher
   // Bericht CEDH Schund (30.12.2026)
+  if(/^exile target creature you own$/i.test(p) && /exiled with this land/i.test((src && src.o) || "")) return [{t:"farmExile"}]; // Northampton Farm
+  if(/^return a creature card exiled with this land to the battlefield under your control$/i.test(p)) return [{t:"farmReturn"}];
+  if(/^return each other card exiled with this land to its owner's hand$/i.test(p)) return [{t:"skip"}]; // in farmReturn
+  if(/^return target commander you own from the battlefield to your hand$/i.test(p)) return [{t:"cmdrToHand"}]; // Sanctum of Eternity
   if(/^until end of turn, whenever a player casts an instant or sorcery spell, that player copies it(?: and may choose new targets for the copy)?$/i.test(p)) return [{t:"bonusRound"}]; // Bonus Round
   if(/^(?:that player )?may choose new targets for the copy$/i.test(p) && BONUS_RE.test((src && src.o) || "")) return [{t:"skip"}];
   if((m = p.match(/^target land you control becomes an? (X|\d+)\/(X|\d+) ([A-Z][a-z]+) creature(?: with ([a-z ,]+?))? until end of turn$/i))) return [{t:"animLand", p:m[1], tg:m[2], sub:m[3], kw:m[4] || ""}]; // Destiny Spinner
@@ -16910,6 +16919,15 @@ async function runSteps(steps, src, ctx = {}){
         if(got.length){ poolAdd(got); ctx.lastMana = got; src._manaKey = turnKey(); act(`${src.n}: ${got.length} Mana in den Pool (${got.join("")})`); } commit(); break; }
       // Nacht 26.11.2026
       case "bouncePerm": { const l = S.bf.filter(c => !c.fd && !(st.nonland && isLand(c))); if(!l.length) break; const p = l.length === 1 ? l : await pickCards(`${src.n}: welche ${st.nonland ? "bleibende Karte (kein Land)" : "bleibende Karte"} auf die Hand?`, l, 1, {none:"Erste"}); const c = (p && p[0]) || l[0]; moveCard(c.u, "hand"); act(`${src.n}: ${c.n} geht auf die Hand`); commit(); break; }
+      case "farmExile": { const l = S.bf.filter(x => !x.fd && isCreature(x) && !(x.ow && x.ow.id && x.ow.id !== me.id)); if(!l.length){ act(`${src.n}: keine eigene Kreatur`); break; }
+        const p = l.length === 1 ? l : await pickCards(`${src.n}: welche deiner Kreaturen ins Exil?`, l, 1, {none:"Keine"}); if(!p || !p[0] || !S.bf.includes(p[0])) break;
+        const c = p[0]; moveCard(c.u, "ex"); c.exWith = src.u; act(`${src.n}: ${c.n} ins Exil`); commit(); break; }
+      case "farmReturn": { const l = S.ex.filter(x => x.exWith === src.u); if(!l.length){ act(`${src.n}: keine Karten im Exil`); break; }
+        const cr = l.filter(x => /\bCreature\b/.test(x.type || "")); let back = null;
+        if(cr.length){ const p = cr.length === 1 ? cr : await pickCards(`${src.n}: welche Kreatur kommt zurück ins Spiel?`, cr, 1, {none:"Erste"}); back = (p && p[0]) || cr[0]; delete back.exWith; moveCard(back.u, "bf"); act(`${src.n}: ${back.n} kommt unter deiner Kontrolle ins Spiel`); }
+        const rest = S.ex.filter(x => x.exWith === src.u); rest.forEach(x => { delete x.exWith; moveCard(x.u, "hand"); }); if(rest.length) act(`${src.n}: ${rest.map(x => x.n).join(", ")} auf die Hand`); commit(); break; }
+      case "cmdrToHand": { const l = S.bf.filter(x => !x.fd && x.cmdr); if(!l.length){ act(`${src.n}: kein Kommandant im Spiel`); break; }
+        const p = l.length === 1 ? l : await pickCards(`${src.n}: welcher Kommandant auf die Hand?`, l, 1, {none:"Erster"}); const c = (p && p[0]) || l[0]; moveCard(c.u, "hand"); act(`${src.n}: ${c.n} auf die Hand`); commit(); break; }
       case "bonusRound": S.bonusTK = turnKey(); act(`${src.n}: bis Zugende kopiert jeder Spieler jeden Spontanzauber und jede Hexerei, die er wirkt`); commit(); break;
       case "animLand": { // Destiny Spinner (30.12.2026): Zielland wird bis Zugende eine Kreatur
         const t = await pickTarget(`${src.n}: welches deiner Länder wird eine Kreatur?`, "target land you control", false); if(!t || t.kind !== "card" || !t.mine || !isLand(t.card)) break;
@@ -20299,6 +20317,7 @@ function oppDrawScan(){
 
 /* ---------- Fähigkeiten-Check: Was kann die App mit den Karten im Deck? ---------- */
 const HANDLED_STATIC = [
+  ROOT_MAZE_RE, // Root Maze (30.12.2026)
   /^Any time you could mulligan and this card is in your hand, you may exile all the cards from your hand, then draw that many cards\.?/i, // Serum Powder: Knopf vor dem ersten Zug
   NECROMANCY_RE, ASMO_RE, KRRIK_RE, LAKE_RE, OOZE_RE, ALL_TYPE_LORD_RE, /^Spells you cast from exile have convoke\.?$/i, /^Enchanted creature gets \+1\/\+1 and doesn't untap during its controller's untap step\.?$/i, /^You may cast this spell as though it had flash\. If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step\.?$/i, /^Boast — Exile any number of black cards from your graveyard with fifteen or more black mana symbols/i, // Bericht CEDH Baron Pip (30.12.2026)
   PREPARED_ENTER_RE, VALGA_GY_RE, VALGA_PLAY_RE, /^Disturb (?:\{[^}]+\})+$/, // Nacht 10.12.2026
@@ -21479,7 +21498,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.30-8";
+const APP_VERSION = "2026.12.30-9";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
