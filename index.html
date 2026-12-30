@@ -4463,7 +4463,7 @@ function botTrig(kind, ev = {}){
     if(kind === "leave" && BOT_DEAD && BOT_DEAD.includes(src) && src !== ev.c) return;
     if(kind === "cast" && src === ev.c) return; // die Karte ist beim Wirken noch nicht im Spiel
     if(kind === "cast" && ev.pid === BOT_ID && !isCreature(ev.c) && isCreature(src) && !src.fd && !src.noAb && kwHas(src, "prowess")) fire.push({src, pro:true});
-    botTrigLines(src).forEach(l0 => { const l = botNorm(src, l0), t = botTrigText(src, l, kind, ev); if(t) fire.push({src, l, l0, t}); });
+    botTrigLines(src).forEach(l0 => { const l = botNorm(src, l0), t = botTrigText(src, l, kind, ev); if(t){ fire.push({src, l, l0, t}); if(src._fract) fire.push({src, l, l0, t}); } }); // Fractured Realities (Nacht 30.12.2026)
   });
   if(kind === "cast") (BOT.cz || []).forEach(src => { if(src !== ev.c && /^Eminence — /m.test(String(src.o || ""))) noReminder(String(src.o)).split("\n").filter(l => /^Eminence — /.test(l)).forEach(l0 => { const l = botNorm(src, l0.replace(/^Eminence — /, "")), t = botTrigText(src, l, kind, ev); if(t) fire.push({src, l, l0, t}); }); }); // Edgar Markov aus der Kommandozone
   if(kind === "main1") BOT.bf.filter(c => c.n === "The One Ring" && !c.tap && !c.fd && /Put a burden counter on The One Ring, then draw a card for each burden counter/i.test(c.o || "") && BOT.life > (c.c || 0) + 4).forEach(src => fire.push({src, ring:true}));
@@ -8019,7 +8019,31 @@ function openArchDialog(){
    danach wird sofort weitergewechselt. Die Ebene wirkt für dich wie ein Emblem (Auslöser, Hymnen). Etappe 2 (18.12.2026): die KI würfelt, Dauereffekte «All creatures …». Noch nicht: Mitspieler am Tisch. */
 const PC = {cache:null, roll:null};
 function pcOn(){ return !!(S && S.pc && S.pc.on); }
-function planeActive(){ return pcOn() && S.pc.cur ? [S.pc.cur] : []; }
+function planeActive(){ return pcOn() && S.pc.cur ? [S.pc.cur, ...(Array.isArray(S.pc.also) ? S.pc.also : [])] : []; } // mehrere Ebenen: S.pc.also (Spatial Merging, Norn's Seedcore – Nacht 30.12.2026)
+/* Planechase (Nacht 30.12.2026): «chaos ensues» und «planeswalk to» für jede Ebene, auf der man ist; Fractured Realities: Auslöser dieser Ebenen doppelt (c._fract) */
+function pcTimes(c){ return c && c._fract ? 2 : 1; }
+function pcChaosAll(bot){ planeActive().slice().forEach(p => { if(bot) planeBotEvent({kind:"chaos", c:p}); else abilEvent({kind:"chaos", c:p}); }); } // doppelt für Fractured Realities in abilEvent/planeBotEvent
+function pcWalkToEv(c, bot){ if(bot) planeBotEvent({kind:"planeswalkTo", c}); else abilEvent({kind:"planeswalkTo", c}); }
+const PLANE_TWO_RE = /^When you encounter [^,]+, reveal cards from the top of your planar deck until you reveal two plane cards\. Simultaneously planeswalk to both of them\./im;
+/* Spatial Merging, Fractured Realities: bis zu zwei Ebenen aufdecken, gleichzeitig zu beiden wechseln; das Phänomen und die übrigen aufgedeckten Karten unter das Ebenen-Deck */
+function pcWalkTwo(src){
+  if(!pcOn() || !Array.isArray(S.pc.deck)) return false; const bot = planeCtrlBot(), ph = S.pc.cur, rev = [], pl = [];
+  while(S.pc.deck.length && pl.length < 2){ const p = S.pc.deck.shift(); (p.phen ? rev : pl).push(p); }
+  if(ph) S.pc.deck.push(ph._p || {n:ph.n, o:ph.o, type:ph.type, img:ph.img, phen:true}); S.pc.deck.push(...shuffle(rev));
+  if(!pl.length) return false;
+  const fract = /triggers an additional time/i.test(String((src && src.o) || "")), cards = pl.map(p => planeCard(p)); if(fract) cards.forEach(c => { c._fract = true; });
+  S.pc.cur = cards[0]; S.pc.also = cards.slice(1); S.pc.walks = (S.pc.walks || 0) + 1; S.pc.walkKey = turnKey();
+  const msg = `${src ? src.n + ": " : ""}wechselt gleichzeitig zu ${cards.map(c => c.n).join(" und ")}${fract ? " (Auslöser dieser Ebenen doppelt)" : ""}`; if(bot) botLog(msg); else act(msg); commit();
+  cards.forEach(c => pcWalkToEv(c, bot)); return true;
+}
+/* Norn's Seedcore: bis zur nächsten Ebene aufdecken und dazu wechseln, ohne von einer Ebene wegzuwechseln */
+function pcAddPlane(src){
+  if(!pcOn() || !S.pc.cur || !Array.isArray(S.pc.deck)) return false; const bot = planeCtrlBot(), i = S.pc.deck.findIndex(p => !p.phen); if(i < 0) return false;
+  const rev = S.pc.deck.splice(0, i + 1), p = rev.pop(), c = planeCard(p); S.pc.deck.push(...shuffle(rev));
+  S.pc.also = [...(Array.isArray(S.pc.also) ? S.pc.also : []), c]; S.pc.walks = (S.pc.walks || 0) + 1; S.pc.walkKey = turnKey();
+  const msg = `${src ? src.n + ": " : ""}wechselt zusätzlich zur Ebene ${c.n}`; if(bot) botLog(msg); else act(msg); commit();
+  pcWalkToEv(c, bot); return true;
+}
 /* Planechase Etappe 2 (Nacht 18.12.2026): «you» auf der Ebene ist der Spieler am Zug. Im Zug einer KI gehören ihr die Auslöser und «you control»-Effekte
    der Ebene, sonst mir (auch im Zug eines Mitspielers, da die Ebene nur an meinem Tisch liegt). «All creatures …» gilt für alle Kreaturen. */
 function planeCtrlBot(){ return pcOn() && typeof BOTS !== "undefined" && typeof TURN !== "undefined" && TURN && TURN.active && TURN.active !== me.id && botIds().includes(TURN.active) ? TURN.active : null; }
@@ -8125,14 +8149,14 @@ const planeEachLine = l => PLANE_EACH_RES.some(re => re.test(String(l || "").tri
 const PLANE_HIST = c => /\b(?:Artifact|Legendary|Saga)\b/.test((c && c.type) || "");
 /* liefert für ein Ereignis die Wirkungen als Text («you may gain 2 life») mit Quelle; mine = Ereignis auf meiner Seite */
 function planeEachFx(kind, c, own){
-  const out = []; if(!pcOn() || !S.pc.cur) return out; const pl = S.pc.cur;
-  noReminder(String(pl.o || "")).split("\n").map(l => l.trim()).forEach(l => { let m;
+  const out = []; if(!pcOn() || !S.pc.cur) return out;
+  planeActive().forEach(pl => [...Array(pcTimes(pl))].forEach(() => noReminder(String(pl.o || "")).split("\n").map(l => l.trim()).forEach(l => { let m; // alle Ebenen, Fractured Realities doppelt (Nacht 30.12.2026)
     if(kind === "cast" && (m = l.match(PLANE_EACH_RES[0])) && (!m[1] || PLANE_HIST(c))) out.push({src:pl, t:/gain/i.test(m[2]) ? `you ${m[2].replace(/gains/i, "gain")}` : `you ${m[2].replace(/draws/i, "draw")}`});
     if(kind === "enter" && c && isLand(c) && (m = l.match(PLANE_EACH_RES[1]))) out.push({src:pl, t:`create ${m[1]} ${m[2]} creature token${/^(an?|one)$/i.test(m[1]) ? "" : "s"}`});
     if(kind === "dmg" && (m = l.match(PLANE_EACH_RES[2]))) out.push({src:pl, t:/may/i.test(m[1]) ? "you may draw a card" : "draw a card"});
     if(kind === "enter" && c && isCreature(c) && PLANE_EACH_RES[3].test(l)) out.push({src:pl, t:"power", c, may:true});
     if(kind === "crime" && (m = l.match(PLANE_EACH_RES[6]))) out.push({src:pl, t:/may/i.test(m[1]) ? "you may draw a card" : "draw a card"}); // Tarnation
-    if(kind === "draw" && c && (m = l.match(PLANE_EACH_RES[4])) && (m[1].toLowerCase() === "land") === isLand(c)) out.push({src:pl, t:`you ${m[2].toLowerCase() === "gains" ? "gain" : "lose"} ${m[3]} life`, c}); });
+    if(kind === "draw" && c && (m = l.match(PLANE_EACH_RES[4])) && (m[1].toLowerCase() === "land") === isLand(c)) out.push({src:pl, t:`you ${m[2].toLowerCase() === "gains" ? "gain" : "lose"} ${m[3]} life`, c}); })));
   return out;
 }
 function planeEachMine(ev){
@@ -8165,10 +8189,10 @@ function botClashMe(src){
 function planeSymFx(card, t){ if(!/^each player\b/i.test(t) || /\byour?\b/i.test(t)) return false; let st; try{ st = parseSteps(t, card); }catch(e){ return false; } if(!Array.isArray(st) || !st.length || st.some(x => !x || x.t === "manual")) return false;
   queued(() => runSteps(st, card, {})); return true; }
 function planeBotPhase(kind){
-  planeBot(BOT_ID).forEach(card => noReminder(String(card.o || "")).split("\n").forEach(l0 => { const l = l0.trim().replace(/^[^—]{1,40} — /, ""), m = l.match(/^When you planeswalk (?:to [^,]+?|here),? and at the beginning of your (upkeep|first main phase|precombat main phase|end step), (.+)$/i); if(!m) return;
+  planeBot(BOT_ID).forEach(card => [...Array(pcTimes(card))].forEach(() => noReminder(String(card.o || "")).split("\n").forEach(l0 => { const l = l0.trim().replace(/^[^—]{1,40} — /, ""), m = l.match(/^When you planeswalk (?:to [^,]+?|here),? and at the beginning of your (upkeep|first main phase|precombat main phase|end step), (.+)$/i); if(!m) return;
     if({"upkeep":"upkeep", "first main phase":"main1", "precombat main phase":"main1", "end step":"end"}[m[1].toLowerCase()] !== kind) return;
     let ok = false; try{ ok = planeBotFx(card, m[2].trim()) || botFx(card, m[2].trim(), {kind, pid:BOT_ID}) || planeSymFx(card, m[2].trim()); }catch(e){ console.error(e); }
-    botLog(ok ? `${card.n}: ${m[2].trim().slice(0, 90)}` : `${card.n}: «${m[2].trim()}» bitte von Hand ausführen`); }));
+    botLog(ok ? `${card.n}: ${m[2].trim().slice(0, 90)}` : `${card.n}: «${m[2].trim()}» bitte von Hand ausführen`); })));
 }
 function planeEachBot(kind, ev){
   if(!pcOn() || !S.pc.cur || !BOT) return;
@@ -8256,7 +8280,7 @@ async function planarRoll(){
   const k = turnKey(); if(S.pc.rollKey !== k){ S.pc.rollKey = k; S.pc.rolls = 0; } S.pc.rolls++;
   const f = pcDie(PC.roll ? PC.roll() : Math.floor(Math.random() * 6), t => act(t)); // 0 = Chaos, 1 = Planeswalk, 2–5 leer
   abilEvent({kind:"planarRoll", c:S.pc.cur}); // «Whenever you roll the planar die»
-  if(f === 0){ act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:S.pc.cur}); if(planePeekOn()) await planePeek(false); return "chaos"; }
+  if(f === 0){ act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: ✺ Chaos`); commit(); pcChaosAll(false); if(planePeekOn()) await planePeek(false); return "chaos"; }
   if(f === 1){ act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: Planeswalk`); commit(); await planeswalk(); return "walk"; }
   act(`würfelt den Planar-Würfel${cost ? ` (für {${cost}})` : ""}: leer`); commit(); return "blank";
 }
@@ -8268,19 +8292,19 @@ async function planeswalk(depth = 0){
   if(S.pc.reef){ delete S.pc.reef; } // Celestine Reef (26.12.2026)
   if(S.pc.unyaro){ delete S.pc.unyaro; const back = bf => (Array.isArray(bf) ? bf : []).forEach(c => { if(c && c.unyaro){ delete c.unyaro; delete c.phased; } }); back(S.bf); botIds().forEach(id => back(botOf(id).bf)); act("Unyaro: die ausgephasten Kreaturen phasen wieder ein"); } // Unyaro (26.12.2026)
   if(S.pc.chaotic && old && !(old._p && old._p.phen)){ delete S.pc.chaotic; act("Chaotic Aether endet (Ebenenwechsel)"); } // Chaotic Aether (26.12.2026): nur beim Wegwechseln von einer Ebene, nicht vom Phänomen
-  if(old){ if(bot) planeBotEvent({kind:"planeswalkAway", c:old}); else abilEvent({kind:"planeswalkAway", c:old}, [old]); S.pc.deck.push(old._p || {n:old.n, o:old.o, type:old.type, img:old.img}); }
+  [...(old ? [old] : []), ...(Array.isArray(S.pc.also) ? S.pc.also : [])].forEach(o => { if(bot) planeBotEvent({kind:"planeswalkAway", c:o}); else abilEvent({kind:"planeswalkAway", c:o}, [o]); S.pc.deck.push(o._p || {n:o.n, o:o.o, type:o.type, img:o.img}); }); S.pc.also = []; // alle Ebenen verlassen (Nacht 30.12.2026)
   const p = S.pc.deck.shift(); const card = planeCard(p); S.pc.cur = card; S.pc.walks = (S.pc.walks || 0) + 1; S.pc.walkKey = turnKey(); // walkKey: «if you planeswalked to X this turn» (Unyaro, 26.12.2026)
   if(bot){ botLog(`${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} ${p.n}`); commit(); if(!PC.quiet) toast(`${botName()} ${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} ${p.n}`);
-    if(p.phen){ planeBotEvent({kind:"encounter", c:card}); await planeswalk(depth + 1); return; }
-    planeBotEvent({kind:"planeswalkTo", c:card}); return; }
+    if(p.phen){ planeBotEvent({kind:"encounter", c:card}); if(PLANE_TWO_RE.test(p.o || "") && S.pc.cur !== card) return; await planeswalk(depth + 1); return; } // Spatial Merging: schon gewechselt
+    pcWalkToEv(card, true); return; }
   act(`${p.phen ? "trifft auf das Phänomen" : "wechselt zur Ebene"} ${p.n}`); commit();
   if(!PC.quiet) await abilModal(`${p.phen ? "Phänomen" : "Ebene"}: ${p.n}`, (box, done) => {
     if(okImg(p.img)){ const im = document.createElement("img"); im.src = p.img; im.alt = p.n; im.style.cssText = "width:min(480px,100%);border-radius:12px;display:block"; box.append(im); }
     box.append(Object.assign(document.createElement("p"), {textContent:p.o}));
     box.append(btn("Weiter", () => done(true), "primary"));
   });
-  if(p.phen){ abilEvent({kind:"encounter", c:card}); queued(() => planeswalk(depth + 1)); return; }
-  abilEvent({kind:"planeswalkTo", c:card});
+  if(p.phen){ abilEvent({kind:"encounter", c:card}); queued(() => { if(PLANE_TWO_RE.test(p.o || "") && S.pc.cur !== card) return; return planeswalk(depth + 1); }); return; } // Spatial Merging: der Schritt pcWalkTwo hat schon gewechselt
+  pcWalkToEv(card, false);
 }
 /* Planechase Etappe 2 (Nacht 18.12.2026): die KI würfelt den Planar-Würfel einmal gratis zu Beginn ihres ersten Hauptsegments.
    Die Auslöser der Ebene («chaos ensues», «planeswalk to/away», «encounter», «roll the planar die») führt sie mit dem Wortschatz von botFx aus;
@@ -8477,7 +8501,9 @@ function planeBotFx(card, t){
     const rev = BOT.library.splice(0, i + 1), x = rev.pop(); BOT.library.push(...shuffle(rev)); BOT.hand.push(x); botPutBf(card, x, BOT.hand); return true; }
   if(/^put your choice of a vigilance, menace, or trample counter on target creature you control$/i.test(t)){ const x = ownBest(); if(x){ const k = !kwHas(x, "trample") ? "Trample" : !kwHas(x, "menace") ? "Menace" : "Vigilance"; x.kw = [...(x.kw || []), k]; botLog(`${card.n}: ${x.n} erhält eine ${k}-Marke`); } return true; } // Ketria
   if(/^it deals damage equal to the number of pressure counters on it to each creature and each planeswalker$/i.test(t)){ const n = card.c || 0, safe = id => S.pc && (S.pc.keraliaSafe || []).includes(id); if(n > 0){ if(!safe(me.id)) myCreatures().filter(y => !kwHas(y, "indestructible") && tough(y) <= archDmg(n, false)).forEach(y => moveCard(y.u, "gy")); if(!safe(BOT_ID)) botDieAll(BOT.bf.filter(y => isCreature(y) && !kwHas(y, "indestructible") && tough(y) <= n)); botLog(`${card.n}: ${n} Schaden an jede Kreatur`); } return true; } // Mount Keralia
-  if(/^chaos ensues$/i.test(t)){ if((PC.chaosDepth || 0) > 1) return true; PC.chaosDepth = (PC.chaosDepth || 0) + 1; try{ planeBotEvent({kind:"chaos", c:card}); } finally { PC.chaosDepth--; } return true; } // Norn's Seedcore, Oteclán
+  if(/^reveal cards from the top of your planar deck until you reveal a plane card\. Planeswalk to it, except don't planeswalk away from any plane\. Put the rest of the revealed cards on the bottom of your planar deck in any order$/i.test(t)){ if((PC.chaosDepth || 0) > 1) return true; PC.chaosDepth = (PC.chaosDepth || 0) + 1; try{ pcAddPlane(card); } finally { PC.chaosDepth--; } return true; } // Norn's Seedcore (Nacht 30.12.2026)
+  if(/^reveal cards from the top of your planar deck until you reveal two plane cards\. Simultaneously planeswalk to both of them\./i.test(t)){ pcWalkTwo(card); return true; } // Spatial Merging, Fractured Realities (Nacht 30.12.2026)
+  if(/^chaos ensues$/i.test(t)){ if((PC.chaosDepth || 0) > 1) return true; PC.chaosDepth = (PC.chaosDepth || 0) + 1; try{ if(planeActive().includes(card)) pcChaosAll(true); else planeBotEvent({kind:"chaos", c:card}); } finally { PC.chaosDepth--; } return true; } // Norn's Seedcore, Oteclán; alle Ebenen (Nacht 30.12.2026)
   if((m = t.match(/^each player returns all (creature|land) cards from their graveyard to the battlefield( tapped)?$/i))){ const k = m[1].toLowerCase(), f = k === "land" ? isLand : isCreature, tap = !!m[2]; // Orzhova, Inys Haen
     S.gy.filter(f).forEach(y => { moveCard(y.u, "bf"); const z = S.bf.find(q => q.u === y.u); if(z && tap) z.tap = true; }); botAlive().forEach(id => withBot(id, () => BOT.gy.filter(f).forEach(y => botPutBf(card, y, BOT.gy, tap)))); botLog(`${card.n}: alle ${k === "land" ? "Länder" : "Kreaturen"} aus den Friedhöfen ins Spiel`); commit(); return true; }
   if((m = t.match(/^destroy all (nonland permanents|creatures)$/i))){ const f = /creatures/i.test(m[1]) ? isCreature : y => !isLand(y); // Sanctum of Serra, Planewide Disaster
@@ -8532,7 +8558,7 @@ function planeBotFx(card, t){
 }
 function planeBotEvent(ev){
   const card = ev.c || (S.pc && S.pc.cur); if(!card || typeof BOT === "undefined" || !BOT) return 0; let n = 0;
-  noReminder(String(card.o || "")).split("\n").forEach(l0 => { const l = l0.trim().replace(/^[^—]{1,40} — /, ""), m = l.match(/^(?:When|Whenever) (.+?), (.+)$/i); if(!m || PLANE_PEEK_RE.test(l) || pcTrig(m[1], card, ev) !== true) return;
+  for(let rep = 0; rep < pcTimes(card); rep++) noReminder(String(card.o || "")).split("\n").forEach(l0 => { /* Fractured Realities: doppelt (Nacht 30.12.2026) */ const l = l0.trim().replace(/^[^—]{1,40} — /, ""), m = l.match(/^(?:When|Whenever) (.+?), (.+)$/i); if(!m || PLANE_PEEK_RE.test(l) || pcTrig(m[1], card, ev) !== true) return;
     { const am = m[2].match(/^and at the beginning of your [a-z ]+?, (.+)$/i); if(am) m[2] = am[1]; } // «When you planeswalk here, and at the beginning of your upkeep, …» (Lorwyn Arena, 27.12.2026)
     let ok = false; try{ ok = planeBotFx(card, m[2].trim()) || botFx(card, m[2].trim(), {kind:ev.kind, pid:BOT_ID}) || planeSymFx(card, m[2].trim()); }catch(e){ console.error(e); }
     if(ok){ n++; botLog(`${card.n}: ${m[2].trim().slice(0, 90)}`); } else botLog(`${card.n}: «${m[2].trim()}» bitte von Hand ausführen`); });
@@ -8543,7 +8569,7 @@ async function botPlanarRoll(){
   const k = turnKey(); if(S.pc.rollKey !== k){ S.pc.rollKey = k; S.pc.rolls = 0; } if(S.pc.rolls) return null; S.pc.rolls++;
   const f = pcDie(PC.roll ? PC.roll() : Math.floor(Math.random() * 6), t => botLog(t));
   planeBotEvent({kind:"planarRoll", c:S.pc.cur});
-  if(f === 0){ botLog("würfelt den Planar-Würfel: ✺ Chaos"); commit(); planeBotEvent({kind:"chaos", c:S.pc.cur}); if(planePeekOn()) await planePeek(true); return "chaos"; }
+  if(f === 0){ botLog("würfelt den Planar-Würfel: ✺ Chaos"); commit(); pcChaosAll(true); if(planePeekOn()) await planePeek(true); return "chaos"; }
   if(f === 1){ botLog("würfelt den Planar-Würfel: Planeswalk"); commit(); await planeswalk(); return "walk"; }
   botLog("würfelt den Planar-Würfel: leer"); commit(); return "blank";
 }
@@ -8592,7 +8618,7 @@ function openPlaneDialog(){
   const box = $("#modalBox"); box.innerHTML = ""; box.append(head("Planechase: Ebene"));
   const cur = S.pc.cur, cost = pcRollCost();
   box.insertAdjacentHTML("beforeend", `<p class="muted" style="margin:0">Ebenen-Deck: ${S.pc.deck.length} Karten · Ebenenwechsel bisher: ${S.pc.walks || 0}. In deinem Zug kannst du den Planar-Würfel werfen: der erste Wurf im Zug ist gratis, jeder weitere kostet {1} mehr. ✺ Chaos löst die Chaos-Fähigkeit der Ebene aus, ⟴ wechselt die Ebene. Im Zug einer KI würfelt sie selbst einmal; dann gehören ihr die Auslöser und «you control»-Effekte der Ebene. «All creatures …» gilt für alle.</p>`);
-  if(cur){ box.append(Object.assign(document.createElement("h3"), {textContent:cur.n})); if(okImg(cur.img)){ const im = document.createElement("img"); im.src = cur.img; im.alt = cur.n; im.style.cssText = "width:min(420px,100%);border-radius:12px;display:block"; box.append(im); } box.append(Object.assign(document.createElement("p"), {textContent:cur.o})); }
+  planeActive().forEach(cur => { box.append(Object.assign(document.createElement("h3"), {textContent:cur.n})); if(okImg(cur.img)){ const im = document.createElement("img"); im.src = cur.img; im.alt = cur.n; im.style.cssText = "width:min(420px,100%);border-radius:12px;display:block"; box.append(im); } box.append(Object.assign(document.createElement("p"), {textContent:cur.o})); });
   const row = document.createElement("div"); row.className = "row";
   row.append(btn(`Planar-Würfel werfen${cost ? ` ({${cost}})` : " (gratis)"}`, () => { closeModal(); queued(() => planarRoll()); }, "primary"),
     btn("Ebene wechseln (von Hand)", () => { closeModal(); queued(() => planeswalk()); }, "small"),
@@ -10534,6 +10560,10 @@ function matchStep(p, src, full){
     if(/^draw that many cards$/i.test(p) && /put the cards in your hand on the bottom of your library in any order, then draw that many cards/i.test(f)) return [{t:"skip", src:p}];
     if(/^reveal the top three cards of your planar deck$/i.test(p) && /Each of the revealed cards' chaos abilities triggers/i.test(f)) return [{t:"pcRevealChaos", n:3, src:p}];
     if(/^reveal cards from the top of your planar deck until you reveal a plane card$/i.test(p) && /Chaos ensues on that plane/i.test(f)) return [{t:"pcRevealChaos", src:p}];
+    if(/^reveal cards from the top of your planar deck until you reveal two plane cards$/i.test(p) && /Simultaneously planeswalk to both of them/i.test(f)) return [{t:"pcWalkTwo", src:p}]; // Spatial Merging, Fractured Realities (Nacht 30.12.2026)
+    if((/^simultaneously planeswalk to both of them$/i.test(p) || /^put all other cards revealed this way on the bottom of your planar deck in (?:any|a random) order$/i.test(p) || /^for each of those planes, if a triggered ability of that plane triggers, that ability triggers an additional time$/i.test(p)) && /until you reveal two plane cards/i.test(f)) return [{t:"skip", src:p}];
+    if(/^reveal cards from the top of your planar deck until you reveal a plane card$/i.test(p) && /except don't planeswalk away from any plane/i.test(f)) return [{t:"pcAddPlane", src:p}]; // Norn's Seedcore (Nacht 30.12.2026)
+    if((/^planeswalk to it, except don't planeswalk away from any plane$/i.test(p) || /^put the rest of the revealed cards on the bottom of your planar deck in any order$/i.test(p)) && /except don't planeswalk away from any plane/i.test(f)) return [{t:"skip", src:p}];
     if((/^each of the revealed cards' chaos abilities triggers$/i.test(p) || /^chaos ensues on that plane$/i.test(p) || /^put (?:all cards revealed this way|the revealed cards) on the bottom of your planar deck in any order$/i.test(p)) && /(?:reveal the top three cards of your planar deck|until you reveal a plane card\. Chaos ensues on that plane)/i.test(f)) return [{t:"skip", src:p}];
     if(/^reveal cards from the top of your planar deck until you reveal five plane cards$/i.test(p)) return [{t:"pcTunnel", src:p}];
     { const m = p.match(/^for each opponent, (?:you )?create an? (\d+\/\d+ [a-z]+ [A-Z][a-z]+ (?:artifact )?creature) token(?: with ([a-z, ]+?))? that attacks that opponent this turn if able$/i); if(m) return [{t:"tokenEachOpp", desc:m[1], extra:m[2] || "", src:p}]; } // City of the Daleks (Planechase 26.12.2026)
@@ -18131,8 +18161,10 @@ async function runSteps(steps, src, ctx = {}){
       case "pcChaotic": { if(!pcOn()) break; S.pc.chaotic = true; act(`${src.n}: jeder leere Wurf des Planar-Würfels ist Chaos, bis ein Spieler von einer Ebene wegwechselt`); commit(); break; } // Chaotic Aether (Planechase 26.12.2026)
       case "pcFixed": { if(!pcOn()) break; S.pc.fixed = {pid:me.id, k:turnKey()}; act(`${src.n}: bis zu deinem nächsten Zug wird aus «Planeswalk» beim Würfeln Chaos`); commit(); break; } // Fixed Point in Time (Planechase 26.12.2026)
       case "pcWalk": { if(st.noSac && (ctx.last || S.bf.some(x => isCreature(x) && !x.fd))) break; if(pcOn() && S.pc.deck.length){ act(`${src.n}: Ebenenwechsel`); commit(); await planeswalk(); } break; } // Planechase (22.12.2026)
+      case "pcWalkTwo": { if((PC.myChaos || 0) > 1) break; PC.myChaos = (PC.myChaos || 0) + 1; try{ pcWalkTwo(src); } finally { PC.myChaos--; } commit(); break; } // Spatial Merging, Fractured Realities (Nacht 30.12.2026)
+      case "pcAddPlane": { if((PC.myChaos || 0) > 1) break; PC.myChaos = (PC.myChaos || 0) + 1; try{ pcAddPlane(src); } finally { PC.myChaos--; } commit(); break; } // Norn's Seedcore (Nacht 30.12.2026)
       case "pcChaos": { if(!pcOn() || !S.pc.cur || (PC.myChaos || 0) > 1) break; PC.myChaos = (PC.myChaos || 0) + 1; // «chaos ensues» als Wirkung (Norn's Seedcore, Oteclán)
-        try{ act(`${src.n}: ✺ Chaos`); commit(); abilEvent({kind:"chaos", c:S.pc.cur}); if(planePeekOn()) await planePeek(false); } finally { PC.myChaos--; } break; }
+        try{ act(`${src.n}: ✺ Chaos`); commit(); pcChaosAll(false); if(planePeekOn()) await planePeek(false); } finally { PC.myChaos--; } break; }
       case "life20": { if(S.lifeLock || S.life >= 20) break; if(!(await confirmMay(src, `Lebenspunkte auf 20 setzen (jetzt ${S.life})`))) break; act(`${src.n}: Lebenspunkte werden 20 (vorher ${S.life})`); S.life = 20; commit(); break; } // Sanctum of Serra
       case "pcNoCast": { if(!pcOn()) break; const t = await pickTarget(`${src.n}: welcher Spieler kann keine Zauber wirken, bis jemand die Ebene wechselt?`, "target player", false); if(!t || t.kind !== "player") break; // Eloren Wilds
         S.pc.noCast = t.pid; act(`${src.n}: ${t.pid === me.id ? "du" : oppByPid(t.pid)} kann keine Zauber wirken, bis ein Spieler die Ebene wechselt`); commit(); break; }
@@ -19419,7 +19451,7 @@ function abilEvent(ev, extraSrc){
   srcs.forEach(src => parseAbilities(src).forEach(ab => {
     if(ab.kind !== "trig") return;
     if(src._p && planeEachLine(ab.line || ab.text)) return; // regelt planeEachMine
-    if(trigMatches(ab, src, ev)) fire.push({src, ab});
+    if(trigMatches(ab, src, ev)){ fire.push({src, ab}); if(src._fract) fire.push({src, ab}); } // Fractured Realities: Auslöser der Ebene doppelt (Nacht 30.12.2026)
   }));
   // Eminence: wirkt auch aus der Kommandozone (Nacht 23.11.2026)
   (S.cz || []).forEach(src => { if(!src || srcs.includes(src)) return; const em = String(src.o || "").split("\n").filter(l => /^Eminence — /.test(l)).map(l => l.replace(/^Eminence — /, "").trim()); if(!em.length) return;
@@ -21244,7 +21276,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.30-1";
+const APP_VERSION = "2026.12.30-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
@@ -21735,7 +21767,7 @@ function restartBots(){
     if(deck.length) startBot(b.deckName, b.format, deck, id);
   });
   useBot("bot");
-  if(pcOn()){ const d = [...S.pc.deck, ...(S.pc.cur ? [S.pc.cur._p || {n:S.pc.cur.n, o:S.pc.cur.o, type:S.pc.cur.type, img:S.pc.cur.img}] : [])]; pcStart(shuffle(d)); } // Planechase (Zweig nacht/2026-12-05)
+  if(pcOn()){ const d = [...S.pc.deck, ...planeActive().map(c => c._p || {n:c.n, o:c.o, type:c.type, img:c.img})]; pcStart(shuffle(d)); } // Planechase (Zweig nacht/2026-12-05)
   if(archOn()){ (S.arch.active || []).forEach(c => S.arch.deck.push(c.sc || {n:c.n, o:c.o, img:c.img, ongoing:true})); S.arch.active = []; S.arch.deck = shuffle(S.arch.deck); S.arch.n = 0; S.arch.last = null; S.arch.lastKey = null; S.life = Math.max(40, S.life); S.startLife = S.life; act(`ist der Erzfeind: ${S.life} Leben, Komplott-Deck neu gemischt`); }
   if(!ids.length){ commit(); return; }
   const seats = [me.id, ...botIds()];

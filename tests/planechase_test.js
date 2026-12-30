@@ -20,7 +20,7 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   const roll = async f => { ev(`PC.roll = () => ${f}`); const pr = ev('planarRoll()'); await wait(300); await drain(); const r = await pr; await wait(200); await drain(); return r; };
 
   // Prüfung: nur Ebenen mit lauter Auslösern gelten als automatisch
-  w.__p = pl("Norn's Seedcore"); check(!ev('planeAuto(window.__p)'), "Norn's Seedcore (zwei Ebenen gleichzeitig) nicht automatisch"); // Celestine Reef ist seit 26.12.2026 automatisch, Tazeem seit Etappe 2, Sokenzan seit 27.12.2026
+  w.__p = pl("Norn's Seedcore"); check(ev('planeAuto(window.__p)'), "Norn's Seedcore (zwei Ebenen gleichzeitig) seit 30.12.2026 automatisch"); // Celestine Reef ist seit 26.12.2026 automatisch, Tazeem seit Etappe 2, Sokenzan seit 27.12.2026
   w.__p = pl('The Fourth Sphere'); check(ev('planeAuto(window.__p)'), 'The Fourth Sphere automatisch');
   // Start: Phänomen oben kommt unter das Deck
   start([pl('Mutual Epiphany'), pl('The Fourth Sphere'), pl('Spectrox Mines')]);
