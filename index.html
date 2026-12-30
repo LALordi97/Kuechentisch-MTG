@@ -9396,7 +9396,7 @@ function markOnMove(c, from, to, wasFd){
   if(c && to === "bf" && from !== "bf" && !c.fd && isCreature(c) && typeof abilAuto === "function" && abilAuto() && hasExploit(c)) queued(() => exploitEnter(c));
   if(c && from === "bf" && to !== "bf" && Array.isArray(S.thiefU) && S.thiefU.includes(c.u)){ S.thiefU = S.thiefU.filter(u => u !== c.u); queued(async () => { const t = liveOpps().length === 1 ? {pid:liveOpps()[0].id} : await pickTarget(`${c.n}: welcher Gegner zieht eine Karte?`, "target opponent", false); if(!t || !t.pid || t.pid === me.id) return; const r = await requestOpp(t.pid, {kind:"draw", n:1, src:c.n}); act(`${c.n}: ${oppByPid(t.pid)} zieht ${r && r.n != null ? r.n : 1} Karte`); }); } // Thief of Existence (Nacht 03.12.2026)
   if(c && from === "bf" && c._clav){ const k = c._clav; delete c._clav; if(to === "gy" && !wasFd) queued(async () => { for(let i = 0; i < k; i++){ act(`${c.n} stirbt (Clavileño): Karte ziehen und getappter 4/3 Vampir-Dämon`); draw(1); const src = {n:"Clavileño", o:"", type:"Ability"}; await runSteps(parseSteps("Create a tapped 4/3 white and black Vampire Demon creature token with flying.", src), src, {}); } commit(); }); } // Clavileño (Nacht 07.12.2026)
-  if(c && from === "bf" && to !== "bf"){ sagaLeave(c); if(to === "gy" && !wasFd) abilEvent({kind:"die", c}, [c]); delete c.evoked; delete c.loyUsed; delete c.wasCast; delete c.castHand; delete c.pump; delete c.tkw; delete c.harnessed; delete c.coward; delete c.glass; if(c._vehPWO) vehClear(c); }
+  if(c && from === "bf" && to !== "bf"){ sagaLeave(c); if(to === "gy" && !wasFd) abilEvent({kind:"die", c}, [c]); if(to === "cz" && !wasFd && isCreature(c)) abilEvent({kind:"toCz", c}); /* Reyhan (30.12.2026) */ delete c.evoked; delete c.loyUsed; delete c.wasCast; delete c.castHand; delete c.pump; delete c.tkw; delete c.harnessed; delete c.coward; delete c.glass; if(c._vehPWO) vehClear(c); }
   if(!c || !markAutoOn()) return;
   if(to === "bf" && from !== "bf" && !c.fd) markEvent({kind:"enter", c});
   else if(from === "bf" && to === "gy" && !wasFd) markEvent({kind:"die", c}, [c]);
@@ -10923,6 +10923,10 @@ function matchStep2(p, src, full, SELF){
     if((m = p.match(/^each opponent mills (\w+) cards$/i))) return [{t:"oppMill", n:nWord(m[1]) || +m[1], ifNotKicked:true}];
     if(/^if this spell was kicked, instead each opponent mills half their library, rounded up$/i.test(p)) return [{t:"oppMill", n:0, half:true, ifKicked:true}]; }
   if(/^return a permanent you control to its owner's hand$/i.test(p)) return [{t:"bouncePerm"}]; // Kor Skyfisher
+  // Bericht CEDH Schund (30.12.2026)
+  if(/^you may put that many \+1\/\+1 counters on target creature$/i.test(p) && /if it had one or more \+1\/\+1 counters on it/i.test((src && src.o) || full || "")) return [{t:"reyhanMove"}]; // Reyhan
+  if(/^any number of target players each discard a card$/i.test(p)) return [{t:"tinyDiscard"}]; // Tinybones Joins Up
+  if(/^any number of target players each mill a card and lose 1 life$/i.test(p)) return [{t:"tinyMill"}];
   // Bericht CEDH Baron Pip (30.12.2026)
   if(/^zemo boast$/i.test(p)) return [{t:"zemoBoast"}];
   if(new RegExp(`^(?:${SELF}|this creature|it) connives$`, "i").test(p)) return [{t:"connive"}]; // Baron Helmut Zemo
@@ -16900,6 +16904,20 @@ async function runSteps(steps, src, ctx = {}){
         if(got.length){ poolAdd(got); ctx.lastMana = got; src._manaKey = turnKey(); act(`${src.n}: ${got.length} Mana in den Pool (${got.join("")})`); } commit(); break; }
       // Nacht 26.11.2026
       case "bouncePerm": { const l = S.bf.filter(c => !c.fd && !(st.nonland && isLand(c))); if(!l.length) break; const p = l.length === 1 ? l : await pickCards(`${src.n}: welche ${st.nonland ? "bleibende Karte (kein Land)" : "bleibende Karte"} auf die Hand?`, l, 1, {none:"Erste"}); const c = (p && p[0]) || l[0]; moveCard(c.u, "hand"); act(`${src.n}: ${c.n} geht auf die Hand`); commit(); break; }
+      case "tinyDiscard": case "tinyMill": { const disc = st.t === "tinyDiscard";
+        const pids = (await pickAnyPlayers(`${src.n}: welche Spieler ${disc ? "werfen je eine Karte ab" : "mahlen je eine Karte und verlieren 1 Leben"}? (beliebig viele)`, {preset:true})) || [];
+        for(const pid of pids){
+          if(disc){ if(pid === me.id){ if(!S.hand.length) continue; const p = await pickCards(`${src.n}: wirf eine Karte ab`, S.hand.slice(), 1, {none:"Erste"}); const c = (p && p[0] && S.hand.includes(p[0])) ? p[0] : S.hand[0]; moveCard(c.u, "gy"); abilEvent({kind:"discard", c}); act(`${src.n}: du wirfst ${c.n} ab`); commit(); }
+            else { const r = await requestOpp(pid, {kind:"discard", n:1, src:src.n}); act(`${src.n}: ${oppByPid(pid)} wirft ${r && r.cards && r.cards.length ? r.cards.join(", ") : "nichts"} ab`); } }
+          else { await millPid(pid, {n:1}, src); if(pid === me.id){ S.life -= 1; lifeChanged(me.id, -1); act(`${src.n}: du verlierst 1 Leben`); commit(); } else hitOpponent(pid, {kind:"loss", amount:1, src:src.n}); }
+        }
+        if(!pids.length) act(`${src.n}: kein Spieler gewählt`); break; }
+      case "reyhanMove": { const e = ctx.ev && ctx.ev.c; const n = e ? Math.max(0, e.lastC || 0) : 0; if(!n){ act(`${src.n}: keine Marken`); break; }
+        if(!(await confirmMay(src, `${n} +1/+1-Marke(n) auf eine Kreatur legen`))) break;
+        const t = await pickTarget(`${src.n}: ${n} +1/+1-Marke(n) auf …`, "target creature", false); if(!t || t.kind !== "card") break;
+        if(t.mine){ const k = plusCtrN(t.card, n); t.card.c = (t.card.c || 0) + k; abilEvent({kind:"countersOn", c:t.card}); act(`${src.n}: +${k} +1/+1-Marke(n) auf ${t.card.n}`); }
+        else { hitOpponent(t.pid, {kind:"ctr", amount:n, card:t.card.u, src:src.n}); act(`${src.n}: +${n} +1/+1-Marke(n) auf ${t.card.n} (${oppByPid(t.pid)})`); }
+        commit(); break; }
       case "poxAll": case "poxPlague": { const pl = st.t === "poxPlague", div = pl ? 2 : 3, sacs = pl ? ["permanent"] : ["creature", "land"];
         await poxMine(src, div, !pl, sacs); for(const o of liveOpps()) await poxOpp(src, o.id, div, !pl, sacs); commit(); break; }
       case "smogChain": { const t = await pickPlayers(`${src.n}: welcher Spieler wirft zwei Karten ab?`, 1); if(!t || !t[0]) break; await smogChain(src.n, t[0]); break; }
@@ -19211,6 +19229,8 @@ function trigMatches(ab, src, ev){
   if(ev.kind === "combatDamageToYou") return /^(a creature|one or more creatures|a source) deals? (combat )?damage to you$/i.test(cond) || /^combat damage is dealt to you$/i.test(cond);
   if(ev.kind === "cast" && / during your turn$/i.test(cond) && TURN.active !== me.id) return false;
   if(ev.kind === "castSelf") return /^you cast this spell$/i.test(cond) && ev.c === src;
+  if(ev.kind === "toCz") return /^a creature you control dies or is put into the command zone$/i.test(cond) && !!ev.c && isCreature(ev.c); // Reyhan (30.12.2026)
+  if(ev.kind === "die" && /^a creature you control dies or is put into the command zone$/i.test(cond)) return trigMatches({...ab, cond:"a creature you control dies"}, src, ev);
   if(ev.kind === "noncombatOpp") return /^a source you control deals noncombat damage to an opponent$/i.test(cond);
   if(ev.kind === "attack" && new RegExp(`^(${SELF}|this creature) attacks for the first time each turn$`, "i").test(cond)){ if(ev.c !== src) return false; const k = turnKey(); if(src._firstAtk === k) return false; src._firstAtk = k; return true; }
   if(ev.kind === "leaveBf") return ev.c === src && new RegExp(`^(${SELF}|this creature|this permanent|this artifact|this enchantment) leaves the battlefield$`, "i").test(cond);
@@ -19288,6 +19308,7 @@ function interveningIf(text, src, opts){
   else if((k = c.match(/^an opponent controls (\w+) or more (.+)$/))) ok = liveOpps().some(o => (Array.isArray(others[o.id].bf) ? others[o.id].bf : []).filter(x => x && descMatch(k[2].replace(/s$/, ""), x)).length >= (nWord(k[1]) || 0));
   else if(/^you control a commander$/.test(c)) ok = S.bf.some(x => x.cmdr);
   else if(/^it was a creature$/.test(c)) ok = true;
+  else if(/^it had one or more \+1\/\+1 counters on it$/.test(c)){ const e = arguments[2] && arguments[2].ev && arguments[2].ev.c; ok = e ? (e.lastC || 0) > 0 && (!e.cn || e.cn === "+1/+1") : null; } // Reyhan, Last of the Abzan (30.12.2026)
   else if(/^you haven't added mana with this ability this turn$/.test(c)) ok = src._manaKey !== turnKey();
   else if(/^no mana was spent to cast it$/.test(c)) ok = arguments[2] && arguments[2].free != null ? !!arguments[2].free : null;
   else if(/^you cast it from your hand$/.test(c)) ok = !!(src && src.wasCast && src.castHand); // Wakening Sun's Avatar (Nacht 04.12.2026)
@@ -20407,7 +20428,7 @@ function cardCheck(t){
     const steps = texts.flatMap(tx => parseSteps(tx, c));
     const man = steps.filter(s => s.t === "manual" || s.t === "note").map(s => s.text);
     steps.forEach(s => { if(typeof s.each === "string" && s.each){ let v = null; try{ v = xExpr(s.each, c); }catch(e){} if(v == null) man.push(`Anzahl «für jede(n) ${s.each}» wird nachgefragt`); } });
-    if(ab.kind === "trig" && /^if /i.test(ab.text)){ const iff = interveningIf(ab.text, c); if(iff.ok === null && !/^(no mana was spent to cast it|you cast (?:it|him|her)|it's the first time that creature has become tapped this turn|no spells were cast last turn|it isn't that player's turn|it was kicked|there are four or more card types among cards in your graveyard|(?:\{[wubrgc]\})+ was spent to cast it)$/i.test(iff.cond || "")) man.unshift(`Bedingung «${iff.cond}» wird nachgefragt`); }
+    if(ab.kind === "trig" && /^if /i.test(ab.text)){ const iff = interveningIf(ab.text, c); if(iff.ok === null && !/^(no mana was spent to cast it|you cast (?:it|him|her)|it's the first time that creature has become tapped this turn|no spells were cast last turn|it isn't that player's turn|it was kicked|there are four or more card types among cards in your graveyard|(?:\{[wubrgc]\})+ was spent to cast it|it had one or more \+1\/\+1 counters on it)$/i.test(iff.cond || "")) man.unshift(`Bedingung «${iff.cond}» wird nachgefragt`); }
     if(man.length) out.manual.push(`${line.slice(0, 90)} → selbst: ${man.join(" / ")}`);
     else out.auto.push(line);
   });
@@ -21443,7 +21464,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.30-5";
+const APP_VERSION = "2026.12.30-6";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
