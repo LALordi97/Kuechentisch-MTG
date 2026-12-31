@@ -34,5 +34,12 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   check(ev('S.pc.reef') === ev('me.id'), `Celestine Reef: mein Chaos schützt mich`);
   ev('BOT.life = 0; botChanged(); commit()'); check(!ev('botAlive().includes(BOT_ID)'), `Celestine Reef: die KI mit 0 Leben scheidet aus, wenn ich geschützt bin`);
   ev('BOT.life = 20; botChanged(); commit()');
+  // Pools of Becoming deckt Stairs to Infinity auf: dessen Chaos (oberste Karte zeigen, Phänomen darunter) läuft für die KI und für mich (Nacht 31.12.2026)
+  const PB = "Pools of Becoming", ST = "Stairs to Infinity", CA = "Chaotic Aether", FS = "The Fourth Sphere";
+  start([P[PB], P[ST], P[PX], P[PN], P[CA], P[FS]], 'BOT_ID'); ev('BOT.turn = 6; S.pc.rolls = 0; S.pc.rollKey = null; PC.roll = () => 0'); await ev('botPlanarRoll()'); await wait(300); await drain();
+  check(ev('S.pc.deck.map(p => p.n).join("|")') === [FS, CA, ST, PX, PN].join('|'), `Pools/Stairs (KI): Phänomen unter das Ebenen-Deck (${ev('S.pc.deck.map(p => p.n).join("|")')})`);
+  check(!ev('BOT.log ? BOT.log.join("\\n") : ""').includes('bitte von Hand'), `Pools/Stairs (KI): nichts von Hand`);
+  start([P[PB], P[ST], P[PX], P[PN], P[CA], P[FS]]); ev('PC.peek = () => true; PC.roll = () => 0; S.pc.rolls = 0'); { const p3 = ev('planarRoll()'); await wait(400); await drain(); await p3; await wait(300); await drain(); }
+  check(ev('S.pc.deck.map(p => p.n).join("|")') === [FS, CA, ST, PX, PN].join('|'), `Pools/Stairs (ich): oberste Karte unter das Ebenen-Deck (${ev('S.pc.deck.map(p => p.n).join("|")')})`);
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

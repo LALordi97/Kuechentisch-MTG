@@ -8104,15 +8104,15 @@ function planeNoBlock(c){ if(!pcOn() || !c) return false; return planeActive().s
 function planeNoAttack(c){ if(!pcOn() || !c) return false; return planeActive().some(x => { const o = noReminder(x.o || ""); let m; return ((m = o.match(/^Creatures with power (\d+) or greater can't attack or block\.?$/im)) && power(c) >= +m[1]) || (/^Creatures without flying or islandwalk can't attack\.?$/im.test(o) && !kwHas(c, "flying") && !kwHas(c, "islandwalk") && !/\bislandwalk\b/i.test(c.o || "")); }); }
 /* Stairs to Infinity: «Whenever chaos ensues, reveal the top card of your planar deck. You may put it on the bottom of your planar deck.» (18.12.2026) */
 const PLANE_PEEK_RE = /^Whenever chaos ensues, reveal the top card of your planar deck\. You may put it on the bottom of your planar deck\.$/i;
-async function planePeek(bot){
-  const top = S.pc && S.pc.deck[0]; if(!top) return;
-  if(bot){ const under = !!top.phen; if(under) S.pc.deck.push(S.pc.deck.shift()); botLog(`${S.pc.cur.n}: deckt ${top.n} auf${under ? " und legt es unter das Ebenen-Deck" : ", bleibt oben"}`); commit(); return; }
-  const under = PC.quiet ? (PC.peek ? PC.peek(top) : false) : await abilModal(`${S.pc.cur.n}: oberste Karte des Ebenen-Decks`, (box, done) => {
+async function planePeek(bot, nm){ // nm: Name der Ebene, wenn sie nicht die aktuelle ist (von Pools of Becoming aufgedeckt, Nacht 31.12.2026)
+  const top = S.pc && S.pc.deck[0]; if(!top) return; nm = nm || S.pc.cur.n;
+  if(bot){ const under = !!top.phen; if(under) S.pc.deck.push(S.pc.deck.shift()); botLog(`${nm}: deckt ${top.n} auf${under ? " und legt es unter das Ebenen-Deck" : ", bleibt oben"}`); commit(); return; }
+  const under = PC.quiet ? (PC.peek ? PC.peek(top) : false) : await abilModal(`${nm}: oberste Karte des Ebenen-Decks`, (box, done) => {
     if(okImg(top.img)){ const im = document.createElement("img"); im.src = top.img; im.alt = top.n; im.style.cssText = "width:min(420px,100%);border-radius:12px;display:block"; box.append(im); }
     box.append(Object.assign(document.createElement("h3"), {textContent:top.n}), Object.assign(document.createElement("p"), {textContent:top.o}));
     const row = document.createElement("div"); row.className = "row"; row.append(btn("Unter das Ebenen-Deck", () => done(true), "primary"), btn("Oben lassen", () => done(false), "small")); box.append(row); });
   if(under && S.pc.deck[0] === top) S.pc.deck.push(S.pc.deck.shift());
-  act(`${S.pc.cur.n}: deckt ${top.n} auf${under ? " und legt es unter das Ebenen-Deck" : ", bleibt oben"}`); commit();
+  act(`${nm}: deckt ${top.n} auf${under ? " und legt es unter das Ebenen-Deck" : ", bleibt oben"}`); commit();
 }
 const planePeekOn = () => pcOn() && !!S.pc.cur && noReminder(S.pc.cur.o || "").split("\n").some(l => PLANE_PEEK_RE.test(l.trim()));
 /* Velis Vel (Planechase 24.12.2026): +1/+1 je andere Kreatur im Spiel (alle Spieler am Tisch), die mindestens einen Kreaturentyp mit ihr teilt; Wechselbalg teilt alle */
@@ -8361,6 +8361,7 @@ function planeBotFx(card, t){
   const ownAll = (p, tg, kw) => { BOT.bf.filter(isCreature).forEach(y => botPumpEot(y, p, tg, kw)); botLog(`${card.n}: Kreaturen der KI ${p || tg ? `+${p}/+${tg} ` : ""}${kw.length ? kw.join(", ") + " " : ""}bis Zugende`); return true; };
   const othersSac = f => { const mineL = S.bf.filter(y => !y.fd && f(y)).sort((a, b) => threatScore(a) - threatScore(b)); if(mineL[0]){ moveCard(mineL[0].u, "gy"); botLog(`${card.n}: du opferst ${mineL[0].n}`); }
     botAlive().filter(id => id !== BOT_ID).forEach(id => withBot(id, () => { const o = BOT.bf.filter(f).sort((a, b) => threatScore(a) - threatScore(b))[0]; if(o){ botSac(o); botLog(`${card.n}: opfert ${o.n}`); } })); return true; };
+  if(/^reveal the top card of your planar deck\. You may put it on the bottom of your planar deck$/i.test(t)){ if(S.pc) planePeek(true, card.n); return true; } // Stairs to Infinity, von Pools of Becoming aufgedeckt (Nacht 31.12.2026)
   if(/^until a player planeswalks, you can't lose the game and your opponents can't win the game$/i.test(t)){ if(S.pc) S.pc.reef = BOT_ID; botLog(`${card.n}: kann das Spiel nicht verlieren, bis ein Spieler die Ebene wechselt`); return true; } // Celestine Reef (Nacht 31.12.2026)
   if(/^destroy target creature that isn't enchanted$/i.test(t)){ const x = mineBest(y => !kwHas(y, "indestructible") && !S.bf.some(a => a.eq === y.u && /\bAura\b/.test(a.type || "")), 2); if(x){ botLog(`${card.n} zerstört ${x.n}`); moveCard(x.u, "gy"); } return true; } // Akoum
   if((m = t.match(/^(?:you may )?destroy target (creature|nonland permanent)$/i))){ const x = m[1] === "creature" ? mineBest(y => !kwHas(y, "indestructible"), 2) : S.bf.filter(y => !y.fd && !isLand(y) && myTargetable(y, card) && !kwHas(y, "indestructible")).sort((a, b) => threatScore(b) - threatScore(a)).filter(y => threatScore(y) >= 2)[0]; if(x){ botLog(`${card.n} zerstört ${x.n}`); moveCard(x.u, "gy"); } return true; } // Furnace Layer
@@ -18224,7 +18225,7 @@ async function runSteps(steps, src, ctx = {}){
       case "pcRevealChaos": { if(!pcOn() || !Array.isArray(S.pc.deck) || (PC.myChaos || 0) > 1) break; let rev; // Pools of Becoming (n = 3), The Fertile Lands of Saulvinia (bis zur ersten Ebene) – Planechase 26.12.2026
         if(st.n) rev = S.pc.deck.splice(0, st.n); else { const i = S.pc.deck.findIndex(p => !p.phen); if(i < 0) break; rev = S.pc.deck.splice(0, i + 1); }
         PC.myChaos = (PC.myChaos || 0) + 1;
-        try{ for(const p of rev.filter(p => !p.phen)){ const pc = planeCard(p); act(`${src.n}: deckt ${p.n} auf – ✺ Chaos dort`); commit(); abilEvent({kind:"chaos", c:pc}, [pc]); } } finally { PC.myChaos--; }
+        try{ for(const p of rev.filter(p => !p.phen)){ const pc = planeCard(p); act(`${src.n}: deckt ${p.n} auf – ✺ Chaos dort`); commit(); abilEvent({kind:"chaos", c:pc}, [pc]); if(noReminder(pc.o || "").split("\n").some(l => PLANE_PEEK_RE.test(l.trim()))) await planePeek(false, pc.n); } } finally { PC.myChaos--; }
         S.pc.deck.push(...rev); commit(); break; }
       case "pcTunnel": { if(!pcOn() || !Array.isArray(S.pc.deck)) break; const rev = []; while(S.pc.deck.length && rev.filter(p => !p.phen).length < 5) rev.push(S.pc.deck.shift()); // Interplanar Tunnel (Planechase 26.12.2026)
         const pl = rev.filter(p => !p.phen); if(!pl.length){ S.pc.deck.push(...rev); break; } const cards = pl.map(p => planeCard(p));
@@ -21503,7 +21504,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2026.12.31-1";
+const APP_VERSION = "2026.12.31-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
