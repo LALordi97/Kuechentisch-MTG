@@ -3944,6 +3944,7 @@ function botIf(src, t, ev){
   else if(/^you control seven or more lands with different names$/i.test(q)) ok = new Set(BOT.bf.filter(isLand).map(y => y.n)).size >= 7; // Field of the Dead
   else if(/^this creature is in the command zone or on the battlefield$/i.test(q)) ok = true; // Eminence
   else if(/^you're the monarch$/i.test(q)) ok = !!BOT.monarch;
+  else if(/^it's your main phase$/i.test(q)) ok = TURN.active === BOT_ID && (BOT.phaseK === "main1" || BOT.phaseK === "main2"); // Moraug der KI (Nacht 31.12.2026)
   else if(/^you have the city's blessing$/i.test(q)){ if(BOT.bf.length >= 10) BOT.blessing = true; ok = !!BOT.blessing; } // Twilight Prophet
   else if(/^you cast it$/i.test(q)) ok = ev.kind === "self"; // Tiamat
   else if(/^it was kicked$/i.test(q)) ok = !!src._kick; // Goblin Bushwhacker (KI verbessern 20.12.2026)
@@ -4232,6 +4233,7 @@ function botTransform(c){ if(!c.n2 && !c._front) return false; const f = c.n; de
 function botWhole(src, t, ev, dry){
   let k; const run = f => { if(!dry) f(); return true; }, on = () => BOT.bf.includes(src), nm = /^this creature$/i;
   if(/^you take the initiative$/i.test(t)) return run(() => botTakeInit(src)); // KI verbessern (19.12.2026)
+  if(/^(?:if it's your main phase, )?there's an additional combat phase after this phase\. At the beginning of that combat, untap all creatures you control$/i.test(t)) return run(() => { if(TURN.active === BOT_ID && BOT.phaseK === "main1"){ BOT.xCombat = (BOT.xCombat || 0) + 1; BOT.xUntapAll = (BOT.xUntapAll || 0) + 1; botLog(`${src.n}: nach dem Kampf folgt eine zusätzliche Kampfphase`); } }); // Moraug (Nacht 31.12.2026; nach dem Kampf nicht mehr)
   if(/^choose a land card name$/i.test(t)) return run(() => { if(!src.chosen && !claudeOn()) botChooseName(src, true); }); // Petrified Hamlet (KI verbessern 19.12.2026)
   if((k = t.match(/^remove (a|an|one|two|three|\d+) -1\/-1 counters? from (?:this creature|it)$/i))) return run(() => { if(on() && src.c < 0){ const n = nWord(k[1]) || +k[1] || 1; src.c = Math.min(0, src.c + n); botLog(`${src.n}: ${n} -1/-1-Marke(n) entfernt`); } }); // Moonshadow (KI verbessern 19.12.2026)
   if(FB_GRANT1_RE.test(t) || FB_GRANTALL_RE.test(t)) return run(() => botFbGrant(src, FB_GRANTALL_RE.test(t))); // Snapcaster Mage (KI verbessern 19.12.2026)
@@ -6554,7 +6556,7 @@ async function botTurn(){
   botBusy = true; botChanged();
   try{
     if(!claudeOn()) botEotPlays(); // KI verbessern (03.12.2026): zurückgehaltenes Mana am Ende meines Zuges nutzen
-    BOT.turn++; BOT._turnK = turnKey(); BOT.landPlayed = false; BOT.rites2 = false; BOT.bf.forEach(c => { if(c.hexNext){ delete c.hexNext; c.tkw = (c.tkw || []).filter(k => k !== "Hexproof"); } }); // Throne of the Dead Three (19.12.2026)
+    BOT.turn++; BOT._turnK = turnKey(); BOT.landPlayed = false; BOT.xCombat = 0; BOT.xUntapAll = 0; BOT.phaseK = "main1"; /* zusätzliche Kampfphasen der KI (Nacht 31.12.2026) */ BOT.rites2 = false; BOT.bf.forEach(c => { if(c.hexNext){ delete c.hexNext; c.tkw = (c.tkw || []).filter(k => k !== "Hexproof"); } }); // Throne of the Dead Three (19.12.2026)
     const jail = archActive().find(x => x.chosenPid === BOT_ID && /^Permanents the chosen player controls don't untap during their untap step/im.test(x.o || ""));
     if(jail) botLog(`enttappt nichts (${jail.n})`);
     const eon = planeEonFog(), malacol = planeMalacol(); if(eon && !jail) botLog("überspringt den Enttappschritt (The Eon Fog)"); // Planechase 24.12.2026
@@ -6587,34 +6589,42 @@ async function botTurn(){
     } else {
       if(!BOT.endTurnNow){ botPlayLand(); heurPrecombat(); } if(!BOT.endTurnNow){ botCopySpell(0, true); } /* The Drum (27.12.2026): Chaos beendet den Zug vor allem anderen */ if(!BOT.endTurnNow){ botTrig("combat", {}); botPreAttack(); } const pk = botPickTarget(); attackers = pk.atk; atkTarget = pk.d.id;
     }
-    botChanged();
-    if(BOT.endTurnNow) attackers = []; // Ultima beendet den Zug (KI verbessern 13.12.2026)
-    { const lk = attackers.length && botAttackLocked(); if(lk){ botLog(`darf nicht angreifen (${lk.src})`); attackers = []; } }
-    if(attackers.length && atkTarget === me.id && attackers.some(c => c.vow && c.vowBy === me.id)){ const v = attackers.filter(c => c.vow && c.vowBy === me.id); attackers = attackers.filter(c => !v.includes(c)); botLog(`${v.map(c => c.n).join(", ")} greift nicht an (Gelöbnismarke)`); } // Promise of Loyalty (Nacht 28.11.2026)
-    if(attackers.length && atkTarget === me.id) attackers = botPrisonTax(attackers); // Ghostly Prison (Nacht 24.11.2026)
-    if(attackers.length){
-      atkKeywords(attackers, false, atkTarget); // Exalted, Dethrone, Mentor (Nacht 05.12.2026)
-      botAtkTriggers(attackers); // Angriffs-Auslöser der KI (KI verbessern 15.12.2026; seit 16.12. auch gegen andere KI)
-      const khx = botKharasha(attackers, atkTarget); // Kharasha Foothills (Planechase 29.12.2026)
-      botTrig("attack", {atk:attackers, victim:atkTarget}); attackers.slice().forEach(c => botTrig("attack", {c, atk:attackers, victim:atkTarget})); // «Whenever you attack», «a Dragon you control attacks» (KI verbessern 16.12.2026)
-      BOT.atkKey = turnKey(); attackers.forEach(c => { c.atkKey = BOT.atkKey; }); // Angelic Arbiter (Nacht 06.12.2026); einzeln für Besieged Viking Village (27.12.2026)
-      attackers.forEach(c => { if(!kwHas(c, "vigilance")) c.tap = true; });
+    for(let cn = 0; ; cn++){ // zusätzliche Kampfphasen der KI (Nacht 31.12.2026): Aurelia, Genji Glove, Moraug, Sokenzan, Valor's Reach
       botChanged();
-      attackers.forEach(c => fxSend({kind:"arrow", style:"attack", from:{u:c.u}, to:{pid:atkTarget}}));
-      if(isBotId(atkTarget)){
-        botLog(`greift ${displayName(atkTarget)} an mit ${attackers.map(c => c.n).join(", ")}`);
-        botVsBotCombat(attackers, atkTarget);
-      } else {
-        OPP_ATK = {key:turnKey(), cards:attackers}; // Nacht 05.12.2026: «the number of attacking creatures» während des Block-Fensters
-        const blocks = await openBlockDialog(attackers);
-        botNinjutsu(attackers, blocks); // KI verbessern (06.12.2026, Zweig)
-        const trk = botAttackTrick(attackers.filter(a => BOT.bf.includes(a)), blocks, S.life);
-        resolveCombat(attackers, blocks, true);
-        abilEvent({kind:"attackedYou", n:attackers.length, pid:BOT_ID, opp:true}); // Nacht 05.12.2026: auch KI-Angriffe (Mangara, Norn's Decree); erst nach dem Block-Fenster
-        if(trk && trk.a.pump){ trk.a.pump = {p:trk.a.pump.p - trk.pu.p, t:trk.a.pump.t - trk.pu.t}; if(!trk.a.pump.p && !trk.a.pump.t) delete trk.a.pump; if(trk.pu.kw.length && Array.isArray(trk.a.tkw)){ const rm = trk.pu.kw.map(k => k[0].toUpperCase() + k.slice(1)); trk.a.tkw = trk.a.tkw.filter(k => { const i = rm.indexOf(k); if(i >= 0){ rm.splice(i, 1); return false; } return true; }); } } // bis Zugende: nach dem Kampf weg
+      if(BOT.endTurnNow) attackers = []; // Ultima beendet den Zug (KI verbessern 13.12.2026)
+      { const lk = attackers.length && botAttackLocked(); if(lk){ botLog(`darf nicht angreifen (${lk.src})`); attackers = []; } }
+      if(attackers.length && atkTarget === me.id && attackers.some(c => c.vow && c.vowBy === me.id)){ const v = attackers.filter(c => c.vow && c.vowBy === me.id); attackers = attackers.filter(c => !v.includes(c)); botLog(`${v.map(c => c.n).join(", ")} greift nicht an (Gelöbnismarke)`); } // Promise of Loyalty (Nacht 28.11.2026)
+      if(attackers.length && atkTarget === me.id) attackers = botPrisonTax(attackers); // Ghostly Prison (Nacht 24.11.2026)
+      if(attackers.length){
+        atkKeywords(attackers, false, atkTarget); // Exalted, Dethrone, Mentor (Nacht 05.12.2026)
+        botAtkTriggers(attackers); // Angriffs-Auslöser der KI (KI verbessern 15.12.2026; seit 16.12. auch gegen andere KI)
+        const khx = botKharasha(attackers, atkTarget); // Kharasha Foothills (Planechase 29.12.2026)
+        botTrig("attack", {atk:attackers, victim:atkTarget}); attackers.slice().forEach(c => botTrig("attack", {c, atk:attackers, victim:atkTarget})); // «Whenever you attack», «a Dragon you control attacks» (KI verbessern 16.12.2026)
+        BOT.atkKey = turnKey(); attackers.forEach(c => { c.atkKey = BOT.atkKey; }); // Angelic Arbiter (Nacht 06.12.2026); einzeln für Besieged Viking Village (27.12.2026)
+        attackers.forEach(c => { if(!kwHas(c, "vigilance")) c.tap = true; });
+        botXCombatAtk(attackers, cn); // Aurelia, Genji Glove, Fear of Missing Out: zusätzliche Kampfphase, nach dem Tappen der Angreifer (Nacht 31.12.2026)
+        botChanged();
+        attackers.forEach(c => fxSend({kind:"arrow", style:"attack", from:{u:c.u}, to:{pid:atkTarget}}));
+        if(isBotId(atkTarget)){
+          botLog(`greift ${displayName(atkTarget)} an mit ${attackers.map(c => c.n).join(", ")}`);
+          botVsBotCombat(attackers, atkTarget);
+        } else {
+          OPP_ATK = {key:turnKey(), cards:attackers}; // Nacht 05.12.2026: «the number of attacking creatures» während des Block-Fensters
+          const blocks = await openBlockDialog(attackers);
+          botNinjutsu(attackers, blocks); // KI verbessern (06.12.2026, Zweig)
+          const trk = botAttackTrick(attackers.filter(a => BOT.bf.includes(a)), blocks, S.life);
+          resolveCombat(attackers, blocks, true);
+          abilEvent({kind:"attackedYou", n:attackers.length, pid:BOT_ID, opp:true}); // Nacht 05.12.2026: auch KI-Angriffe (Mangara, Norn's Decree); erst nach dem Block-Fenster
+          if(trk && trk.a.pump){ trk.a.pump = {p:trk.a.pump.p - trk.pu.p, t:trk.a.pump.t - trk.pu.t}; if(!trk.a.pump.p && !trk.a.pump.t) delete trk.a.pump; if(trk.pu.kw.length && Array.isArray(trk.a.tkw)){ const rm = trk.pu.kw.map(k => k[0].toUpperCase() + k.slice(1)); trk.a.tkw = trk.a.tkw.filter(k => { const i = rm.indexOf(k); if(i >= 0){ rm.splice(i, 1); return false; } return true; }); } } // bis Zugende: nach dem Kampf weg
+        }
+        await botKharashaFight(khx); // Kharasha Foothills: die Token-Kopien kämpfen gegen die anderen Gegner (Planechase 29.12.2026)
       }
-      await botKharashaFight(khx); // Kharasha Foothills: die Token-Kopien kämpfen gegen die anderen Gegner (Planechase 29.12.2026)
+      if(!(BOT.xCombat > 0) || cn >= 5 || BOT.endTurnNow || botLifeOut(BOT) || S.life <= 0) break;
+      BOT.xCombat--; botLog("zusätzliche Kampfphase");
+      if(BOT.xUntapAll > 0){ BOT.xUntapAll--; BOT.bf.forEach(c => { if(isCreature(c)) c.tap = false; }); botLog("enttappt alle Kreaturen (Beginn des Kampfes)"); }
+      botTrig("combat", {}); botChanged(); const pk2 = botPickTarget(); attackers = pk2.atk; atkTarget = pk2.d.id;
     }
+    BOT.phaseK = "main2"; BOT.xCombat = 0; BOT.xUntapAll = 0;
     if(BOT.endTurnNow) delete BOT.endTurnNow; else if(plan) (plan.postcombat || []).forEach(runAction); else { botTrig("main2", {}); heurMain2(); botScan(); botUntapRocks(); botNecro(); if(BOT.monarch && BOT.library.length){ botDraw(1); botLog("zieht eine Karte (Monarch)"); } botLaterRun(); botTrig("end", {}); botQ({kind:"ophase", phase:"end", pid:BOT_ID}); } // Ultima (KI verbessern 13.12.2026); Endsegment (KI verbessern 16.12.2026)
     botDiscard7();
     botClearEot(); // KI verbessern (30.11.2026): Massen-Pump bis Zugende wieder weg
@@ -6627,6 +6637,21 @@ async function botTurn(){
     else if(TURN.active === me2 && BOT.active && botLifeOut(BOT) && S.life > 0 && turnIds().filter(id => id !== me2).length > 1){ botLog(`verliert das Spiel (Leben ${BOT.life})`); setTimeout(() => { if(TURN.active === me2) advanceTurn(); }, 500); } // im eigenen Zug gestorben (Bitterblossom, Schmerzländer): die anderen spielen weiter (vorher blieb das Spiel stehen; 17.12.2026)
   }
 }
+/* Zusätzliche Kampfphasen der KI (Nacht 31.12.2026): Angriffs-Auslöser, die nach dieser Phase einen weiteren Kampf geben. cn = Nummer der Kampfphase (0 = erste) */
+const AURELIA_RE = /^Whenever (?:this creature|[^,]+?) attacks for the first time each turn, untap all creatures you control\. After this phase, there is an additional combat phase\.?$/i;
+const GENJI_RE = /^Whenever equipped creature attacks, if it's the first combat phase of the turn, untap it\. After this phase, there is an additional combat phase\.?$/i;
+const FOMO_RE = /^(?:Delirium — )?Whenever (?:this creature|[^,]+?) attacks for the first time each turn, if there are four or more card types among cards in your graveyard, untap target creature\. After this phase, there is an additional combat phase\.?$/i;
+function botXCombatAtk(atk, cn){
+  if(cn > 0) return; // «for the first time each turn», «first combat phase of the turn»
+  const lines = c => noReminder(c.o || "").split("\n").map(l => l.trim());
+  atk.forEach(a => {
+    if(!BOT.bf.includes(a) || a.noAb) return;
+    if(lines(a).some(l => AURELIA_RE.test(l))){ BOT.bf.forEach(c => { if(isCreature(c)) c.tap = false; }); BOT.xCombat = (BOT.xCombat || 0) + 1; botLog(`${a.n}: enttappt alle Kreaturen, nach dem Kampf folgt eine zusätzliche Kampfphase`); }
+    if(lines(a).some(l => FOMO_RE.test(l)) && new Set(BOT.gy.flatMap(c => CARD_TYPES_GY.filter(t => new RegExp(`\\b${t}\\b`).test(c.type || "")))).size >= 4){ a.tap = false; BOT.xCombat = (BOT.xCombat || 0) + 1; botLog(`${a.n}: enttappt sich, nach dem Kampf folgt eine zusätzliche Kampfphase`); }
+    BOT.bf.filter(e => e.eq === a.u && !e.noAb && lines(e).some(l => GENJI_RE.test(l))).forEach(e => { a.tap = false; BOT.xCombat = (BOT.xCombat || 0) + 1; botLog(`${e.n}: ${a.n} enttappt, nach dem Kampf folgt eine zusätzliche Kampfphase`); });
+  });
+}
+const CARD_TYPES_GY = ["Artifact", "Battle", "Creature", "Enchantment", "Instant", "Kindred", "Land", "Planeswalker", "Sorcery"];
 function botDiscard7(){
   while(BOT.hand.filter(x => !x._imp).length > 7 && !botNoHandMax()){ // Thought Vessel, Reliquary Tower (17.12.2026); _imp: Impulse-Karten liegen eigentlich im Exil (11.12.2026)
     const lands = BOT.bf.filter(isLand).length;
@@ -8361,6 +8386,10 @@ function planeBotFx(card, t){
   const ownAll = (p, tg, kw) => { BOT.bf.filter(isCreature).forEach(y => botPumpEot(y, p, tg, kw)); botLog(`${card.n}: Kreaturen der KI ${p || tg ? `+${p}/+${tg} ` : ""}${kw.length ? kw.join(", ") + " " : ""}bis Zugende`); return true; };
   const othersSac = f => { const mineL = S.bf.filter(y => !y.fd && f(y)).sort((a, b) => threatScore(a) - threatScore(b)); if(mineL[0]){ moveCard(mineL[0].u, "gy"); botLog(`${card.n}: du opferst ${mineL[0].n}`); }
     botAlive().filter(id => id !== BOT_ID).forEach(id => withBot(id, () => { const o = BOT.bf.filter(f).sort((a, b) => threatScore(a) - threatScore(b))[0]; if(o){ botSac(o); botLog(`${card.n}: opfert ${o.n}`); } })); return true; };
+  if((m = t.match(/^(untap all creatures that attacked this turn|untap up to two target creatures your team controls)\. If it's a main phase, there is an additional combat phase after this phase, followed by an additional main phase$/i))){ // Sokenzan, Valor's Reach im Zug der KI (Nacht 31.12.2026)
+    if(TURN.active !== BOT_ID || BOT.phaseK !== "main1") return true;
+    const l = /attacked/i.test(m[1]) ? BOT.bf.filter(c => isCreature(c) && c.tap && c.atkKey === turnKey()) : BOT.bf.filter(c => isCreature(c) && c.tap).sort((a, b) => threatScore(b) - threatScore(a)).slice(0, 2);
+    l.forEach(c => { c.tap = false; }); BOT.xCombat = (BOT.xCombat || 0) + 1; botLog(`${card.n}: ${l.length ? `enttappt ${l.map(c => c.n).join(", ")}, ` : ""}nach dem Kampf folgt eine zusätzliche Kampfphase`); return true; }
   if(/^reveal the top card of your planar deck\. You may put it on the bottom of your planar deck$/i.test(t)){ if(S.pc) planePeek(true, card.n); return true; } // Stairs to Infinity, von Pools of Becoming aufgedeckt (Nacht 31.12.2026)
   if(/^until a player planeswalks, you can't lose the game and your opponents can't win the game$/i.test(t)){ if(S.pc) S.pc.reef = BOT_ID; botLog(`${card.n}: kann das Spiel nicht verlieren, bis ein Spieler die Ebene wechselt`); return true; } // Celestine Reef (Nacht 31.12.2026)
   if(/^destroy target creature that isn't enchanted$/i.test(t)){ const x = mineBest(y => !kwHas(y, "indestructible") && !S.bf.some(a => a.eq === y.u && /\bAura\b/.test(a.type || "")), 2); if(x){ botLog(`${card.n} zerstört ${x.n}`); moveCard(x.u, "gy"); } return true; } // Akoum
