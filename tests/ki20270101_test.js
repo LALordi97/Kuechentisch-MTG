@@ -1,4 +1,4 @@
-// KI verbessern (01.01.2027): Duskwatch Recruiter (Selektion mit Restmana), Fable of the Mirror-Breaker Kapitel II (Karten tauschen), Bloodline Keeper (Verwandeln mit fünf Vampiren). Kartentext aus oracle_decks.json/oracle_faces.json (Scryfall).
+// KI verbessern (01.01.2027): Duskwatch Recruiter (Selektion mit Restmana), Fable of the Mirror-Breaker Kapitel II (Karten tauschen), Bloodline Keeper (Verwandeln mit fünf Vampiren), Prepared (Emeritus of Woe, Scheming Silvertongue), Sign in Blood, Schaden «any target» mit mehreren Gegnern. Kartentext aus oracle_decks.json/oracle_faces.json (Scryfall).
 const {JSDOM} = require('jsdom'); const fs = require('fs');
 let html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8').replace(/<script src=[^>]+><\/script>/, '').replace(/<link[^>]+>/g, '');
 const dom = new JSDOM(html, {url:'https://x.org/', runScripts:'dangerously', pretendToBeVisual:true, beforeParse(w){ w.fetch = async () => ({ok:false, json: async () => ({})}); }});
@@ -55,5 +55,20 @@ const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__
   // Scheming Silvertongue → Sign in Blood: zieht zwei
   reset(); for(let i = 0; i < 2; i++) land('Sumpf' + i, 'Basic Land — Swamp'); const sg = prep('Scheming Silvertongue // Sign in Blood', 2, 2); sg.prepared = true; ev('BOT.bf.push(window.__e)'); lib([...laL(10)]);
   W('botPrepared(0)'); check(!sg.prepared && ev('BOT.hand.length') === 2, `Silvertongue: Kopie von Sign in Blood, zieht 2 (Leben ${ev('BOT.life')})`);
+  // «becomes prepared»: Emeritus im Endsegment nach zwei gestorbenen Kreaturen, Silvertongue zu Beginn des zweiten Hauptsegments nach 2 Lebenspunkten
+  reset(); const em3 = prep('Emeritus of Woe // Demonic Tutor', 3, 3); em3.prepared = false; em3.sick = false; ev('BOT.bf.push(window.__e)');
+  W('botTrig("end", {})'); check(!em3.prepared, 'Emeritus: ohne gestorbene Kreaturen nicht vorbereitet');
+  ev('S.oppDiedTK = turnKey(); S.oppDiedN = 2'); W('botTrig("end", {})'); check(em3.prepared === true, 'Emeritus: zwei Kreaturen gestorben – vorbereitet');
+  reset(); const sg2 = prep('Scheming Silvertongue // Sign in Blood', 2, 2); sg2.prepared = false; ev('BOT.bf.push(window.__e)');
+  W('botLifeT()'); ev('TURN.n = 41'); W('botLifeT()'); W('botTrig("main2", {})'); check(!sg2.prepared, 'Silvertongue: ohne Lebensgewinn nicht vorbereitet');
+  ev('BOT.life += 3'); W('botLifeT()'); W('botTrig("main2", {})'); check(sg2.prepared === true, 'Silvertongue: 3 Leben erhalten – vorbereitet');
+  // Schaden «any target» mit zwei Gegnern: tödlich für die andere KI, sonst der Gegner mit dem wenigsten Leben
+  reset(); ev('startBot("Zwei", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})), "bot2")'); ev('useBot("bot"); injectBot(); commit()');
+  ev('BOTS.bot2.life = 3; S.life = 40'); w.__s = ev('newCard')({n:'Funke', type:'Creature — Elemental', o:'', pw:1, tg:1, img:null}); ev('BOT.bf.push(window.__s)');
+  W('botDmgAny(window.__s, 4)'); check(ev('BOTS.bot2.life') === -1 && ev('S.life') === 40, `any target: tödlich für KI 2 statt an mich (KI 2 ${ev('BOTS.bot2.life')}, ich ${ev('S.life')})`);
+  ev('BOTS.bot2.life = 10; S.life = 40'); W('botDmgAny(window.__s, 2)'); check(ev('BOTS.bot2.life') === 8 && ev('S.life') === 40, 'any target: Gegner mit dem wenigsten Leben (KI 2)');
+  ev('BOTS.bot2.life = 30; S.life = 5'); W('botDmgAny(window.__s, 5)'); check(ev('S.life') === 0, 'any target: für mich tödlich geht an mich');
+  ev('BOTS.bot2.life = 12; S.life = 30'); W('botFx(window.__s, "target opponent loses 3 life", {kind:"self", c:window.__s, pid:"bot"}, false)'); check(ev('BOTS.bot2.life') === 9 && ev('S.life') === 30, 'target opponent loses: KI 2 mit weniger Leben');
+  ev('BOTS.bot2.active = false; delete BOTS.bot2; useBot("bot")');
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

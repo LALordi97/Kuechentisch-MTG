@@ -3950,6 +3950,7 @@ function botIf(src, t, ev){
   else if(/^you control seven or more lands with different names$/i.test(q)) ok = new Set(BOT.bf.filter(isLand).map(y => y.n)).size >= 7; // Field of the Dead
   else if(/^this creature is in the command zone or on the battlefield$/i.test(q)) ok = true; // Eminence
   else if(/^you're the monarch$/i.test(q)) ok = !!BOT.monarch;
+  else if((k = q.match(/^(\w+) or more creatures died this turn$/i))) ok = diedThisTurnN() >= num(k[1]); // Emeritus of Woe (KI verbessern 01.01.2027)
   else if(/^you have the city's blessing$/i.test(q)){ if(BOT.bf.length >= 10) BOT.blessing = true; ok = !!BOT.blessing; } // Twilight Prophet
   else if(/^you cast it$/i.test(q)) ok = ev.kind === "self"; // Tiamat
   else if(/^it was kicked$/i.test(q)) ok = !!src._kick; // Goblin Bushwhacker (KI verbessern 20.12.2026)
@@ -4032,9 +4033,20 @@ function botFoeEdict(id, src){
   if(id === me.id){ const x = edictPick({kind:"edict"}); if(x){ moveCard(x.u, "gy"); botLog(`${src.n}: du opferst ${x.n}`); } }
   else if(isBotId(id)) withBot(id, () => { const x = BOT.bf.filter(isCreature).sort((a, b) => threatScore(a) - threatScore(b))[0]; if(x){ botSac(x); botLog(`opfert ${x.n} (${src.n})`); } });
 }
+/* KI verbessern (01.01.2027): Schaden/Lebensverlust «to target player/opponent» und «any target» ins Gesicht – mit mehreren Gegnern zuerst einer, der daran stirbt,
+   sonst der Gegner mit dem wenigsten Leben (bei Gleichstand ich); in Archenemy wie bisher (botFoe) */
+function botFoeFace(n, loss){
+  if(typeof archOn === "function" && archOn()) return botFoe();
+  const fs = botFoes().filter(id => id === me.id ? S.life > 0 && meTargetable() : isBotId(id) ? !!BOTS[id] && !botReefSafe(BOTS[id]) : true);
+  if(fs.length < 2) return fs[0] || botFoe();
+  const life = id => id === me.id ? S.life : oppLifeOf(id), hit = id => id === me.id ? (loss ? (S.lifeLock ? 0 : n) : oppDmgPrevent(archDmg(n, false))) : n;
+  const lethal = fs.find(id => hit(id) >= life(id) && hit(id) > 0); if(lethal) return lethal;
+  return fs.slice().sort((a, b) => life(a) - life(b))[0];
+}
 function botDmgAny(src, n){ // «N damage to any target»: tödlich ins Gesicht, sonst eine Kreatur oder ein Planeswalker, die daran sterben, sonst ins Gesicht
-  const f = botFoe(), rem = {kind:"damage", amount:n, face:true, pw:true};
+  const f = botFoeFace(n), rem = {kind:"damage", amount:n, face:true, pw:true};
   if(f === me.id && oppDmgPrevent(archDmg(n, false)) >= S.life){ botHurt(f, n, src); return; }
+  if(f && f !== me.id && n >= oppLifeOf(f)){ botHurt(f, n, src); return; } // tödlich für einen anderen Gegner (KI verbessern 01.01.2027)
   if(!applyRemovalToMe({n:src.n, type:src.type, o:""}, rem) && f) botHurt(f, n, src);
 }
 /* eine Teilwirkung: true = verstanden; dry = nur prüfen */
@@ -4045,11 +4057,11 @@ function botFx1(src, t, ev, dry){
   if((k = t.match(R("(?:you )?gain # life")))) return run(() => { const n = num(k[1]); BOT.life += n; botLog(`${src.n}: erhält ${n} Leben (Leben ${BOT.life})`); });
   if((k = t.match(R("(?:you )?lose # life")))) return run(() => { const n = num(k[1]); BOT.life -= n; botLog(`${src.n}: verliert ${n} Leben (Leben ${BOT.life})`); });
   if((k = t.match(R("each opponent loses # life")))) return run(() => botFoes().forEach(id => botHurt(id, num(k[1]), src, true)));
-  if((k = t.match(R("(?:target player|target opponent|an opponent of your choice) loses? # life")))) return run(() => { const f = botFoe(); if(f) botHurt(f, num(k[1]), src, true); });
+  if((k = t.match(R("(?:target player|target opponent|an opponent of your choice) loses? # life")))) return run(() => { const f = botFoeFace(num(k[1]), true); if(f) botHurt(f, num(k[1]), src, true); });
   if((k = t.match(R("(?:that player|they|that opponent) loses? # life")))) return run(() => { const f = ev.pid || ev.victim; if(f && f !== BOT_ID) botHurt(f, num(k[1]), src, true); });
   if((k = t.match(R("(?:this creature|it) deals # damage to each opponent")))) return run(() => botFoes().forEach(id => botHurt(id, num(k[1]), src)));
   if((k = t.match(R("(?:this creature|it) deals # damage to (?:that player|them)")))) return run(() => { const f = ev.pid || ev.victim; if(f && f !== BOT_ID) botHurt(f, num(k[1]), src); });
-  if((k = t.match(R("(?:this creature|it) deals # damage to (?:target player|target opponent|target player or planeswalker|target opponent or planeswalker)")))) return run(() => { const f = botFoe(); if(f) botHurt(f, num(k[1]), src); });
+  if((k = t.match(R("(?:this creature|it) deals # damage to (?:target player|target opponent|target player or planeswalker|target opponent or planeswalker)")))) return run(() => { const f = botFoeFace(num(k[1])); if(f) botHurt(f, num(k[1]), src); });
   if((k = t.match(R("(?:this creature|it) deals # damage to any target")))) return run(() => botDmgAny(src, num(k[1])));
   if((k = t.match(R("(?:you )?create # (tapped )?(Treasure|Food|Clue|Blood|Map|Gold|Powerstone|Lander) tokens?")))) return run(() => { botTokens(k[3][0].toUpperCase() + k[3].slice(1).toLowerCase(), num(k[1]), !!k[2]); });
   if(/^create a Food token or a Treasure token$/i.test(t)) return run(() => botTokens("Treasure", 1)); // Tireless Provisioner
@@ -4238,6 +4250,7 @@ function botTransform(c){ if(!c.n2 && !c._front) return false; const f = c.n; de
 function botWhole(src, t, ev, dry){
   let k; const run = f => { if(!dry) f(); return true; }, on = () => BOT.bf.includes(src), nm = /^this creature$/i;
   if(/^you take the initiative$/i.test(t)) return run(() => botTakeInit(src)); // KI verbessern (19.12.2026)
+  if(/^this creature becomes prepared$/i.test(t)) return run(() => { if(on() && !src.prepared){ src.prepared = true; botLog(`${src.n} wird vorbereitet`); } }); // Prepared (KI verbessern 01.01.2027)
   if(/^choose a land card name$/i.test(t)) return run(() => { if(!src.chosen && !claudeOn()) botChooseName(src, true); }); // Petrified Hamlet (KI verbessern 19.12.2026)
   if((k = t.match(/^remove (a|an|one|two|three|\d+) -1\/-1 counters? from (?:this creature|it)$/i))) return run(() => { if(on() && src.c < 0){ const n = nWord(k[1]) || +k[1] || 1; src.c = Math.min(0, src.c + n); botLog(`${src.n}: ${n} -1/-1-Marke(n) entfernt`); } }); // Moonshadow (KI verbessern 19.12.2026)
   if(FB_GRANT1_RE.test(t) || FB_GRANTALL_RE.test(t)) return run(() => botFbGrant(src, FB_GRANTALL_RE.test(t))); // Snapcaster Mage (KI verbessern 19.12.2026)
@@ -21534,7 +21547,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2027.01.01-1";
+const APP_VERSION = "2027.01.01-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
