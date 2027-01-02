@@ -11002,6 +11002,8 @@ function matchStep2(p, src, full, SELF){
   // Rückseiten (oracle_faces.json, Nacht 02.01.2027)
   if(/^(?:then )?put this artifact into its owner's library third from the top$/i.test(p)) return [{t:"selfLibPos", pos:3}]; // Braided Quipu
   if(/^they get that many poison counters$/i.test(p)) return [{t:"poisonThatMany"}]; // Etali, Primal Sickness
+  if(new RegExp(`^(?:this vehicle|${SELF}) becomes an artifact creature until end of turn$`, "i").test(p)) return [{t:"vehAnimate"}]; // Bladewheel Chariot
+  if(new RegExp(`^you may have (?:${SELF}|it) deal that much damage to any target$`, "i").test(p)) return matchStep2("it deals that much damage to any target", src, full, SELF).map(x => ({...x, may:true})); // The Sensational She-Hulk
   if((m = p.match(/^(?:then )?return an? (.+?) card milled this way to your hand$/i))) return [{t:"fromMilled", who:m[1], must:true}]; // Zoological Study
   if(/^exile the top eight cards of your library$/i.test(p) && /You may cast instant and sorcery spells from among them this turn without paying their mana costs/i.test(full || "")) return [{t:"ralUlt"}]; // Ral, Leyline Prodigy −8
   if(/^you may cast instant and sorcery spells from among them this turn without paying their mana costs$/i.test(p)) return [{t:"skip"}];
@@ -18953,6 +18955,7 @@ async function runSteps(steps, src, ctx = {}){
         }
         break;
       }
+      case "vehAnimate": { if(!S.bf.includes(src)) break; src.crewKey = turnKey(); act(`${src.n} ist bis Ende des Zuges eine Artefaktkreatur`); abilEvent({kind:"crewed", c:src}); commit(); break; } // Bladewheel Chariot (Nacht 02.01.2027)
       case "selfLibPos": { const f = findCard(src.u); if(!f || f.z !== "bf") break; moveCard(src.u, "library"); S.library = S.library.filter(c => c !== src); S.library.splice(Math.min(st.pos - 1, S.library.length), 0, src); act(`${src.n} kommt als ${st.pos}. Karte in deine Bibliothek`); commit(); break; } // Braided Quipu (Nacht 02.01.2027)
       case "poisonThatMany": { const pid = ctx.pid || (ctx.ev && ctx.ev.pid), n = Math.max(0, +((ctx.ev && ctx.ev.much) ?? ctx.much ?? 0) || 0); if(!pid || pid === me.id || !n){ if(!n) act(`${src.n}: kein Schaden – keine Giftmarken`); break; } hitOpponent(pid, {kind:"poison", amount:n, src:src.n}); act(`${src.n}: ${oppByPid(pid)} erhält ${n} Giftmarke(n)`); commit(); break; } // Etali, Primal Sickness (Nacht 02.01.2027)
       case "ralUlt": { const l = S.library.splice(0, 8); l.forEach(c => { c.fd = false; S.ex.push(c); if(/\b(?:Instant|Sorcery)\b/.test(c.type || "")){ c.castKey = turnKey(); c.castFrom = turnKey(); c.freeCast = true; } }); const k = l.filter(c => c.freeCast).length; act(`${src.n}: verbannt ${l.length} Karten – ${k} Spontanzauber/Hexerei(en) diesen Zug gratis wirkbar (Exil-Menü)`); commit(); break; } // Ral, Leyline Prodigy −8 (Nacht 02.01.2027)
@@ -19562,6 +19565,7 @@ function trigMatches(ab, src, ev){
   if(/^one or more nonland cards are milled$/i.test(cond)) return ev.kind === "milled" && (ev.nonland || 0) > 0; // The Wise Mothman (Nacht 02.12.2026)
   if(/^a creature you control leaves the battlefield$/i.test(cond)) return ev.kind === "leaveBf" && !!ev.mineLeft && ev.c !== src; // The Ozolith (Nacht 01.12.2026)
   if(/^a player loses life$/i.test(cond)) return ev.kind === "oppLoseLife" || ev.kind === "youLoseLife"; // The Master of Lake-town (Nacht 01.12.2026)
+  if(ev.kind === "oppLoseLife" && /^an opponent loses life during your turn$/i.test(cond)) return !!TURN && TURN.active === me.id; // Kefka, Ruler of Ruin (Nacht 02.01.2027)
   if(ev.kind === "oppLoseLife") return /^(?:an opponent loses life|one or more opponents lose life)$/i.test(cond); // «one or more»: Emet-Selch (Nacht 08.12.2026)
   if(ev.kind === "combatDamage"){
     const SELFc = selfPat(src);
@@ -20783,7 +20787,7 @@ function cardCheck(t){
       out.static.push(line); return;
     }
     if(["cycling", "evoke", "flashback", "equip", "transmute"].includes(ab.kind)){ out.auto.push("Kartenmenü: " + line); return; }
-    if(ab.kind === "trig" && !/^a source deals damage to this creature$|^this creature deals combat damage to a creature$|^you activate an ability$|^a creature an opponent controls becomes tapped$|^(?:this creature|this permanent|this artifact|a permanent) becomes untapped$|^you cycle or discard (?:another|a) card$|^(?:this creature|[^,]+?) blocks$|^a creature you control blocks$|^a player or permanent becomes the target of an ability you control$|^this creature becomes the target of a spell an opponent controls$|^the chosen player is attacked or becomes the target of a spell or ability$/i.test(ab.cond) && /deals (combat )?damage|blocks|becomes (blocked|the target|untapped)|turned face up|isn't blocked|you cycle|you activate|you scry|you surveil|explores|transforms|you expend|loses life|you search|attacks and|is dealt damage/i.test(ab.cond) && !/deals combat damage to (a player|you|an opponent)|^an opponent loses life$|^a player loses life$|^a creature you control(?: or a creature spell you control)? becomes the target of a spell or ability an opponent controls$|^an? [A-Z][a-z]+ you control becomes the target of a spell or ability an opponent controls$|^a creature you control becomes the target of a spell$|^you cycle (?:this|a|another) card$|^this creature deals damage to (?:a player|an opponent)$|^enchanted creature deals (?:combat )?damage to (?:an opponent|a player)$|^(?:this creature|[^,]+?|an? [A-Z][a-z]+ you control) is dealt damage$|^this creature attacks or becomes the target of a spell$|^a creature deals damage to one or more players for the first time each turn$|^(?:this creature|[^,]+?) enters or transforms into .+$/i.test(ab.cond)){
+    if(ab.kind === "trig" && !/^a source deals damage to this creature$|^this creature deals combat damage to a creature$|^you activate an ability$|^a creature an opponent controls becomes tapped$|^(?:this creature|this permanent|this artifact|a permanent) becomes untapped$|^you cycle or discard (?:another|a) card$|^(?:this creature|[^,]+?) blocks$|^a creature you control blocks$|^a player or permanent becomes the target of an ability you control$|^this creature becomes the target of a spell an opponent controls$|^the chosen player is attacked or becomes the target of a spell or ability$/i.test(ab.cond) && /deals (combat )?damage|blocks|becomes (blocked|the target|untapped)|turned face up|isn't blocked|you cycle|you activate|you scry|you surveil|explores|transforms|you expend|loses life|you search|attacks and|is dealt damage/i.test(ab.cond) && !/deals combat damage to (a player|you|an opponent)|^an opponent loses life$|^a player loses life$|^a creature you control(?: or a creature spell you control)? becomes the target of a spell or ability an opponent controls$|^an? [A-Z][a-z]+ you control becomes the target of a spell or ability an opponent controls$|^a creature you control becomes the target of a spell$|^you cycle (?:this|a|another) card$|^this creature deals damage to (?:a player|an opponent)$|^enchanted creature deals (?:combat )?damage to (?:an opponent|a player)$|^(?:this creature|[^,]+?|an? [A-Z][a-z]+ you control) is dealt damage$|^this creature attacks or becomes the target of a spell$|^a creature deals damage to one or more players for the first time each turn$|^(?:this creature|[^,]+?) enters or transforms into .+$|^an opponent loses life during your turn$/i.test(ab.cond)){
       out.hand.push(line);
     }
     let mainText = ab.text;
@@ -21831,7 +21835,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2027.01.02-10";
+const APP_VERSION = "2027.01.02-11";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

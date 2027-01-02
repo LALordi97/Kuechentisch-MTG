@@ -499,5 +499,32 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
       const fc = S().ex.filter(c => c.freeCast && c.castKey).map(c => c.n).sort().join();
       check(S().ex.length === 8 && fc === 'I1,S1' && S().library.length === 1, `Ral −8: acht Karten verbannt, I1 und S1 gratis wirkbar (${fc})`); } }
 
+  // Kefka, Ruler of Ruin: zieht so viele Karten, wie ein Gegner in meinem Zug Leben verliert
+  { const FC = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_faces.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+    await reset(); {
+      const kf = ev('newCard')({...FC['Kefka, Ruler of Ruin'], img:null, pw:5, tg:7}); put(kf); lib('A', 'B', 'C', 'D', 'E');
+      check(ev('cardCheck')(FC['Kefka, Ruler of Ruin']).status === 'auto', 'Kefka, Ruler of Ruin: automatisch');
+      let h = S().hand.length; await fire({kind:'oppLoseLife', much:3, pid:BID, opp:true});
+      check(S().hand.length === h + 3, `Kefka: in meinem Zug 3 Leben verloren – 3 Karten (${S().hand.length - h})`);
+      ev('TURN = {active:BOT_ID, n:21, starter:me.id, phase:2}'); h = S().hand.length; await fire({kind:'oppLoseLife', much:2, pid:BID, opp:true});
+      check(S().hand.length === h, 'Kefka: im Zug der KI nichts'); ev('TURN = {active:me.id, n:20, starter:me.id, phase:2}'); } }
+
+  // The Sensational She-Hulk: Schaden an eigener Kreatur weitergeben
+  { const FC = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_faces.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+    check(ev('cardCheck')(FC['The Sensational She-Hulk']).status === 'auto', 'The Sensational She-Hulk: automatisch');
+    await reset(); {
+      const sh = ev('newCard')({...FC['The Sensational She-Hulk'], img:null, pw:6, tg:6}), b = N('Bär', 'Creature — Bear', '', {pw:2, tg:2}); put(sh, b);
+      w.__e = {kind:'dealtDmg', c:b, much:3, amount:3}; ev('abilEvent(window.__e)'); await wait(250);
+      for(let i = 0; i < 4 && open(); i++){ if(!(await click('Ja')) && !(await clickHas('KI'))) break; await wait(150); }
+      await drain();
+      check(ev('BOT.life') === 17, `She-Hulk: 3 Schaden an die KI weitergegeben (${ev('BOT.life')})`); } }
+
+  { const FC = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_faces.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+    check(ev('cardCheck')(FC['Bladewheel Chariot']).status === 'auto', 'Bladewheel Chariot: automatisch');
+    await reset(); { const bc = ev('newCard')({...FC['Bladewheel Chariot'], img:null, pw:5, tg:5}); put(bc, N('Stein1', 'Artifact', ''), N('Stein2', 'Artifact', ''));
+      check(!ev('isCreature')(bc), 'Bladewheel Chariot: zuerst keine Kreatur');
+      const pr = run(bc, /becomes an artifact creature/); await wait(250); if(open()){ await clickCard('Stein1'); await clickCard('Stein2'); await click('Fertig'); } await wait(150); await drain(); await pr;
+      check(ev('isCreature')(bc), 'Bladewheel Chariot: nach der Fähigkeit eine Kreatur'); } }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
