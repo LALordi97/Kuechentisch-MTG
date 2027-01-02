@@ -373,5 +373,32 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     ev('receiveHitBot({kind:"destroy", card:window.__sb.u, src:"Murder"})'); await wait(50);
     check(ev('BOT.bf.includes(window.__sb)') && kw(w.__sb, 'indestructible'), 'KI Sabertooth: schickt etwas anderes zurück und überlebt selbst'); }
 
+  // KI: Elspeth 0 (Marken und Fliegen bis zum nächsten Zug der KI)
+  await reset(); {
+    w.__el = C('Elspeth, Storm Slayer', {loy:5}); w.__b = N('KI-Bär', 'Creature — Bear', '', {pw:2, tg:2}); ev('BOT.bf.push(window.__el, window.__b); botChanged()');
+    ev('withBot(BOT_ID, () => botWhole(window.__el, "put a +1/+1 counter on each creature you control. Those creatures gain flying until your next turn", {kind:"self", c:window.__el, pid:BOT_ID}, false))'); await wait(50);
+    check(w.__b.c === 1 && kw(w.__b, 'flying'), `KI Elspeth 0: Bär mit Marke und Fliegen (${w.__b.c})`); }
+
+  // KI: Harvester of Misery aus der Hand abwerfen gegen meine 2/2
+  await reset(); {
+    for(let i = 0; i < 2; i++){ w.__l = N('Swamp' + i, 'Basic Land — Swamp', ''); ev('BOT.bf.push(window.__l)'); }
+    w.__hv = C('Harvester of Misery'); ev('BOT.hand = [window.__hv]; botChanged()'); const a = N('Flieger', 'Creature — Bird', 'Flying', {pw:2, tg:2, cmc:3}); put(a);
+    ev('withBot(BOT_ID, () => botActExtra(0))'); await wait(50);
+    check(S().gy.includes(a) && ev('BOT.gy.some(c => c.n === "Harvester of Misery")'), 'KI Harvester: aus der Hand abgeworfen, mein Flieger stirbt'); }
+
+  // KI: Brigid erzeugt beim Eintreten einen Kithkin
+  await reset(); {
+    w.__br = C("Brigid, Clachan's Heart // Brigid, Doun's Mind", {pw:3, tg:2}); ev('BOT.bf.push(window.__br); botChanged()'); ev('withBot(BOT_ID, () => botEtb(window.__br))'); await wait(50);
+    check(ev('BOT.bf.filter(c => c.tok && /Kithkin/.test(c.type || "")).length') === 1, 'KI Brigid: Kithkin-Token beim Eintreten'); }
+
+  // Porphyry Nodes: ohne Kreaturen im Spiel geopfert (ich und die KI)
+  await reset(); {
+    const pn = C('Porphyry Nodes'); const a = N('Letzte', 'Creature — Elf', '', {pw:1, tg:1}); put(pn, a); await wait(50);
+    check(S().bf.includes(pn), 'Porphyry Nodes: bleibt, solange eine Kreatur im Spiel ist');
+    ev(`moveCard(${JSON.stringify(a.u)}, "gy"); commit()`); await wait(80);
+    check(!S().bf.includes(pn) && S().gy.includes(pn), 'Porphyry Nodes: ohne Kreaturen geopfert');
+    w.__pn = C('Porphyry Nodes'); ev('BOT.bf.push(window.__pn); botChanged(); commit()'); await wait(80);
+    check(ev('BOT.gy.some(c => c.n === "Porphyry Nodes") && !BOT.bf.some(c => c.n === "Porphyry Nodes")'), 'Porphyry Nodes: auch bei der KI'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

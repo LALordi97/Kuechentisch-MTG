@@ -21,5 +21,8 @@ for(const src of scripts){
     for(const key in n){ const v = n[key]; if(key === 'loc') continue; if(Array.isArray(v)) v.forEach(walk); else if(v && typeof v.type === 'string') walk(v); }
   })(ast);
 }
+// APP_VERSION muss zu version.json passen, sonst laden alle Mitspieler alle paar Minuten neu (02.01.2027: so seit 2027.01.02-4)
+{ const av = (html.match(/const APP_VERSION = "([^"]+)"/) || [])[1]; let vj = null; try{ vj = JSON.parse(fs.readFileSync(require('path').join(__dirname, '..', 'version.json'), 'utf8')).version; }catch(e){}
+  if(!av || av !== vj){ console.log(`VERSION: APP_VERSION «${av}» passt nicht zu version.json «${vj}»`); bad++; } }
 console.log(bad ? `LINT: ${bad} Problem(e)` : 'LINT OK');
 process.exit(bad ? 1 : 0);
