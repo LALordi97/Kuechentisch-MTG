@@ -10601,6 +10601,9 @@ function xExpr(e, src){
   e = String(e || "").toLowerCase().replace(/\.$/, "");
   let m;
   if(/^opponents?(?: you have)?$/.test(e)) return liveOpps().length; // Undaunted (Nacht 02.01.2027)
+  { const oppBf = id => isBotId(id) ? (botOf(id).bf || []) : (Array.isArray((others[id] || {}).bf) ? others[id].bf : []); // Cavern-Hoard Dragon, Obsidian Charmaw (Nacht 02.01.2027)
+    if((m = e.match(/^the greatest number of (artifacts|creatures|lands|enchantments) an opponent controls$/))){ const ty = m[1].replace(/s$/, ""), re = new RegExp(`\\b${ty}\\b`, "i"); return Math.max(0, ...liveOpps().map(o => oppBf(o.id).filter(x => x && !x.fd && re.test(x.type || "")).length)); }
+    if(/^land your opponents control that could produce \{c\}$/.test(e)) return liveOpps().reduce((a, o) => a + oppBf(o.id).filter(x => x && !x.fd && isLand(x) && (/\{C\}/.test(x.o || "") || /^Wastes$/.test(x.n || ""))).length, 0); }
   if(/^1 plus the number of nonbasic land types among lands (?:that player|you) controls?$/.test(e)) return 1 + nonbasicLandTypes(S.bf); // Mojave Desert (Planechase 26.12.2026)
   if(/^(?:other )?spells? you've cast before it this turn$/.test(e)) return Math.max(0, spellsThisTurn() - 1);
   if(/^the number of creatures that died this turn$/.test(e)) return diedThisTurnN(); // Spymaster's Vault (30.12.2026)
@@ -12906,7 +12909,9 @@ function countBoost(c){
 function countBoost0(c){
   if(!c || !c.o || c.o.indexOf(" for each ") < 0 || typeof S === "undefined" || !S.bf || !S.bf.includes(c)) return {p:0, t:0};
   const g = c.o.match(new RegExp(`^(?:This creature|${selfPat(c)}) gets \\+(\\d+)/\\+(\\d+) for each (.+?) cards? in your graveyard\\.?$`, "im"));
-  if(g){ const f = cardFilter(g[3]); const n = (S.gy || []).filter(x => f(x)).length; return {p:+g[1] * n, t:+g[2] * n}; }
+  if(g){ const f = cardFilter(g[3].replace(/ and (?=[a-z]+$)/i, " or ")); const n = (S.gy || []).filter(x => f(x)).length; return {p:+g[1] * n, t:+g[2] * n}; } // «creature and planeswalker card»: Winter, Tormented Loner (Nacht 02.01.2027)
+  { const col = c.o.match(new RegExp(`^(?:This creature|${selfPat(c)}) gets \\+(\\d+)/\\+(\\d+) for each colou?r among permanents you control\\.?$`, "im")); // Faeburrow Elder (Nacht 02.01.2027)
+    if(col){ const cs = new Set(); S.bf.forEach(x => { if(!x.fd) colorsOfMc(x.mc || "").forEach(k => cs.add(k)); }); return {p:+col[1] * cs.size, t:+col[2] * cs.size}; } }
   const m = c.o.match(new RegExp(`^(?:This creature|${selfPat(c)}) gets \\+(\\d+)/\\+(\\d+) for each (.+?) you control\\.?$`, "im")); if(!m) return {p:0, t:0};
   const f = cardFilter(m[3].replace(/^other /i, "")); const other = /^other /i.test(m[3]);
   const n = S.bf.filter(x => !x.fd && (!other || x !== c) && f(x)).length;
@@ -13723,6 +13728,7 @@ function actLockBy(c){
 /* «X's power and toughness are each equal to the number of …» (Ashaya, Lumra, Ixidron) */
 function eqPT(c){
   if(!c || !c.o) return null;
+  if(/power and toughness are each equal to the number of cards in your hand/i.test(c.o) && !(c.pw > 0) && typeof S !== "undefined" && S && Array.isArray(S.bf) && S.bf.includes(c)) return {p:S.hand.length, t:S.hand.length}; // Body of Knowledge, Psychosis Crawler (Nacht 02.01.2027: waren 0/0)
   const m = c.o.match(/power and toughness are each equal to the number of (.+?)(?: you control| on the battlefield)\.?$/im); if(!m) return null;
   if(typeof S === "undefined" || !S || !Array.isArray(S.bf)) return null;
   const all = /on the battlefield/i.test(m[0]);
@@ -14105,11 +14111,14 @@ function cardFilter(desc, ctx){
   if(/\bof the chosen type\b/.test(d) && ctx && ctx.chosen){ const ty = ctx.chosen; conds.push(c => typeMatch(c, ty)); d = d.replace(/\bof the chosen type\b/, " ").replace(/^all\s+/, "").replace(/\s+/g, " ").trim(); }
   if(/\btapped\b/.test(d)){ conds.push(c => !!c.tap); d = d.replace(/\btapped\b/, " ").replace(/\s+/g, " ").trim(); } // Cryogen Relic (Nacht 22.11.2026)
   if(/\buntapped\b/.test(d)){ conds.push(c => !c.tap); d = d.replace(/\buntapped\b/, " ").replace(/\s+/g, " ").trim(); }
+  d = d.replace(/^(?:one|two|three|four|five|all) (?=\S)/, ""); // «two target permanent cards» (Peerless Recycling), «all land cards» (Nacht 02.01.2027)
+  if(/\bhistoric\b/.test(d)){ conds.push(c => /\b(?:Legendary|Artifact|Saga)\b/.test(c.type || "")); d = d.replace(/\bhistoric\b/, " ").replace(/\s+/g, " ").trim(); } // Samwise Gamgee, Monumental Henge (Nacht 02.01.2027: fand nichts)
   d = d.replace(/\bwith .*$/, "").replace(/\b(if|that|unless|until)\b.*$/, "");
   d = d.replace(/\b(you control|an opponent controls|you don't control|from your graveyard|from a graveyard|in your graveyard|on the battlefield)\b/g, " ").replace(/\s+/g, " ").trim();
   if(!/\bor\b/.test(d)) d = d.replace(/,/g, " ").replace(/\s+/g, " ").trim(); // «noncreature, nonland» = beides
   const alts = d ? d.split(/\s*,\s*(?:or\s+)?|\s+or\s+|\s+and\/or\s+/).map(x => x.trim()).filter(Boolean) : [];
-  const base = c => !alts.length || alts.every(a => /^(card|permanent|spell)$/.test(a)) || alts.some(a => descMatch(a.replace(/^(card|permanent)$/, ""), c));
+  const permOnly = alts.length && alts.every(a => a === "permanent"); // «permanent card» ohne Spontanzauber/Hexereien (Nacht 02.01.2027)
+  const base = c => permOnly ? !/\b(?:Instant|Sorcery)\b/.test(String(c.type || "").split(" // ")[0]) : (!alts.length || alts.every(a => /^(card|permanent|spell)$/.test(a)) || alts.some(a => descMatch(a.replace(/^(card|permanent)$/, ""), c)));
   return c => base(c) && conds.every(f => f(c));
 }
 /* ---------- Auswahlfenster ---------- */
@@ -19580,6 +19589,7 @@ function trigMatches(ab, src, ev){
   }
   if(ev.kind === "combatDamageToYou") return /^(a creature|one or more creatures|a source) deals? (combat )?damage to you$/i.test(cond) || /^combat damage is dealt to you$/i.test(cond);
   if(ev.kind === "cast" && / during your turn$/i.test(cond) && TURN.active !== me.id) return false;
+  if(ev.kind === "cast" && / during your turn$/i.test(cond)) return trigMatches({...ab, cond:cond.replace(/ during your turn$/i, "")}, src, ev); // Ral, Monsoon Mage (Nacht 02.01.2027: löste nie aus)
   if(ev.kind === "castSelf") return /^you cast this spell$/i.test(cond) && ev.c === src;
   if(ev.kind === "toCz") return /^a creature you control dies or is put into the command zone$/i.test(cond) && !!ev.c && isCreature(ev.c); // Reyhan (30.12.2026)
   if(ev.kind === "die" && /^a creature you control dies or is put into the command zone$/i.test(cond)) return trigMatches({...ab, cond:"a creature you control dies"}, src, ev);
@@ -21835,7 +21845,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2027.01.02-11";
+const APP_VERSION = "2027.01.02-12";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

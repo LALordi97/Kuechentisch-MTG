@@ -526,5 +526,39 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
       const pr = run(bc, /becomes an artifact creature/); await wait(250); if(open()){ await clickCard('Stein1'); await clickCard('Stein2'); await click('Fertig'); } await wait(150); await drain(); await pr;
       check(ev('isCreature')(bc), 'Bladewheel Chariot: nach der Fähigkeit eine Kreatur'); } }
 
+  // Stärke/Widerstandskraft: Body of Knowledge (Handkarten), Faeburrow Elder (Farben), Winter (Kreaturen- und Planeswalker-Karten im Friedhof), auch für die KI
+  await reset(); {
+    S().hand.push(N('h1', 'Instant', ''), N('h2', 'Instant', ''));
+    const bk = N('Body of Knowledge', 'Creature — Avatar', "Body of Knowledge's power and toughness are each equal to the number of cards in your hand.", {pw:null, tg:null});
+    const fe = N('Faeburrow Elder', 'Creature — Treefolk Druid', 'Vigilance\nThis creature gets +1/+1 for each color among permanents you control.', {pw:0, tg:0, mc:'{1}{G}{W}'});
+    const wt = N('Winter, Tormented Loner', 'Legendary Creature — Human', 'Winter gets +1/+0 for each creature and planeswalker card in your graveyard.', {pw:2, tg:2});
+    put(bk, fe, wt); ev('S.gy.push(newCard({n:"a", type:"Creature — Bear", o:""}), newCard({n:"b", type:"Legendary Planeswalker — Jace", o:""}), newCard({n:"c", type:"Instant", o:""}))');
+    check(pt(bk) === '2/2', `Body of Knowledge: 2 Handkarten = 2/2 (${pt(bk)})`);
+    check(pt(fe) === '2/2', `Faeburrow Elder: grün und weiss = 2/2 (${pt(fe)})`);
+    check(pt(wt) === '4/2', `Winter: zwei passende Karten im Friedhof = 4/2 (${pt(wt)})`); }
+
+  // Kostensenkung: Cavern-Hoard Dragon (Artefakte eines Gegners), Obsidian Charmaw (Länder mit {C})
+  await reset(); {
+    ev('BOT.bf = [1,2,3].map(i => newCard({n:"Art" + i, type:"Artifact", o:""})).concat([newCard({n:"Wastes", type:"Basic Land", o:""}), newCard({n:"Ancient Tomb", type:"Land", o:"{T}: Add {C}{C}. This land deals 2 damage to you."})]); botChanged(); commit()');
+    const cd = N('Cavern-Hoard Dragon', 'Creature — Dragon', "This spell costs {X} less to cast, where X is the greatest number of artifacts an opponent controls.\nFlying, trample, haste", {mc:'{7}{R}{R}', cmc:9});
+    const oc = N('Obsidian Charmaw', 'Creature — Dragon', "This spell costs {1} less to cast for each land your opponents control that could produce {C}.\nFlying", {mc:'{3}{R}{R}', cmc:5});
+    check(ev('costMods')(cd).less === 3, `Cavern-Hoard Dragon: 3 weniger (${ev('costMods')(cd).less})`);
+    check(ev('costMods')(oc).less === 2, `Obsidian Charmaw: 2 weniger (${ev('costMods')(oc).less})`); ev('BOT.bf = []; botChanged()'); }
+
+  // «Whenever you cast an instant or sorcery spell during your turn» (Ral, Monsoon Mage) löste nie aus
+  await reset(); {
+    const rm = N('Ral, Monsoon Mage', 'Legendary Creature — Human Wizard', 'Whenever you cast an instant or sorcery spell during your turn, flip a coin.', {pw:1, tg:3}); put(rm);
+    const ab = ev('parseAbilities')(rm).find(a => a.kind === 'trig'); w.__ab = ab; w.__rm = rm; w.__sp = N('Blitz', 'Instant', ''); w.__cr = N('Bär', 'Creature — Bear', '');
+    check(ev('trigMatches(window.__ab, window.__rm, {kind:"cast", c:window.__sp})') === true, 'Ral: Spontanzauber im eigenen Zug löst aus');
+    check(ev('trigMatches(window.__ab, window.__rm, {kind:"cast", c:window.__cr})') === false, 'Ral: Kreaturenzauber nicht');
+    ev('TURN = {active:BOT_ID, n:21, starter:me.id, phase:2}'); check(ev('trigMatches(window.__ab, window.__rm, {kind:"cast", c:window.__sp})') === false, 'Ral: im Zug der KI nicht'); ev('TURN = {active:me.id, n:20, starter:me.id, phase:2}'); }
+
+  // cardFilter: «historic» (Samwise Gamgee), «two target permanent cards» (Peerless Recycling), «permanent» ohne Spontanzauber
+  { w.__L = [N('Leg', 'Legendary Creature — Elf', ''), N('Art', 'Artifact', ''), N('Sag', 'Enchantment — Saga', ''), N('Ins', 'Instant', ''), N('Bär', 'Creature — Bear', '')];
+    const f = d => { w.__d = d; return ev('window.__L.filter(cardFilter(window.__d)).map(c => c.n).join()'); };
+    check(f('historic') === 'Leg,Art,Sag', `cardFilter «historic» (${f('historic')})`);
+    check(f('two target permanent') === 'Leg,Art,Sag,Bär', `cardFilter «two target permanent» (${f('two target permanent')})`);
+    check(f('card') === 'Leg,Art,Sag,Ins,Bär', 'cardFilter «card» weiterhin alles'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
