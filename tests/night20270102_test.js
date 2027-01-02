@@ -38,7 +38,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
   const botHand = () => ev('BOT.hand.length');
 
   const runTrig = async (c, re, ctx = {}) => { const a = ev('parseAbilities')(c).find(x => x.kind === 'trig' && re.test((x.line || '') + ' ' + (x.text || ''))); if(!a) throw new Error('Auslöser fehlt: ' + c.n); const pr = ev('runAbility')(c, a, ctx); await wait(150); return pr; };
-  const lib = (...ns) => { w.__l = ns; ev('S.library = window.__l.map(x => typeof x === "string" ? newCard({n:x, type:"Basic Land — Swamp", o:""}) : newCard(x))'); };
+  const lib = (...ns) => { w.__l = ns; ev('S.library = window.__l.map(x => typeof x === "string" ? newCard({n:x, type:"Basic Land — Swamp", o:""}) : (x.u ? x : newCard(x)))'); };
   const cre = (n, cmc = 2) => ({n, type:'Creature — Bear', o:'', pw:2, tg:2, cmc, mc:'{1}{G}'});
 
   // ---- Chart a Course: Abwerfen nur ohne Angriff ----
@@ -160,6 +160,96 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(S().bf.filter(c => c.tok && /Soldier/.test(c.type || '')).length === 2, `Elspeth: +1 erzeugt wegen der Verdopplung zwei Soldaten (${S().bf.filter(c => c.tok).length})`);
     await run(el, /Put a \+1\/\+1 counter on each/); await drain();
     check(b.c === 1 && kw(b, 'flying'), `Elspeth 0: Bär mit Marke und Fliegen (${b.c}, ${kw(b, 'flying')})`); }
+
+  const clickHas = async t => { const b = [...d.querySelectorAll('#modalBox button')].find(b => b.textContent.includes(t)); if(b){ b.click(); await wait(40); } return !!b; };
+  // ---- Paket 2 ----
+  ev('window.__acts = []; { const _a = act; act = t => { window.__acts.push(t); return _a(t); }; }');
+  ["Jace, Wielder of Mysteries", "Knacksaw Clique", "Magmatic Hellkite", "Porphyry Nodes", "Ulamog, the Ceaseless Hunger", "Ulamog, the Defiler", "Progenitus", "Reality Scramble", "Sunken Citadel"].forEach(isAuto);
+  // Jace −8: Sieg nur mit leerer Bibliothek
+  await reset(); {
+    const jc = C('Jace, Wielder of Mysteries', {loy:9}); put(jc); lib('A', 'B', 'C');
+    await run(jc, /Draw seven cards/); await drain();
+    check(S().library.length === 0 && /gewinnt das Spiel/.test(ev('(window.__acts || []).slice(-6).join(" ")') || ''), `Jace −8: sieben ziehen mit drei Karten – Bibliothek leer, Sieg (${S().library.length})`);
+  }
+  await reset(); {
+    const jc = C('Jace, Wielder of Mysteries', {loy:9}); put(jc); lib(...Array(10).fill('X')); ev('window.__acts = []');
+    await run(jc, /Draw seven cards/); await drain();
+    check(S().library.length === 3 && !/gewinnt das Spiel/.test(ev('(window.__acts || []).slice(-4).join(" ")') || ''), `Jace −8: mit Karten in der Bibliothek kein Sieg (${S().library.length})`); }
+  // Knacksaw Clique: {Q} und oberste Karte der KI spielbar
+  await reset(); {
+    const kc = C('Knacksaw Clique', {pw:1, tg:4}); put(kc); ev('BOT.library.unshift(newCard({n:"KI-Blitz", type:"Instant", o:"Draw a card.", mc:"{U}", cmc:1})); botChanged()');
+    ev('S.pool = emptyPoolObj(); S.pool.U = 2');
+    await ev('activateAbility')(kc, ev('parseAbilities')(kc)[0]); await wait(150); await drain();
+    check(!S().ex.some(c => c.n === 'KI-Blitz'), 'Knacksaw Clique: ungetappt geht {Q} nicht');
+    kc.tap = true; ev('S.pool = emptyPoolObj(); S.pool.U = 2');
+    const pr = ev('activateAbility')(kc, ev('parseAbilities')(kc)[0]); await wait(250); await click('KI'); await wait(150); await drain(); await pr; await wait(100);
+    const x = S().ex.find(c => c.n === 'KI-Blitz');
+    check(!kc.tap && x && x.playOk && x.castKey, `Knacksaw Clique: enttappt, KI-Blitz im Exil und spielbar (${!!x}, tap ${kc.tap})`); }
+  // Magmatic Hellkite
+  await reset(); {
+    w.__l = N('Dual', 'Land — Island Swamp', ''); ev('BOT.bf.push(window.__l); BOT.library = [newCard({n:"Zauber", type:"Instant", o:""}), newCard({n:"Island", type:"Basic Land — Island", o:""})]; botChanged()');
+    const mh = C('Magmatic Hellkite', {pw:4, tg:4}); put(mh); const pr = runTrig(mh, /enters/); await wait(250); await clickCard('Dual'); await wait(150); await drain(); await pr;
+    const isl = ev('BOT.bf.find(c => c.n === "Island")');
+    check(ev('BOT.gy.some(c => c.n === "Dual")') && isl && isl.tap && isl.stun === 1, `Magmatic Hellkite: Dual zerstört, KI holt getapptes Island mit Betäubungsmarke (${isl && isl.stun})`); }
+  // Porphyry Nodes
+  await reset(); {
+    const pn = C('Porphyry Nodes'); const a = N('Stark', 'Creature — Giant', '', {pw:5, tg:5}); put(pn, a); opp('Schwach', {pw:1, tg:1}); opp('Mittel', {pw:3, tg:3});
+    await runTrig(pn, /upkeep/); await drain();
+    check(ev('BOT.gy.some(c => c.n === "Schwach") && BOT.bf.some(c => c.n === "Mittel")') && S().bf.includes(a), 'Porphyry Nodes: die schwächste Kreatur (der KI) wird zerstört'); }
+  await reset(); {
+    const pn = C('Porphyry Nodes'); const a = N('Meins', 'Creature — Bear', '', {pw:1, tg:1}); put(pn, a); opp('Seins', {pw:1, tg:1});
+    const pr = runTrig(pn, /upkeep/); await wait(250);
+    check(open() && cardsShown().length === 2, `Porphyry Nodes: Gleichstand – ich wähle (${cardsShown().length})`);
+    await clickCard('Seins'); await wait(150); await drain(); await pr;
+    check(ev('BOT.gy.some(c => c.n === "Seins")') && S().bf.includes(a), 'Porphyry Nodes: gewählte Kreatur zerstört'); }
+  // Ulamog, the Ceaseless Hunger: verteidigender Spieler verbannt 20
+  await reset(); {
+    const ul = C('Ulamog, the Ceaseless Hunger', {pw:10, tg:10}); put(ul); ev('S.atkTo = {}; S.atkTo[window.__ul = ' + JSON.stringify(ul.u) + '] = BOT_ID');
+    await runTrig(ul, /attacks/, {ev:{c:ul}}); await drain();
+    check(ev('BOT.ex.length') === 20 && ev('BOT.library.length') === 0, `Ulamog: KI verbannt 20 Karten (${ev('BOT.ex.length')})`); }
+  // Ulamog, the Defiler: Hälfte aufgerundet, Marken nach grösstem Manawert im Exil, Annihilator X
+  await reset(); {
+    ev('BOT.library = BOT.library.slice(0, 9); botChanged()');
+    const ud = C('Ulamog, the Defiler', {pw:7, tg:7}); const pr = runTrig(ud, /cast this spell/); await wait(200); await click('KI'); await wait(150); await drain(); await pr;
+    check(ev('BOT.ex.length') === 5 && ev('BOT.library.length') === 4, `Ulamog, the Defiler: 5 von 9 Karten verbannt (${ev('BOT.ex.length')})`);
+    ev('BOT.ex.push(newCard({n:"Teuer", type:"Sorcery", o:"", cmc:8}))'); S().hand.push(ud); ev('commit()'); ev(`moveCard(${JSON.stringify(ud.u)}, "bf")`); await wait(50);
+    check(ud.c === 8, `Ulamog, the Defiler: kommt mit 8 Marken (${ud.c})`); }
+  // Progenitus
+  await reset(); {
+    const pg = C('Progenitus', {pw:10, tg:10}); put(pg); ev(`moveCard(${JSON.stringify(pg.u)}, "gy")`); await wait(50);
+    check(!S().gy.includes(pg) && S().library.includes(pg), 'Progenitus: wird in die Bibliothek gemischt statt in den Friedhof');
+    check(kw(C('Progenitus'), 'protection from everything') || /Protection from everything/.test(T['Progenitus'].o), 'Progenitus: Schutz vor allem');
+    w.__pg = C('Progenitus'); ev('BOT.bf.push(window.__pg); withBot(BOT_ID, () => botToZone(window.__pg, "gy"))');
+    check(ev('!BOT.gy.some(c => c.n === "Progenitus") && BOT.library.some(c => c.n === "Progenitus")'), 'Progenitus: auch bei der KI in die Bibliothek'); }
+  // Reality Scramble
+  await reset(); {
+    const ar = N('Stein', 'Artifact', ''); put(ar); lib('Swamp', N('Kreatur', 'Creature — Bear', '', {pw:2, tg:2}), N('Ring', 'Artifact', ''), 'Swamp');
+    ev('S.library = S.library.map(x => x.n ? x : x)');
+    const pr = spell('Reality Scramble'); await wait(250); if(open()) await clickCard('Stein'); await wait(150); await drain(); await pr;
+    check(S().bf.some(c => c.n === 'Ring') && S().library.some(c => c.n === 'Stein'), `Reality Scramble: Stein unter die Bibliothek, Ring kommt ins Spiel (${S().bf.map(c => c.n)})`); }
+  // Sunken Citadel
+  await reset(); {
+    const sc = C('Sunken Citadel'); S().hand.push(sc); ev('commit()'); ev(`moveCard(${JSON.stringify(sc.u)}, "bf")`); await wait(200);
+    check(open(), 'Sunken Citadel: fragt nach der Farbe'); await clickHas('Rot'); await wait(150); await drain();
+    check(sc.tap && sc.chosen === 'Rot', `Sunken Citadel: getappt, Farbe Rot (${sc.tap}, ${sc.chosen})`);
+    const add = ev('manaChoices')(sc).map(o => o.add.join(''));
+    check(add.length === 1 && add[0] === 'R', `Sunken Citadel: gibt nur Rot (${add})`); }
+
+  // Gaddock Teeg, Dosan: Zaubersperren für mich und die KI
+  ["Gaddock Teeg", "Dosan the Falling Leaf"].forEach(isAuto);
+  await reset(); {
+    w.__gt = C('Gaddock Teeg', {pw:2, tg:2}); ev('BOT.bf.push(window.__gt); botChanged(); commit()');
+    const big = N('Grosser Zauber', 'Sorcery', '', {mc:'{3}{B}', cmc:4}), xs = N('X-Zauber', 'Instant', '', {mc:'{X}{R}', cmc:1}), cre = N('Grosse Kreatur', 'Creature — Giant', '', {mc:'{5}', cmc:5}), small = N('Kleiner Zauber', 'Instant', '', {mc:'{R}', cmc:1});
+    for(const [c, want] of [[big, true], [xs, true], [cre, false], [small, false]]){ const pr = ev('castWarn')(c, 'hand'); await wait(100); const o = open(); if(o) await click('Nicht wirken'); await pr; check(o === want, `Gaddock Teeg: ${c.n} ${want ? 'gesperrt' : 'erlaubt'}`); }
+    w.__bb = N('KI-Gross', 'Sorcery', '', {mc:'{3}{B}', cmc:4}); check(ev('withBot(BOT_ID, () => botRuleLocked(window.__bb))') === true, 'Gaddock Teeg: auch die KI kann ihn nicht wirken'); }
+  await reset(); {
+    w.__ds = C('Dosan the Falling Leaf', {pw:2, tg:2}); ev('BOT.bf.push(window.__ds); botChanged(); TURN = {active:BOT_ID, n:22, starter:me.id, phase:2}; commit()');
+    const ins = N('Spontan', 'Instant', '', {mc:'{U}', cmc:1}); let pr = ev('castWarn')(ins, 'hand'); await wait(100); const o1 = open(); if(o1) await click('Nicht wirken'); await pr;
+    check(o1, 'Dosan: im Zug der KI kann ich keinen Spontanzauber wirken');
+    ev('TURN = {active:me.id, n:23, starter:me.id, phase:2}'); pr = ev('castWarn')(ins, 'hand'); await wait(100); const o2 = open(); if(o2) await click('Nicht wirken'); await pr;
+    check(!o2, 'Dosan: im eigenen Zug geht es');
+    w.__bi = N('KI-Spontan', 'Instant', '', {mc:'{U}', cmc:1}); check(ev('withBot(BOT_ID, () => botRuleLocked(window.__bi))') === true, 'Dosan: die KI wirkt in meinem Zug nichts');
+    ev('TURN = {active:me.id, n:20, starter:me.id, phase:2}'); }
 
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
