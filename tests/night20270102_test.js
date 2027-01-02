@@ -251,5 +251,34 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     w.__bi = N('KI-Spontan', 'Instant', '', {mc:'{U}', cmc:1}); check(ev('withBot(BOT_ID, () => botRuleLocked(window.__bi))') === true, 'Dosan: die KI wirkt in meinem Zug nichts');
     ev('TURN = {active:me.id, n:20, starter:me.id, phase:2}'); }
 
+  // Brigid: Token beim Eintreten und beim Verwandeln in die Vorderseite
+  ["Brigid, Clachan's Heart // Brigid, Doun's Mind", "Dack Fayden, Helping Hand"].forEach(isAuto);
+  await reset(); {
+    const br = C("Brigid, Clachan's Heart // Brigid, Doun's Mind", {pw:3, tg:2}); put(br); const kt = () => S().bf.filter(c => c.tok && /Kithkin/.test(c.type || '')).length;
+    await fire({kind:'enter', c:br}); await drain();
+    check(kt() === 1, `Brigid: Eintreten erzeugt einen Kithkin (${kt()})`);
+    const n0 = br.n; br.n = "Brigid, Doun's Mind"; await fire({kind:'transformed', c:br}); await drain();
+    check(kt() === 1, `Brigid: Verwandeln in die Rückseite erzeugt nichts (${kt()})`);
+    br.n = "Brigid, Clachan's Heart"; await fire({kind:'transformed', c:br}); await drain();
+    check(kt() === 2, `Brigid: Verwandeln in Clachan's Heart erzeugt einen Kithkin (${kt()})`); br.n = n0; }
+  // Dack Fayden: eine Kreatur für die KI, aufgestachelt
+  await reset(); {
+    const dk = C('Dack Fayden, Helping Hand', {pw:3, tg:3}); put(dk); lib('Swamp', N('Riese', 'Creature — Giant', '', {pw:5, tg:5}), 'Swamp', N('Zweiter', 'Creature — Bear', '', {pw:2, tg:2}));
+    await runTrig(dk, /enters/); await drain();
+    const r = ev('BOT.bf.find(c => c.n === "Riese")');
+    check(!!r && !S().bf.some(c => c.n === 'Riese') && S().library.some(c => c.n === 'Zweiter'), `Dack Fayden: Riese geht an die KI, Zweiter bleibt in der Bibliothek (${ev('BOT.bf.map(c => c.n)')})`);
+    check(r && r.goad && r.goadPerm, 'Dack Fayden: Riese ist für den Rest des Spiels aufgestachelt'); }
+
+  // Goad bei der KI: aufgestachelte Kreatur greift an, Goad endet in meinem nächsten Zug
+  await reset(); {
+    put(N('Riese', 'Creature — Giant', '', {pw:5, tg:5})); const o = opp('Zwerg', {pw:1, tg:1});
+    check(ev('withBot(BOT_ID, () => botChooseAttackers().length)') === 0, 'Goad KI: ohne Goad greift der 1/1 nicht in die 5/5 an');
+    w.__o.goad = ev('displayName(me.id)'); check(ev('withBot(BOT_ID, () => botChooseAttackers().map(c => c.n).join())') === 'Zwerg', 'Goad KI: aufgestachelt greift er an');
+    ev('setTurn({active:me.id, n:30, starter:me.id, phase:0})'); await wait(50); await drain();
+    check(!w.__o.goad, 'Goad KI: endet zu Beginn meines nächsten Zuges');
+    w.__o.goad = ev('displayName(me.id)'); w.__o.goadPerm = true; ev('setTurn({active:me.id, n:31, starter:me.id, phase:0})'); await wait(50); await drain();
+    check(!!w.__o.goad, 'Goad KI: «für den Rest des Spiels» bleibt');
+    ev('TURN = {active:me.id, n:20, starter:me.id, phase:2}'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
