@@ -4264,6 +4264,29 @@ function botTransform(c){ if(!c.n2 && !c._front) return false; const f = c.n; de
 function botWhole(src, t, ev, dry){
   let k; const run = f => { if(!dry) f(); return true; }, on = () => BOT.bf.includes(src), nm = /^this creature$/i;
   if(/^you take the initiative$/i.test(t)) return run(() => botTakeInit(src)); // KI verbessern (19.12.2026)
+  // KI verbessern (02.01.2027): Karten aus den Top-Decks vom 02.01. auch für die KI
+  if((k = t.match(/^other creatures get -(\d+)\/-(\d+) until end of turn$/i))) return run(() => { const n = +k[2], w = {kind:"shrink", n, hits:x => isCreature(x) && x !== src}; // Harvester of Misery
+    const mine = wipeMine(w), own = wipeOwnAll(w), dieM = mine.filter(x => wipeKills(w, x)), dieO = own.filter(x => wipeKills(w, x));
+    dieM.forEach(x => moveCard(x.u, "gy")); mine.filter(x => !dieM.includes(x) && S.bf.includes(x)).forEach(x => { x.pump = {p:((x.pump && x.pump.p) || 0) - +k[1], t:((x.pump && x.pump.t) || 0) - n}; });
+    botDieAll(dieO, "gy"); own.filter(x => w.hits(x) && !dieO.includes(x) && BOT.bf.includes(x)).forEach(x => botPumpEot(x, -+k[1], -n));
+    botIds().filter(i => i !== BOT_ID && BOTS[i].active !== false).forEach(i => withBot(i, () => { const l = wipeOwnAll(w), d = l.filter(x => wipeKills(w, x)); botDieAll(d, "gy"); l.filter(x => !d.includes(x) && BOT.bf.includes(x)).forEach(x => botPumpEot(x, -+k[1], -n)); botChanged(); }));
+    botLog(`${src.n}: andere Kreaturen -${k[1]}/-${n} bis Zugende${dieM.length ? ` – ${dieM.map(x => x.n).join(", ")} stirbt` : ""}`); commit(); });
+  if(/^destroy target nonbasic land an opponent controls\. Its controller searches their library for a basic land card, puts it onto the battlefield tapped with a stun counter on it, then shuffles$/i.test(t)) return run(() => { // Magmatic Hellkite
+    const x = S.bf.filter(y => !y.fd && isLand(y) && !/\bBasic\b/.test(y.type || "") && myTargetable(y, src)).sort((a, b) => srcColors(b).length - srcColors(a).length)[0]; if(!x){ botLog(`${src.n}: kein nicht-Standardland als Ziel`); return; }
+    moveCard(x.u, "gy"); const b = S.library.find(y => isLand(y) && /\bBasic\b/.test(y.type || "")); if(b){ moveCard(b.u, "bf"); b.tap = true; b.stun = (b.stun || 0) + 1; } S.library = shuffle(S.library);
+    botLog(`${src.n}: zerstört ${x.n}${b ? `; du bekommst ${b.n} getappt mit einer Betäubungsmarke` : ""}`); commit(); });
+  if(/^destroy the creature with the least power\. It can't be regenerated\. If two or more creatures are tied for least power, you choose one of them$/i.test(t)) return run(() => { // Porphyry Nodes
+    const all = [...myCreatures().map(c => ({c, id:me.id})), ...botAlive().flatMap(id => withBot(id, () => BOT.bf.filter(x => isCreature(x) && !x.phased).map(c => ({c, id, p:power(c)}))))];
+    if(!all.length) return; const pw = x => x.id === me.id ? power(x.c) : x.p, min = Math.min(...all.map(pw)), tied = all.filter(x => pw(x) === min);
+    const pick = tied.filter(x => x.id !== BOT_ID).sort((a, b) => threatScore(b.c) - threatScore(a.c))[0] || tied.sort((a, b) => threatScore(a.c) - threatScore(b.c))[0];
+    if(pick.id === me.id){ if(!kwHas(pick.c, "indestructible")){ moveCard(pick.c.u, "gy"); botLog(`${src.n}: zerstört ${pick.c.n}`); } }
+    else withBot(pick.id, () => { if(!kwHas(pick.c, "indestructible")){ botDieAll([pick.c], "gy"); botLog(`${src.n}: ${pick.c.n} wird zerstört`); } botChanged(); });
+    commit(); });
+  if(/^exile two target permanents$/i.test(t)) return run(() => { const l = S.bf.filter(y => !y.fd && myTargetable(y, src)).sort((a, b) => threatScore(b) + (isLand(b) ? -2 : 0) - threatScore(a) - (isLand(a) ? -2 : 0)).slice(0, 2); l.forEach(y => moveCard(y.u, "ex")); botLog(`${src.n}: verbannt ${l.map(y => y.n).join(", ") || "nichts"}`); commit(); }); // Ulamog, the Ceaseless Hunger
+  if((k = t.match(/^(?:defending player|target opponent) exiles the top (twenty|half) (?:cards )?of their library(?:, rounded up)?$/i))) return run(() => { const id = ev && ev.victim && ev.victim !== BOT_ID ? ev.victim : botFoe(); if(!id) return; // Ulamog (beide)
+    const half = /half/i.test(k[1]); if(id === me.id){ const l = S.library.splice(0, half ? Math.ceil(S.library.length / 2) : 20); S.ex.push(...l); botLog(`${src.n}: du verbannst die obersten ${l.length} Karten deiner Bibliothek`); commit(); }
+    else if(isBotId(id)) withBot(id, () => { const l = BOT.library.splice(0, half ? Math.ceil(BOT.library.length / 2) : 20); BOT.ex.push(...l); botLog(`verbannt die obersten ${l.length} Karten (${src.n})`); botChanged(); });
+    else requestOpp(id, {kind:"exileTopN", n:20, half, src:src.n}); });
   if(/^this creature becomes prepared$/i.test(t)) return run(() => { if(on() && !src.prepared){ src.prepared = true; botLog(`${src.n} wird vorbereitet`); } }); // Prepared (KI verbessern 01.01.2027)
   if(/^choose a land card name$/i.test(t)) return run(() => { if(!src.chosen && !claudeOn()) botChooseName(src, true); }); // Petrified Hamlet (KI verbessern 19.12.2026)
   if((k = t.match(/^remove (a|an|one|two|three|\d+) -1\/-1 counters? from (?:this creature|it)$/i))) return run(() => { if(on() && src.c < 0){ const n = nWord(k[1]) || +k[1] || 1; src.c = Math.min(0, src.c + n); botLog(`${src.n}: ${n} -1/-1-Marke(n) entfernt`); } }); // Moonshadow (KI verbessern 19.12.2026)
@@ -7667,6 +7690,19 @@ function botProtectResponse(c, m){
   const mo = BOT.bf.find(x => !x.fd && !x.noAb && !x.phased && !x.tap && !(isCreature(x) && x.sick && !botHaste(x)) && !abilLocked(x) && !botAbilOff(x) && /^\{T\}: Target creature you control gains protection from the color of your choice until end of turn\.?$/m.test(noReminder(x.o || ""))); if(!mo) return false;
   const col = cols[0], word = Object.keys(COLW).find(k => COLW[k] === col); mo.tap = true; botPumpEot(c, 0, 0, [`protection from ${word}`]); botLog(`aktiviert ${mo.n}: ${c.n} erhält Schutz vor ${word} – ${nm} hat kein Ziel mehr`); return true;
 }
+/* KI verbessern (02.01.2027): Temur Sabertooth der KI rettet eine bedrohte Kreatur (zurück auf die Hand) oder sich selbst (eine andere Kreatur zurück, Sabertooth unzerstörbar) */
+const SABER_RE = /^\{1\}\{G\}: You may return another creature you control to its owner's hand\. If you do, this creature gains indestructible until end of turn\.?$/m;
+function botSaberResponse(c, m){
+  if(claudeOn() || !c || !isCreature(c) || !BOT.bf.includes(c) || c.phased || !/^(?:destroy|exile|damage|minus|second|third|bottom|shuffleIn|elk|frog|treasure|beastbind)$/.test(m.kind || "")) return false;
+  if(m.kind === "damage" && (c.tg == null || (parseInt(m.amount, 10) || 0) < tough(c))) return false; if(m.kind === "destroy" && kwHas(c, "indestructible")) return false;
+  const ok = x => x && !x.fd && !x.noAb && !x.phased && isCreature(x) && !abilLocked(x) && !botAbilOff(x) && SABER_RE.test(noReminder(x.o || ""));
+  let sb = null, back = null;
+  if(ok(c) && /^(?:destroy|damage)$/.test(m.kind)){ back = BOT.bf.filter(x => x !== c && isCreature(x) && !x.phased && !x.cmdr).sort((a, b) => (a.tok ? 1 : 0) - (b.tok ? 1 : 0) || (a.cmc || 0) - (b.cmc || 0))[0]; sb = c; }
+  else if(threatScore(c) >= 2.5 || c.cmdr){ sb = BOT.bf.find(x => x !== c && ok(x)); back = c; }
+  if(!sb || !back) return false; const p = planPayment("{1}{G}"); if(!p) return false; payPlan(p);
+  botToZone(back, "hand"); botPumpEot(sb, 0, 0, ["indestructible"]);
+  botLog(`aktiviert ${sb.n}: ${back.n} kommt auf die Hand${back.tok ? " (Token verschwindet)" : ""}, ${sb.n} ist unzerstörbar${back === c ? ` – ${m.src || "der Zauber"} hat kein Ziel mehr` : ""}`); return true;
+}
 /* KI verbessern (20.12.2026): wird eine Kreatur der KI gleich zerstört, verbannt, unter die Bibliothek gelegt oder verwandelt, opfert die KI sie vorher
    mit einem kostenlosen Opfer-Ausgang (Viscera Seer, Carrion Feeder, Goblin Bombardment, Ashnod's Altar, Warren Soultrader, Yawgmoth, Razaketh …) */
 const SAC_OUTLET_RE = /^(?:Pay (\d+) life, )?Sacrifice (a|another) (creature|creature or artifact|artifact or creature): (.+?)\.?$/m;
@@ -7693,7 +7729,7 @@ function receiveHitBot(m){
   const amt = Math.max(0, Math.min(99, parseInt(m.amount, 10) || 0));
   let txt;
   if(m.card && (m.kind || "damage") === "damage"){ const c = BOT.bf.find(x => x.u === m.card); if(c && (isCreature(c) || /\bPlaneswalker\b/.test(c.type || "")) && westernBot(c)){ sendLog({from:"", text:hitText(m, `Schaden an ${c.n} verhindert (The Western Cloud)`), sys:true}); return; } } // Planechase 27.12.2026
-  if(m.card){ const c = BOT.bf.find(x => x.u === m.card); if(!c) return; if(botProtectResponse(c, m) || botSacInResponse(c, m)){ botChanged(); commit(); return; } txt = applyHitToCard(c, m, true); } // botSacInResponse, botProtectResponse: KI verbessern (20.12.2026)
+  if(m.card){ const c = BOT.bf.find(x => x.u === m.card); if(!c) return; if(botProtectResponse(c, m) || botSaberResponse(c, m) || botSacInResponse(c, m)){ botChanged(); commit(); return; } txt = applyHitToCard(c, m, true); } // botSacInResponse, botProtectResponse: KI verbessern (20.12.2026)
   else if(m.kind === "loseMonarch"){ if(!BOT.monarch) return; BOT.monarch = false; txt = "die KI ist nicht mehr Monarch"; }
   else if(m.kind === "loseInit"){ if(!BOT.initiative) return; BOT.initiative = false; txt = "die KI verliert die Initiative"; }
   else if(m.kind === "poison"){ BOT.poison += amt; txt = `${amt} Giftmarke(n) an die KI (jetzt ${BOT.poison})`; botPoisonCheck(); }
@@ -7762,7 +7798,7 @@ function setTurn(t){
     expireCastable();
     clearPumps();
     botProtClearAll(); // KI verbessern (12.12.2026): Schutz der KI bis Zugende
-    if(typeof BOTS !== "undefined" && TURN.active){ const nm = displayName(TURN.active); botIds().forEach(id => (botOf(id).bf || []).forEach(c => { if(c.goad && !c.goadPerm && c.goad === nm) delete c.goad; })); } // Goad der KI-Kreaturen endet im nächsten Zug des Aufstachlers (Nacht 02.01.2027)
+    if(typeof BOTS !== "undefined" && TURN.active){ const nm = displayName(TURN.active); botIds().forEach(id => (botOf(id).bf || []).forEach(c => { if(c.goad && !c.goadPerm && c.goad === nm) delete c.goad; if(c._pbEot){ delete c.pumpBase; delete c._pbEot; } })); } // Goad der KI-Kreaturen endet im nächsten Zug des Aufstachlers (Nacht 02.01.2027)
     if(TURN.active === me.id){ onMyTurnStart(); botOrimAll(); } // Orim's Chant der KI (KI verbessern 14.12.2026)
     else if(TURN.active && TURN.active !== me.id) remindTriggers("upkeep", false);
     if(isBotId(TURN.active) && (prev !== TURN.active || newTurn) && botOf(TURN.active).active && net.role !== "client"){ const id = TURN.active, k = TURN.n; setTimeout(() => { if(TURN.active === id && TURN.n === k && !botBusy) botRun(id, botTurn); }, 700); }
@@ -8457,6 +8493,9 @@ function planeBotFx(card, t){
   const othersSac = f => { const mineL = S.bf.filter(y => !y.fd && f(y)).sort((a, b) => threatScore(a) - threatScore(b)); if(mineL[0]){ moveCard(mineL[0].u, "gy"); botLog(`${card.n}: du opferst ${mineL[0].n}`); }
     botAlive().filter(id => id !== BOT_ID).forEach(id => withBot(id, () => { const o = BOT.bf.filter(f).sort((a, b) => threatScore(a) - threatScore(b))[0]; if(o){ botSac(o); botLog(`${card.n}: opfert ${o.n}`); } })); return true; };
   if(/^reveal the top card of your planar deck\. You may put it on the bottom of your planar deck$/i.test(t)){ if(S.pc) planePeek(true, card.n); return true; } // Stairs to Infinity, von Pools of Becoming aufgedeckt (Nacht 31.12.2026)
+  if(/^goad target creature$/i.test(t)){ const x = mineBest(y => !y.goad); if(x){ applyHitToCard(x, {kind:"goad", by:displayName(BOT_ID), src:card.n}, false); botLog(`${card.n}: stachelt ${x.n} auf`); commit(); return true; } // Math is for Blockers (KI verbessern 02.01.2027)
+    const o = botAlive().filter(id => id !== BOT_ID).flatMap(id => botOf(id).bf.filter(z => isCreature(z) && !z.fd && !z.goad)).sort((a, b) => threatScore(b) - threatScore(a))[0]; if(o){ o.goad = displayName(BOT_ID); botLog(`${card.n}: stachelt ${o.n} auf`); } return true; }
+  if(/^each creature your opponents control has base power and toughness 1\/1 until end of turn$/i.test(t)){ myCreatures().forEach(y => { y.pumpBase = {p:1, t:1}; }); botAlive().filter(id => id !== BOT_ID).forEach(id => botOf(id).bf.filter(isCreature).forEach(y => { y.pumpBase = {p:1, t:1}; y._pbEot = true; })); botLog(`${card.n}: Kreaturen der Gegner sind bis Zugende 1/1`); commit(); return true; } // Jace's Bloomburrow (KI verbessern 02.01.2027)
   if(/^until a player planeswalks, you can't lose the game and your opponents can't win the game$/i.test(t)){ if(S.pc) S.pc.reef = BOT_ID; botLog(`${card.n}: kann das Spiel nicht verlieren, bis ein Spieler die Ebene wechselt`); return true; } // Celestine Reef (Nacht 31.12.2026)
   if(/^destroy target creature that isn't enchanted$/i.test(t)){ const x = mineBest(y => !kwHas(y, "indestructible") && !S.bf.some(a => a.eq === y.u && /\bAura\b/.test(a.type || "")), 2); if(x){ botLog(`${card.n} zerstört ${x.n}`); moveCard(x.u, "gy"); } return true; } // Akoum
   if((m = t.match(/^(?:you may )?destroy target (creature|nonland permanent)$/i))){ const x = m[1] === "creature" ? mineBest(y => !kwHas(y, "indestructible"), 2) : S.bf.filter(y => !y.fd && !isLand(y) && myTargetable(y, card) && !kwHas(y, "indestructible")).sort((a, b) => threatScore(b) - threatScore(a)).filter(y => threatScore(y) >= 2)[0]; if(x){ botLog(`${card.n} zerstört ${x.n}`); moveCard(x.u, "gy"); } return true; } // Furnace Layer

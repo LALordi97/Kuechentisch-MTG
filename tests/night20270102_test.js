@@ -329,5 +329,49 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     for(let i = 0; i < 3; i++){ w.__l = N("Plains" + i, "Basic Land — Plains", ""); ev("BOT.bf.push(window.__l)"); } ev("BOT.hand = [window.__sc]; botChanged()"); ev('withBot(BOT_ID, () => botGenSpells(0))'); await wait(50);
     check(ev('BOT.bf.filter(c => (c.n === "Eins" || c.n === "Zwei") && c.c === 1).length') === 2 && ev('BOT.gy.some(c => c.n === "Vier")'), `KI Scout for Survivors: Eins und Zwei mit Marke zurück (${ev('BOT.bf.map(c => c.n)')})`); }
 
+  // Planechase, Chaos der KI: Math is for Blockers (Goad), Jace's Bloomburrow (gegnerische Kreaturen 1/1)
+  await reset(); {
+    const a = N('Riese', 'Creature — Giant', '', {pw:5, tg:5}); put(a); w.__pl = N('Testebene', 'Plane — Test', '');
+    ev('withBot(BOT_ID, () => planeBotFx(window.__pl, "goad target creature"))'); check(!!a.goad, `Chaos KI: Goad auf meinen Riesen (${a.goad})`);
+    ev('withBot(BOT_ID, () => planeBotFx(window.__pl, "each creature your opponents control has base power and toughness 1/1 until end of turn"))');
+    check(pt(a) === '1/1', `Chaos KI: mein Riese ist bis Zugende 1/1 (${pt(a)})`); }
+
+  const isLandT = c => /Basic Land/.test(c.type || '');
+  // KI: Harvester of Misery, Magmatic Hellkite, Ulamog (Eintreten, Wirken, Angriff)
+  await reset(); {
+    const a = N('Klein', 'Creature — Elf', '', {pw:2, tg:2}), b = N('Gross', 'Creature — Giant', '', {pw:5, tg:5}); put(a, b);
+    w.__hv = C('Harvester of Misery', {pw:5, tg:4}); w.__k = N('KI-Klein', 'Creature — Elf', '', {pw:1, tg:1}); ev('BOT.bf.push(window.__hv, window.__k); botChanged()');
+    ev('withBot(BOT_ID, () => botWhole(window.__hv, "other creatures get -2/-2 until end of turn", {kind:"self", c:window.__hv, pid:BOT_ID}, false))'); await wait(50);
+    check(S().gy.includes(a) && pt(b) === '3/3' && ev('BOT.gy.some(c => c.n === "KI-Klein")') && pt(w.__hv) === '5/4', `KI Harvester: mein 2/2 und ihr 1/1 sterben, mein 5/5 wird 3/3, Harvester bleibt 5/4 (${pt(b)}, ${pt(w.__hv)})`); }
+  await reset(); {
+    const d = N('Dual', 'Land — Island Swamp', ''); put(d); lib('Swamp', N('Island', 'Basic Land — Island', ''), 'Swamp');
+    w.__mh = C('Magmatic Hellkite', {pw:4, tg:4}); ev('withBot(BOT_ID, () => botWhole(window.__mh, "destroy target nonbasic land an opponent controls. Its controller searches their library for a basic land card, puts it onto the battlefield tapped with a stun counter on it, then shuffles", {kind:"self", c:window.__mh, pid:BOT_ID}, false))'); await wait(50);
+    const isl = S().bf.find(c => isLandT(c));
+    check(S().gy.includes(d) && isl && isl.tap && isl.stun === 1, 'KI Magmatic Hellkite: mein Dual zerstört, ich bekomme ein getapptes Standardland mit Betäubungsmarke'); }
+  await reset(); {
+    const x = N('Bombe', 'Artifact', '', {cmc:4}), y = N('Drache', 'Creature — Dragon', 'Flying', {pw:5, tg:5, cmc:5}); put(x, y, N('Forest', 'Basic Land — Forest', '')); lib(...Array(30).fill('Swamp'));
+    w.__ul = C('Ulamog, the Ceaseless Hunger'); ev('withBot(BOT_ID, () => botCastSelf(window.__ul))'); await wait(50);
+    check(S().ex.includes(x) && S().ex.includes(y), `KI Ulamog: verbannt meine zwei besten bleibenden Karten (${S().ex.map(c => c.n)})`);
+    ev('withBot(BOT_ID, () => botWhole(window.__ul, "defending player exiles the top twenty cards of their library", {kind:"self", c:window.__ul, pid:BOT_ID, victim:me.id}, false))'); await wait(50);
+    check(S().library.length === 10, `KI Ulamog: ich verbanne 20 Karten (${S().library.length} übrig)`);
+    w.__ud = C('Ulamog, the Defiler'); ev('withBot(BOT_ID, () => botCastSelf(window.__ud))'); await wait(50);
+    check(S().library.length === 5, `KI Ulamog, the Defiler: ich verbanne die Hälfte (${S().library.length} übrig)`); }
+
+  // KI: Porphyry Nodes im Versorgungssegment der KI – bei Gleichstand trifft es meine Kreatur
+  await reset(); {
+    const a = N('Meins', 'Creature — Elf', '', {pw:1, tg:1}); put(a, N('Gross', 'Creature — Giant', '', {pw:5, tg:5})); w.__pn = C('Porphyry Nodes'); w.__k = N('KI-Eins', 'Creature — Elf', '', {pw:1, tg:1}); ev('BOT.bf.push(window.__pn, window.__k); botChanged()');
+    ev('withBot(BOT_ID, () => botWhole(window.__pn, "destroy the creature with the least power. It can\'t be regenerated. If two or more creatures are tied for least power, you choose one of them", {kind:"self", c:window.__pn, pid:BOT_ID}, false))'); await wait(50);
+    check(S().gy.includes(a) && ev('BOT.bf.some(c => c.n === "KI-Eins")'), 'KI Porphyry Nodes: bei Gleichstand wählt die KI meine Kreatur'); }
+
+  // KI: Temur Sabertooth rettet eine Kreatur vor meinem Removal bzw. sich selbst
+  await reset(); {
+    for(let i = 0; i < 2; i++){ w.__l = N('Forest' + i, 'Basic Land — Forest', ''); ev('BOT.bf.push(window.__l)'); }
+    w.__sb = C('Temur Sabertooth', {pw:4, tg:3}); w.__big = N('KI-Drache', 'Creature — Dragon', 'Flying', {pw:5, tg:5, cmc:5}); ev('BOT.bf.push(window.__sb, window.__big); botChanged()');
+    ev('receiveHitBot({kind:"destroy", card:window.__big.u, src:"Murder"})'); await wait(50);
+    check(ev('BOT.hand.some(c => c.n === "KI-Drache") && !BOT.gy.some(c => c.n === "KI-Drache")'), 'KI Sabertooth: rettet den Drachen auf die Hand');
+    ev('BOT.bf.forEach(c => { if(isLand(c)) c.tap = false; }); delete window.__sb.tkw'); w.__t = N('Goblin', 'Token Creature — Goblin', '', {pw:1, tg:1}); w.__t.tok = true; ev('BOT.bf.push(window.__t); botChanged()');
+    ev('receiveHitBot({kind:"destroy", card:window.__sb.u, src:"Murder"})'); await wait(50);
+    check(ev('BOT.bf.includes(window.__sb)') && kw(w.__sb, 'indestructible'), 'KI Sabertooth: schickt etwas anderes zurück und überlebt selbst'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
