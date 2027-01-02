@@ -2861,6 +2861,7 @@ function counterMatch(counter, spell){
   return !/activated|triggered/.test(q) || /spell/.test(m[0]);
 }
 function removalOf(c){
+  if(polyOf(c)) return null; // Polymorph/Transmogrify: eigener Weg (botPoly, KI verbessern 02.01.2027)
   const o = xo(c).replace(/\n/g, " ").replace(/\bup to one (?:other )?target\b/gi, "target").replace(/\banother target\b/gi, "target"); // «up to one other target» (Solitude) wie «target» (KI verbessern 10.12.2026)
   let m;
   if((m = o.match(/\b(destroy|exile) target (?:(white|blue|black|red|green) permanent|permanent if it'?s (white|blue|black|red|green))\b/i))) return {kind: m[1].toLowerCase(), any:true, col: {white:"W", blue:"U", black:"B", red:"R", green:"G"}[(m[2] || m[3]).toLowerCase()]}; // KI verbessern (11.12.2026): Pyroblast, Hydroblast, Red/Blue Elemental Blast nur gegen die Farbe
@@ -3499,6 +3500,7 @@ function heurResolve(c, opts = {}){
   if(!perm && surgicalOf(c)){ botSurgicalResolve(c); return; } // KI verbessern (13.12.2026)
   if(!perm && [PEER_RE, FLICKER2_RE, SULTAI_WILL_RE].some(r => r.test(peerTxt(c)))){ botPeerFlickerWillResolve(c); return; } // KI verbessern (14.12.2026)
   if(!perm && showTellOf(c)){ botShowTellResolve(c); return; } // KI verbessern (15.12.2026)
+  if(!perm && polyOf(c)){ botPolyResolve(c); return; } // KI verbessern (02.01.2027)
   { const fb = !perm && botFbSpell(c); if(fb){ botFbGrant(c, fb === "all"); commit(); return; } } // Flashback, Past in Flames (KI verbessern 19.12.2026)
   if(!perm && silenceOf(c)){ S.castLock = {key:turnKey(), src:c.n, all:true}; botLog(`${c.n}: du kannst diesen Zug keine Zauber wirken`); commit(); return; } // KI verbessern (19.12.2026)
   if(!perm && orimOf(c)){ botOrimResolve(c); return; } if(!perm && breakIceOf(c)){ botBreakIceResolve(c); return; } // KI verbessern (14.12.2026)
@@ -3535,6 +3537,7 @@ function heurResolve(c, opts = {}){
 function botDrawExtras(c){
   const t = noReminder(xo(c)), num = w => nWord(w) || +w || 1; let m;
   if((m = t.match(/\bthen put (a|one|two|three|\d+) cards? from your hand on top of your library\b/i))) for(let i = num(m[1]); i > 0; i--){ const x = botWorstCard(); if(!x) break; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.library.unshift(x); botLog(`${c.n}: legt eine Karte oben auf die Bibliothek`); }
+  if(/\bthen discard a card unless you attacked this turn\./i.test(t)){ if(BOT.atkKey === turnKey()) botLog(`${c.n}: hat diesen Zug angegriffen – kein Abwerfen`); else { const x = botWorstCard(); if(x){ BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botLog(`${c.n}: wirft ${x.n} ab`); } } } // Chart a Course (KI verbessern 02.01.2027)
   if((m = t.match(/\bthen discard (a|one|two|three|\d+) cards?\.(?! at random)/i))) for(let i = num(m[1]); i > 0; i--){ const x = botWorstCard(); if(!x) break; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botLog(`${c.n}: wirft ${x.n} ab`); }
   if((m = t.match(/^(?:You )?draw (?:a|one|two|three|\d+) cards? and (?:you )?lose (\d+) life\.?$/im))){ BOT.life -= +m[1]; botLog(`${c.n}: verliert ${m[1]} Leben`); }
   if((m = t.match(/\band create (a|one|two|three|\d+) Treasure tokens?\./i))) botTokens("Treasure", num(m[1])); // Deadly Dispute, Big Score
@@ -4035,6 +4038,11 @@ function botFoeDiscard(id, n, src){
   if(id === me.id){ for(let i = 0; i < n && S.hand.length; i++){ const h = S.hand.slice().sort((a, b) => threatScore(a) - threatScore(b))[0]; moveCard(h.u, "gy"); botLog(`${src.n}: du wirfst ${h.n} ab`); } }
   else if(isBotId(id)) withBot(id, () => { for(let i = 0; i < n; i++){ const x = botWorstCard(); if(!x) break; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botLog(`wirft ${x.n} ab (${src.n})`); } });
 }
+function botFoeDiscardRandom(id, n, src){ // zufällig abwerfen (Whispers of Emrakul, KI verbessern 02.01.2027)
+  if(id === me.id){ for(let i = 0; i < n && S.hand.length; i++){ const h = S.hand[Math.floor(Math.random() * S.hand.length)]; moveCard(h.u, "gy"); botLog(`${src.n}: du wirfst zufällig ${h.n} ab`); } commit(); }
+  else if(isBotId(id)) withBot(id, () => { for(let i = 0; i < n && BOT.hand.length; i++){ const x = BOT.hand[Math.floor(Math.random() * BOT.hand.length)]; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botLog(`wirft zufällig ${x.n} ab (${src.n})`); } botChanged(); });
+  else requestOpp(id, {kind:"discard", n, random:true, src:src.n});
+}
 function botFoeEdict(id, src){
   if(id === me.id){ const x = edictPick({kind:"edict"}); if(x){ moveCard(x.u, "gy"); botLog(`${src.n}: du opferst ${x.n}`); } }
   else if(isBotId(id)) withBot(id, () => { const x = BOT.bf.filter(isCreature).sort((a, b) => threatScore(a) - threatScore(b))[0]; if(x){ botSac(x); botLog(`opfert ${x.n} (${src.n})`); } });
@@ -4309,6 +4317,12 @@ function botWhole(src, t, ev, dry){
   if(/^each opponent loses 1 life for each creature card in that player's graveyard$/i.test(t)) return run(() => botFoes().forEach(id => botHurt(id, (id === me.id ? S.gy : isBotId(id) ? botOf(id).gy : (others[id] || {}).gy || []).filter(x => /\bCreature\b/.test(x.type || "")).length, src, true))); // One Ring to Rule Them All III
   if((k = t.match(/^exile the top (two|three|four) cards of your library\. Until (?:the end of your next turn|end of turn), you may play those cards$/i))) return run(() => { const l = BOT.library.splice(0, nWord(k[1])); l.forEach(x => { x._imp = true; BOT.hand.push(x); }); botLog(`${src.n}: darf ${l.map(x => x.n).join(", ")} spielen`); }); // The Legend of Roku
   if(ev.kind === "spell"){ // Wirkungen von Zaubern (Paket 4)
+    if(/^return up to three target creature cards with total mana value 3 or less from your graveyard to the battlefield\. Put a \+1\/\+1 counter on each of them$/i.test(t)) return run(() => { // Scout for Survivors (KI verbessern 02.01.2027)
+      const l = BOT.gy.filter(x => isCreature(x) && (x.cmc || 0) <= 3).sort((a, b) => threatScore(b) - threatScore(a)), got = []; let mv = 0;
+      for(const x of l){ if(got.length >= 3) break; if(mv + (x.cmc || 0) <= 3){ got.push(x); mv += x.cmc || 0; } }
+      got.forEach(x => { BOT.gy.splice(BOT.gy.indexOf(x), 1); x.sick = true; x.tap = false; BOT.bf.push(x); botEnterState(x); x.c = (x.c || 0) + 1; botEtb(x); });
+      botLog(got.length ? `${src.n}: ${got.map(x => x.n).join(", ")} kommen mit je einer +1/+1-Marke zurück` : `${src.n}: nichts Passendes im Friedhof`); botChanged(); });
+    if(/^target opponent discards a card at random\. (?:Delirium — )?If there are four or more card types among cards in your graveyard, that player discards two cards at random instead$/i.test(t)) return run(() => { const f = botFoe(); if(!f) return; botFoeDiscardRandom(f, new Set(BOT.gy.flatMap(x => cardTypesOf(x))).size >= 4 ? 2 : 1, src); }); // Whispers of Emrakul (KI verbessern 02.01.2027)
     if(/^put target creature on top of its owner's library$/i.test(t)) return run(() => { const x = bestTarget(myCreatures().filter(y => myTargetable(y, src))); if(!x || !botPayWard(x, src.n, true)) return; if(x.tok){ moveCard(x.u, "gy"); } else { moveCard(x.u, "library"); const i = S.library.indexOf(x); if(i > 0){ S.library.splice(i, 1); S.library.unshift(x); } } botLog(`${src.n}: ${x.n} oben auf deine Bibliothek`); }); // Submerge
     if(/^return target nonland permanent and all other permanents with the same name as that permanent to their owners' hands$/i.test(t)) return run(() => { const x = bestTarget(S.bf.filter(y => !y.fd && !isLand(y) && myTargetable(y, src)), null, y => threatScore(y) + 2 * (S.bf.filter(z => z.n === y.n).length - 1)); if(!x || !botPayWard(x, src.n, true)) return; const l = S.bf.filter(y => !y.fd && y.n === x.n); l.forEach(y => moveCard(y.u, "hand")); botLog(`${src.n}: ${l.length}× ${x.n} zurück auf deine Hand`); }); // Echoing Truth
     if(/^gain control of target creature\. Change the text of that creature by replacing all instances of one creature type with Vampire$/i.test(t)) return run(() => { const v = BOT.bf.filter(x => isCreature(x) && !x.tap && typeMatch(x, "Vampire")).sort((a, b) => power(a) - power(b))[0], x = v && bestTarget(myCreatures().filter(y => myTargetable(y, src))); if(!x || !botPayWard(x, src.n, true)) return; v.tap = true; botSteal(src, x); }); // New Blood
@@ -4389,6 +4403,8 @@ const GEN_WORTH = [
   [/^surveil \d/i, () => BOT.hand.length <= 4],
   [/^amass|^put up to one target instant or sorcery card/i, () => true], // Foray of Orcs, Treason of Isengard
   [/^target player discards two cards\. Then exile/i, () => S.hand.length > 0], // Go Blank
+  [/^target opponent discards a card at random/i, () => true], // Whispers of Emrakul (KI verbessern 02.01.2027)
+  [/^return up to three target creature cards with total mana value 3 or less/i, () => BOT.gy.filter(x => isCreature(x) && (x.cmc || 0) <= 3).length >= 2], // Scout for Survivors (KI verbessern 02.01.2027)
   [/^mill three cards, then you may return/i, () => true], // Grapple with the Past
   [/^each opponent mills|^target player mills cards equal to your life total/i, () => true], // Maddening Cacophony, Space-Time Anomaly
   [/^draw cards equal to the greatest power/i, () => BOT.bf.some(x => isCreature(x) && power(x) >= 3) && BOT.library.length > 15], // Rishkar's Expertise
@@ -5746,6 +5762,21 @@ function botOrimResolve(c){
   if(c._kick){ S.locks = (Array.isArray(S.locks) ? S.locks : []).filter(l => l.key === turnKey() || l.untilNext); S.locks.push({key:turnKey(), noAttack:true, pid:null, src:c.n}); }
   botLog(`${c.n}: du kannst diesen Zug keine Zauber wirken${c._kick ? " und Kreaturen können nicht angreifen" : ""}`); commit();
 }
+/* KI verbessern (02.01.2027): Polymorph/Transmogrify der KI – auf eine eigene schwache Kreatur (am liebsten ein Token), wenn ihre Bibliothek nur noch
+   wenige, deutlich stärkere Kreaturen hat (Kombo-Decks); als gewöhnliches Removal gegen mich nicht mehr (ich bekäme dafür eine Kreatur aus meiner Bibliothek). */
+function polyOf(c){ return !!c && !isPermanentType(c) && /^(Destroy|Exile) target creature\. (?:It can't be regenerated\. )?(?:Its|That creature's) controller reveals cards from the top of their library until they reveal a creature card\. (?:The|That) player puts that card onto the battlefield, then shuffles (?:all other cards revealed this way|the rest) into their library\.$/.test(noReminder(String(c.o || "")).trim()); }
+function botPolyPlan(){
+  const lib = BOT.library.filter(isCreature); if(!lib.length || lib.length > 4) return null;
+  const avg = lib.reduce((a, x) => a + threatScore(x), 0) / lib.length;
+  const own = BOT.bf.filter(x => isCreature(x) && !x.fd).sort((a, b) => (b.tok ? 1 : 0) - (a.tok ? 1 : 0) || threatScore(a) - threatScore(b))[0];
+  return own && avg >= threatScore(own) + 3 ? own : null;
+}
+function botPoly(){ const c = BOT.hand.find(x => polyOf(x) && castPlan(x) && !botCastLocked(x)); if(!c) return false; const t = botPolyPlan(); if(!t) return false; c._polyT = t.u; return botCastHeur(c, `auf ${t.n}`); }
+function botPolyResolve(c){
+  const u = c._polyT; delete c._polyT; const t = BOT.bf.find(x => x.u === u && isCreature(x)) || botPolyPlan(); if(!t){ botLog(`${c.n}: kein Ziel mehr`); return; }
+  const ex = /^Exile/i.test(noReminder(c.o || "").trim()); if(!ex && kwHas(t, "indestructible")) botLog(`${c.n}: ${t.n} ist unzerstörbar`); else { botToZone(t, ex ? "ex" : "gy"); botLog(`${c.n}: ${ex ? "verbannt" : "zerstört"} ${t.n}`); }
+  polyReveal(BOT_ID, c); botChanged(); commit();
+}
 /* KI verbessern (15.12.2026): Show and Tell – die KI wirkt ihn, wenn sie eine grosse bleibende Karte (Manawert ≥ 5, Wert ≥ 5) auf der Hand hat, die sie nicht bezahlen kann;
    jede KI bringt ihre beste Karte ins Spiel, ich wähle meine in einem Dialog (auch «keine»). Nur am Tisch ohne entfernte Mitspieler. */
 const SHOWTELL_RE = /^Each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield\.$/;
@@ -5937,6 +5968,11 @@ function tutorOf(c){
   if(lines.length === 2 && /^Search your library for an? ([A-Z][a-z]+) card, reveal it, put it into your hand, then shuffle\.$/.test(lines[0]) && /^Delirium — If there are four or more card types among cards in your graveyard, instead search your library for any card, put it into your hand, then shuffle\.$/.test(lines[1])){ // Demonic Counsel (KI verbessern 13.12.2026)
     const ty = lines[0].match(/for an? ([A-Z][a-z]+) card/)[1], del = typeof BOT !== "undefined" && BOT && Array.isArray(BOT.gy) && new Set(BOT.gy.flatMap(x => cardTypesOf(x))).size >= 4;
     return {top:false, loss:0, want:x => !isLand(x) && (del || typeMatch(x, ty))}; }
+  if(lines.length === 2 && TUTOR_HAND_RE.test(lines[0]) && /^Spell mastery — If there are two or more instant and\/or sorcery cards in your graveyard, add ((?:\{[WUBRG]\})+)\.$/.test(lines[1])) return {top:false, loss:0, want:x => !isLand(x), smAdd:lines[1].match(/add ((?:\{[WUBRG]\})+)/)[1]}; // Dark Petition (KI verbessern 02.01.2027)
+  if(lines.length === 2 && /^Reveal a card from your hand\. Search your library for a card with the same name as that card, reveal it, put it into your hand, then shuffle\.$/.test(lines[0]) && /^Hellbent — If you have no cards in hand, instead search your library for a card, put it into your hand, then shuffle\.$/.test(lines[1])){ // Infernal Tutor (KI verbessern 02.01.2027)
+    const others = typeof BOT !== "undefined" && BOT && Array.isArray(BOT.hand) ? BOT.hand.filter(h => h !== c) : [];
+    return {top:false, loss:0, want:x => !isLand(x) && (!others.length || others.some(h => h.n === x.n))}; }
+  if(lines.length === 1 && /^Search your library for two cards\. Put one into your hand and the other into your graveyard\. Then shuffle\.$/.test(lines[0])) return {top:false, loss:0, want:x => !isLand(x), gy2:true}; // Final Parting (KI verbessern 02.01.2027)
   if(lines.length !== 1) return null; // Zusatzkosten zahlt castPlan (Diabolic Intent, KI verbessern 12.12.2026)
   if(/^Search your library for a card, put that card into your hand, discard a card at random, then shuffle\.$/.test(lines[0])) return {top:false, loss:0, rnd:true, want:x => !isLand(x)}; // Gamble (KI verbessern 12.12.2026)
   if(/^The Ring tempts you\. Search your library for a card that shares a color with a legendary creature you control, reveal it, put it into your hand, then shuffle\.$/.test(lines[0])){ // Ringsight (KI verbessern 14.12.2026; die Versuchung des Rings zählt für die KI nicht)
@@ -6133,6 +6169,8 @@ function botTutorResolve(c, r){
   BOT.library.splice(BOT.library.indexOf(t), 1);
   if(r.top) BOT.library.unshift(t); else BOT.hand.push(t);
   botLog(`${c.n}: sucht eine Karte${r.top ? " und legt sie oben auf die Bibliothek" : " auf die Hand"}${r.loss ? `, verliert ${r.loss} Leben` : ""}`);
+  if(r.gy2){ const g = BOT.library.filter(x => isCreature(x)).sort((a, b) => threatScore(b) - threatScore(a))[0] || BOT.library[0]; if(g){ BOT.library.splice(BOT.library.indexOf(g), 1); BOT.gy.push(g); botLog(`${c.n}: legt ${g.n} in den Friedhof`); } } // Final Parting (KI verbessern 02.01.2027)
+  if(r.smAdd && BOT.gy.filter(x => x !== c && /\b(?:Instant|Sorcery)\b/.test(x.type || "")).length >= 2 && typeof botFloatAdd === "function"){ r.smAdd.match(/[WUBRG]/g).forEach(k => botFloatAdd(c, [k])); botLog(`${c.n}: Spell mastery – ${r.smAdd}`); } // Dark Petition (KI verbessern 02.01.2027)
   if(r.rnd && BOT.hand.length){ const x = BOT.hand[Math.floor(Math.random() * BOT.hand.length)]; BOT.hand.splice(BOT.hand.indexOf(x), 1); BOT.gy.push(x); botLog(`${c.n}: wirft zufällig ${x === t ? "die gesuchte Karte" : x.n} ab`); } // Gamble
   botChanged(); commit();
 }
@@ -6154,6 +6192,7 @@ function heurMain2(){
   botCrypt(reserve); botReclaim(reserve); botLifeSpell(reserve); botHarvestPact(reserve); botSurgical(reserve); // KI verbessern (13.12.2026)
   botPeerFlickerWill(reserve); botBreakIce(reserve); // KI verbessern (14.12.2026)
   botShowTell(reserve); // KI verbessern (15.12.2026)
+  botPoly(); // KI verbessern (02.01.2027)
   botVictimize(reserve); // KI verbessern (12.12.2026)
   let guard = 0;
   while(guard++ < 25){
@@ -21699,7 +21738,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2027.01.02-3";
+const APP_VERSION = "2027.01.02-2";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

@@ -280,5 +280,54 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(!!w.__o.goad, 'Goad KI: «für den Rest des Spiels» bleibt');
     ev('TURN = {active:me.id, n:20, starter:me.id, phase:2}'); }
 
+  // KI: Transmogrify auf das eigene Token, wenn in der Bibliothek nur ein grosser Drache ist; nicht als Removal gegen mich
+  await reset(); {
+    ev('TURN = {active:BOT_ID, n:40, starter:BOT_ID, phase:2}');
+    for(let i = 0; i < 4; i++){ w.__l = N('Mountain' + i, 'Basic Land — Mountain', ''); ev('BOT.bf.push(window.__l)'); }
+    w.__t = N('Goblin', 'Token Creature — Goblin', '', {pw:1, tg:1, tok:true}); w.__t.tok = true; ev('BOT.bf.push(window.__t)');
+    w.__h = C('Transmogrify'); ev('BOT.hand = [window.__h]; BOT.library = [newCard({n:"Insel", type:"Basic Land — Island", o:""}), newCard({n:"Riesendrache", type:"Creature — Dragon", o:"Flying", pw:12, tg:12, cmc:10, mc:"{10}"}), newCard({n:"Insel", type:"Basic Land — Island", o:""})]; botChanged(); commit()');
+    put(N('Meins', 'Creature — Bear', '', {pw:3, tg:3}));
+    ev('withBot(BOT_ID, () => heurPrecombat())'); await wait(50);
+    check(!ev('BOT.gy.some(c => c.n === "Transmogrify")') && S().bf.some(c => c.n === 'Meins'), 'KI Transmogrify: nicht als Removal gegen meinen Bären');
+    ev('withBot(BOT_ID, () => heurMain2())'); await wait(100); await drain();
+    check(ev('BOT.bf.some(c => c.n === "Riesendrache") && !BOT.bf.some(c => c.n === "Goblin") && BOT.gy.some(c => c.n === "Transmogrify")'), `KI Transmogrify: Goblin-Token verbannt, Riesendrache kommt ins Spiel (${ev('BOT.bf.filter(c => !isLand(c)).map(c => c.n)')})`);
+    ev('TURN = {active:me.id, n:20, starter:me.id, phase:2}'); }
+
+  // KI: Dark Petition, Infernal Tutor, Final Parting als Tutoren
+  { const tu = n => { w.__c = C(n); return ev('withBot(BOT_ID, () => !!tutorOf(window.__c))'); };
+    check(tu('Dark Petition') && tu('Final Parting') && tu('Infernal Tutor'), 'KI: Dark Petition, Final Parting, Infernal Tutor gelten als Tutoren');
+    await reset(); ev('BOT.library = [newCard({n:"Zwerg", type:"Creature — Dwarf", o:"", pw:1, tg:1, cmc:1}), newCard({n:"Titan", type:"Creature — Giant", o:"Trample", pw:9, tg:9, cmc:8}), newCard({n:"Zauber", type:"Sorcery", o:"Draw three cards.", cmc:3})]; BOT.gy = [newCard({n:"a", type:"Instant", o:""}), newCard({n:"b", type:"Sorcery", o:""})]; botChanged()');
+    w.__fp = C('Final Parting'); ev('withBot(BOT_ID, () => botTutorResolve(window.__fp, tutorOf(window.__fp)))');
+    check(ev('BOT.gy.some(c => c.n === "Titan") && BOT.hand.length === 1'), `KI Final Parting: eine Karte auf die Hand, Titan in den Friedhof (${ev('BOT.hand.map(c => c.n)')})`);
+    w.__dp = C('Dark Petition'); ev('BOT.float = []'); ev('withBot(BOT_ID, () => botTutorResolve(window.__dp, tutorOf(window.__dp)))');
+    check(ev('(BOT.float || []).length') === 3, `KI Dark Petition: Spell mastery gibt drei Mana (${ev('(BOT.float || []).length')})`);
+    w.__it = C('Infernal Tutor'); ev('BOT.hand = [window.__it, newCard({n:"Bolt", type:"Instant", o:"", cmc:1})]; BOT.library = [newCard({n:"Titan", type:"Creature — Giant", o:"", cmc:8}), newCard({n:"Bolt", type:"Instant", o:"", cmc:1})]');
+    check(ev('withBot(BOT_ID, () => { const r = tutorOf(window.__it); return r.want(BOT.library[1]) && !r.want(BOT.library[0]); })'), 'KI Infernal Tutor: nur gleichnamige Karte, solange noch Handkarten da sind');
+    ev('BOT.hand = [window.__it]'); check(ev('withBot(BOT_ID, () => tutorOf(window.__it).want(BOT.library[0]))'), 'KI Infernal Tutor: Hellbent – jede Karte');
+    ev('BOT.hand = []; BOT.float = []'); }
+
+  // KI: Whispers of Emrakul
+  await reset(); {
+    ev('TURN = {active:BOT_ID, n:41, starter:BOT_ID, phase:4}'); w.__l = N('Swamp0', 'Basic Land — Swamp', ''); w.__l2 = N('Swamp1', 'Basic Land — Swamp', ''); ev('BOT.bf.push(window.__l, window.__l2)');
+    w.__h = C('Whispers of Emrakul'); ev('BOT.hand = [window.__h]; BOT.gy = []; botChanged()'); ev('S.hand = [newCard({n:"A", type:"Instant", o:""}), newCard({n:"B", type:"Instant", o:""}), newCard({n:"C", type:"Instant", o:""})]; commit()');
+    check(ev('withBot(BOT_ID, () => !!genSpellOf(window.__h))'), 'KI Whispers of Emrakul: verstanden');
+    ev('withBot(BOT_ID, () => heurMain2())'); await wait(100); await drain();
+    check(S().hand.length === 2 && ev('BOT.gy.some(c => c.n === "Whispers of Emrakul")'), `KI Whispers of Emrakul: ich werfe eine zufällige Karte ab (${S().hand.length} übrig)`);
+    ev('TURN = {active:me.id, n:20, starter:me.id, phase:2}'); }
+
+  // KI: Chart a Course wirft nur ohne Angriff ab
+  await reset(); {
+    w.__ch = C('Chart a Course'); ev('BOT.hand = [newCard({n:"X1", type:"Instant", o:""}), newCard({n:"X2", type:"Instant", o:""})]; BOT.atkKey = null; BOT.gy = []');
+    ev('withBot(BOT_ID, () => botDrawExtras(window.__ch))'); check(ev('BOT.hand.length') === 1 && ev('BOT.gy.length') === 1, 'KI Chart a Course: ohne Angriff eine Karte abgeworfen');
+    ev('BOT.atkKey = turnKey(); BOT.gy = []'); ev('withBot(BOT_ID, () => botDrawExtras(window.__ch))'); check(ev('BOT.hand.length') === 1 && ev('BOT.gy.length') === 0, 'KI Chart a Course: nach einem Angriff nicht');
+    ev('BOT.atkKey = null; BOT.hand = []'); }
+
+  // KI: Scout for Survivors
+  await reset(); {
+    w.__sc = C('Scout for Survivors'); ev('BOT.gy = [newCard({n:"Eins", type:"Creature — Elf", o:"", pw:1, tg:1, cmc:1}), newCard({n:"Zwei", type:"Creature — Elf", o:"", pw:2, tg:2, cmc:2}), newCard({n:"Vier", type:"Creature — Giant", o:"", pw:4, tg:4, cmc:4})]; BOT.bf = []; botChanged()');
+    check(ev('withBot(BOT_ID, () => !!genSpellOf(window.__sc))'), 'KI Scout for Survivors: verstanden');
+    for(let i = 0; i < 3; i++){ w.__l = N("Plains" + i, "Basic Land — Plains", ""); ev("BOT.bf.push(window.__l)"); } ev("BOT.hand = [window.__sc]; botChanged()"); ev('withBot(BOT_ID, () => botGenSpells(0))'); await wait(50);
+    check(ev('BOT.bf.filter(c => (c.n === "Eins" || c.n === "Zwei") && c.c === 1).length') === 2 && ev('BOT.gy.some(c => c.n === "Vier")'), `KI Scout for Survivors: Eins und Zwei mit Marke zurück (${ev('BOT.bf.map(c => c.n)')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
