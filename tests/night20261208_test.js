@@ -135,7 +135,7 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
 
   // «Destroy all artifacts and creatures» (Ultima) – Filter mit mehreren Typen in der Mehrzahl
   await reset(); {
-    const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+    const OD = Object.fromEntries(require('./oracle_all.js')().map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
     const myA = N('Mein Stein', 'Artifact', ''), myC = N('Mein Bär', 'Creature — Bear', '', {pw:2, tg:2}), myE = N('Meine Aura', 'Enchantment', ''); put(myA, myC, myE);
     opp('KI Bär');
     w.__ul = ev('newCard')({...OD['Ultima'], img:null}); await ss(w.__ul, OD['Ultima'].o.split('. ')[0] + '.'); await drain();

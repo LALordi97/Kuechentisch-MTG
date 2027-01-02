@@ -13,7 +13,7 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   ev('startBot("Test", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})))'); ev('injectBot(); commit()'); await wait(30);
   ev('BOTS.bot2 = Object.assign(freshBot(), {active:true, deckName:"Zwei", library:Array(20).fill(0).map(() => newCard({n:"Island", type:"Basic Land — Island", o:""}))}); botChanged()');
   const drain = async () => { for(let i = 0; i < 8 && open(); i++){ if(!(await click('Weiter')) && !(await click('Ja')) && !(await click('OK'))) break; await wait(60); } };
-  const C = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).map(x => [x[0], x]));
+  const C = Object.fromEntries(require('./oracle_all.js')().map(x => [x[0], x]));
   const mk = (n, pw, tg) => { const x = C[n]; return ev('newCard')({n:x[0], type:x[1], o:x[2], mc:x[3], cmc:x[4], pw, tg, img:null}); };
   const reset = () => ev('S.bf = []; S.hand = []; S.gy = []; S.ex = []; S.life = 20; S.library = Array(20).fill(0).map(() => newCard({n:"Swamp", type:"Basic Land — Swamp", o:""})); ["bot", "bot2"].forEach(id => { BOTS[id].bf = []; BOTS[id].hand = []; BOTS[id].gy = []; BOTS[id].cz = []; BOTS[id].life = 20; BOTS[id].library = Array(20).fill(0).map(() => newCard({n:"Island", type:"Basic Land — Island", o:""})); }); TURN = {active:"bot", n:5, starter:me.id, phase:2}; botChanged(); commit()');
   const spell = 'newCard({n:"Testzauber", type:"Sorcery", o:"You gain 1 life.", mc:"{0}", cmc:0})';

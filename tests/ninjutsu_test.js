@@ -6,7 +6,7 @@ const w = dom.window, d = w.document, $ = s => d.querySelector(s), ev = c => w.e
 w.addEventListener('error', e => console.log('ERR', e.message));
 let fails = 0; const check = (ok, msg) => { console.log((ok ? 'OK     ' : 'FEHLER ') + msg); if(!ok) fails++; };
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const T = Object.fromEntries([...JSON.parse(fs.readFileSync(require('path').join(__dirname, 'night20261206_cards.json'), 'utf8')), ...JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).filter(c => /^(Ingenious Infiltrator|Fallen Shinobi|Scurry of Squirrels)$/.test(c[0]))].map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+const T = Object.fromEntries([...JSON.parse(fs.readFileSync(require('path').join(__dirname, 'night20261206_cards.json'), 'utf8')), ...require('./oracle_all.js')().filter(c => /^(Ingenious Infiltrator|Fallen Shinobi|Scurry of Squirrels)$/.test(c[0]))].map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
 const C = (n, x = {}) => { if(!T[n]) throw new Error('Karte fehlt: ' + n); return ev('newCard')({...T[n], img:null, ...x}); };
 const N = (n, type, o = '', x = {}) => ev('newCard')({n, type, o, img:null, ...x});
 const open = () => !$('#modal').hidden;

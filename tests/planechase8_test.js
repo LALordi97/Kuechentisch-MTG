@@ -6,7 +6,7 @@ const w = dom.window, d = w.document, $ = s => d.querySelector(s), ev = c => w.e
 w.addEventListener('error', e => console.log('ERR', e.message));
 let fails = 0; const check = (ok, msg) => { console.log((ok ? 'OK     ' : 'FEHLER ') + msg); if(!ok) fails++; };
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const OD = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+const OD = Object.fromEntries(require('./oracle_all.js')().map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
 (async () => {
   $('#lName').value = 'Lukas'; $('#lSolo').click(); await wait(30); ev('closeModal()');
   ev('startBot("Test", "Test", Array(30).fill(0).map(() => ({n:"Island", type:"Basic Land — Island", o:""})))'); ev('injectBot(); commit()'); await wait(30);

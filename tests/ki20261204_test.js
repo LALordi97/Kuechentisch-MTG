@@ -45,7 +45,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   check(!ev('wipeOf(newCard({n:"M", type:"Sorcery", o:"Destroy target creature."}))') && !ev('wipeOf(newCard({n:"S", type:"Instant", o:"Destroy all creatures."}))'), 'wipeOf: kein Einzelziel, kein Spontanzauber');
 
   // Rampen-Zauber (Kartentext aus oracle_decks.json)
-  const O = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).map(r => [r[0], r[2]]));
+  const O = Object.fromEntries(require('./oracle_all.js')().map(r => [r[0], r[2]]));
   const lib = (...names) => { w.__lib = names.map(n => ev('newCard')({n, type:`Basic Land — ${n}`, o:'', img:null})); ev('BOT.library = window.__lib; botChanged()'); };
   const m2 = () => ev('withBot("bot", () => heurMain2())');
   const bfL = () => ev('BOT.bf.filter(c => isLand(c)).map(c => c.n + (c.tap ? "*" : "")).join()');

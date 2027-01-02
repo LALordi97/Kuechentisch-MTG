@@ -22,7 +22,7 @@ const click = async t => { const b = [...d.querySelectorAll('#modalBox button')]
   const SD = "Sky Deck", MD = "Mojave Desert", KW = "Kerblam! Warehouse", PX = "Prahv", PN = "Panopticon";
   const pickTgt = async (name) => { for(let i = 0; i < 20 && !open(); i++) await wait(100); const b = [...d.querySelectorAll('#modalBox button, #modalBox .card')].find(e => e.textContent.includes(name)); if(b){ b.click(); await wait(100); } return !!b; };
   const W = e => ev(`withBot("bot", () => ${e})`);
-  const A = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_decks.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc, img:null}]));
+  const A = Object.fromEntries(require('./oracle_all.js')().map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc, img:null}]));
   const real = (n, pw, tg) => { const c = ev('newCard')({...A[n]}); if(pw != null){ c.pw = pw; c.tg = tg; } return c; };
   const lands = (k, t = 'Basic Land — Swamp', nm = 'Swamp') => { for(let i = 0; i < k; i++) ev(`BOT.bf.push(newCard({n:"${nm}", type:"${t}", o:""}))`); };
   // Faerie Mastermind: mit Restmana zieht jeder Spieler, die KI dank Auslöser zweimal
