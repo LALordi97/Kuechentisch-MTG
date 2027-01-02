@@ -422,5 +422,20 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     ev('BOT.bf = [window.__w, window.__e, window.__k]; botChanged()');
     check(ev('withBot(BOT_ID, () => manaUnits().length)') === 5, `KI: Wirewood (2 Elfen) und Kami (Stärke 3) geben zusammen 5 Mana (${ev('withBot(BOT_ID, () => manaUnits().length)')})`); }
 
+  // Priest of Titania (Elfen auf dem ganzen Spielfeld), Marwyn (Stärke)
+  await reset(); {
+    const pt0 = N('Priest of Titania', 'Creature — Elf Druid', '{T}: Add {G} for each Elf on the battlefield.', {pw:1, tg:1}), mw = N('Marwyn, the Nurturer', 'Legendary Creature — Elf Druid', "Whenever another Elf you control enters, put a +1/+1 counter on Marwyn.\n{T}: Add an amount of {G} equal to Marwyn's power.", {pw:3, tg:3});
+    put(pt0, mw); w.__e = N('KI-Elf', 'Creature — Elf', '', {pw:1, tg:1}); ev('BOT.bf.push(window.__e); botChanged()');
+    const a1 = ev('manaChoices')(pt0).map(o => o.add.join('')), a2 = ev('manaChoices')(mw).map(o => o.add.join(''));
+    check(a1.join() === 'GGG', `Priest of Titania: drei Elfen (auch der KI) = GGG (${a1})`);
+    check(a2.join() === 'GGG', `Marwyn: Stärke 3 = GGG (${a2})`); }
+
+  { w.__mw = N('Marwyn, the Nurturer', 'Legendary Creature — Elf Druid', "{T}: Add an amount of {G} equal to Marwyn's power.", {pw:4, tg:4}); ev('BOT.bf = [window.__mw]; botChanged()');
+    check(ev('withBot(BOT_ID, () => manaUnits().length)') === 4, `KI Marwyn: Stärke 4 = 4 Mana (${ev('withBot(BOT_ID, () => manaUnits().length)')})`); ev('BOT.bf = []; botChanged()'); }
+
+  { w.__it = N('Itlimoc, Cradle of the Sun', 'Legendary Land', '(Transforms from Growing Rites of Itlimoc.)\n{T}: Add {G}.\n{T}: Add {G} for each creature you control.', {}); ev('BOT.bf = [window.__it]; botChanged()');
+    const n0 = ev('withBot(BOT_ID, () => manaUnits().length)'); w.__c1 = N('A', 'Creature — Elf', '', {pw:1, tg:1}); w.__c2 = N('B', 'Creature — Elf', '', {pw:1, tg:1}); ev('BOT.bf.push(window.__c1, window.__c2); botChanged()');
+    check(n0 === 1 && ev('withBot(BOT_ID, () => manaUnits().length)') === 2, `KI Itlimoc: ohne Kreaturen 1, mit zwei Kreaturen 2 Mana (${n0})`); ev('BOT.bf = []; botChanged()'); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

@@ -2411,15 +2411,18 @@ function botManaN(c){ if(isLand(c) && botMoon(c)) return 1; const n = botManaN0(
 function botManaN0(c){ // gezählte Mengen: Gaea's Cradle, Cabal Coffers, Elvish Archdruid, Priest of Titania, Everflowing Chalice (höchstens 20)
   if(/If a card is exiled with this land, add \{C\}\{C\} instead/i.test(c.o || "")) return c.impL ? 2 : 1; // Ugin's Labyrinth (KI verbessern 20.12.2026)
   { const l0 = botManaLines(c)[0] || "", xm = botManaLines(c).length === 1 && l0.match(/^\{T\}: Add X mana of any one colou?r, where X is (this creature's power|the number of ([A-Z][a-z]+) on the battlefield)\.?$/i); // Kami of Whispered Hopes, Wirewood Channeler (KI verbessern 02.01.2027)
+    if(botManaLines(c).length === 1 && /^\{T\}: Add an amount of \{[WUBRGC]\} equal to [^.']+'s power\.?$/i.test(l0)) return Math.max(0, Math.min(20, power(c))); // Marwyn (KI verbessern 02.01.2027)
+    if(botManaLines(c).length === 1 && /^\{T\}: Add X \{[WUBRGC]\} or X \{[WUBRGC]\}, where X is the number of other creatures you control\.?$/i.test(l0)) return Math.min(20, BOT.bf.filter(x => x !== c && isCreature(x) && !x.phased).length); // Brigid, Doun's Mind (KI verbessern 02.01.2027)
     if(xm){ if(!xm[2]) return Math.max(0, Math.min(20, power(c))); const ty = /ves$/.test(xm[2]) ? xm[2].replace(/ves$/, "f") : xm[2].replace(/s$/, ""); return Math.min(20, sidesBf().flatMap(([, bf]) => bf || []).filter(x => x && !x.fd && isCreature(x) && typeMatch(x, ty)).length); } }
-  const l = botManaLines(c)[0] || "", m = l.match(/((?:\{\d+\},? ?)*)\{T\}: Add \{[WUBRGC]\} for each (.+?)\.?$/i); if(!m || botManaLines(c).length > 1) return manaOf(c);
+  const ls0 = botManaLines(c), fe = ls0.length > 1 && ls0.find(x => /for each/.test(x)), one = fe && ls0.every(x => x === fe || /^\{T\}: Add \{[WUBRGC]\}\.?$/.test(x)); // Itlimoc: «{T}: Add {G}» und «… for each creature» – das grössere (KI verbessern 02.01.2027)
+  const l = (one ? fe : ls0[0]) || "", m = l.match(/((?:\{\d+\},? ?)*)\{T\}: Add \{[WUBRGC]\} for each (.+?)\.?$/i); if(!m || (ls0.length > 1 && !one)) return manaOf(c);
   const cost = (m[1].match(/\d+/g) || []).reduce((a, x) => a + +x, 0), q = m[2]; let k, n;
   if(/^Max speed/i.test(l) && (BOT.speed || 0) < 4) return 0;
   if(/^charge counter on this artifact$/i.test(q)) n = c.c || 0;
   else if(/^creature you control with defender$/i.test(q)) n = BOT.bf.filter(x => isCreature(x) && kwHas(x, "defender")).length;
   else if((k = q.match(/^([A-Za-z]+(?: [A-Za-z]+)?) (you control|on the battlefield)$/i))) n = (/you/i.test(k[2]) ? BOT.bf : sidesBf().flatMap(([, bf]) => bf || [])).filter(x => x && !x.fd && botDescFits(x, k[1])).length;
   else return manaOf(c);
-  return Math.max(0, Math.min(20, n - cost));
+  return Math.max(one ? 1 : 0, Math.min(20, n - cost));
 }
 const DRUM_RE = /^\{T\}, Tap an untapped creature you control: Add /im;
 function botDrumTap(used = []){ return BOT.bf.filter(x => isCreature(x) && !x.tap && !x.phased && !used.includes(x) && !(manaOf(x) && !x.sick) && (x.sick || power(x) <= 1 || kwHas(x, "defender"))).sort((a, b) => (b.sick ? 1 : 0) - (a.sick ? 1 : 0) || power(a) - power(b))[0] || null; }
@@ -10069,6 +10072,7 @@ function landTypeExtras(){
 const colorsOfMc = mc => [...new Set((String(mc || "").toUpperCase().match(/[WUBRG]/g) || []))];
 function countMine(desc, self){
   const d = String(desc).replace(/\byou control\b/i, "").trim();
+  { const ob = d.match(/^(.+?) on the battlefield$/i); if(ob){ const dd = ob[1].replace(/ves$/, "f").replace(/s$/, ""), all = new Map(); [...S.bf, ...allBfCards(), ...(typeof BOTS !== "undefined" ? botIds().flatMap(i => botOf(i).bf || []) : [])].forEach(x => { if(x && x.u) all.set(x.u, x); }); return [...all.values()].filter(x => !x.fd && !x.phased && descMatch(dd, x)).length; } } // Priest of Titania «for each Elf on the battlefield» (Nacht 02.01.2027: gab 0)
   return S.bf.filter(x => !(x.fd && !/creature/i.test(d)) && descMatch(d.replace(/s$/, ""), x.fd ? {...x, type:"Creature"} : x)).length;
 }
 const ZERO_OPT = {cost:0, sac:false, life:0, pain:0};
@@ -10213,6 +10217,7 @@ function manaChoices0(c){
     }
     const combo = addTxt.match(/^(two|three|four|five) mana in any combination of colou?rs/i);
     if(combo){ const n = NUMW2[combo[1].toLowerCase()]; opts.push({...o, add:Array(n).fill("C"), combo:n}); return; }
+    { const am = addTxt.match(/^an amount of (\{[WUBRGC]\}) equal to (?:this creature|[A-Z][^']*?)'s power$/i); if(am){ const n = Math.max(0, power(c)); if(n) opts.push({...o, add:Array(n).fill(am[1][1])}); return; } } // Marwyn, the Nurturer (Nacht 02.01.2027: gab 1)
     { const xa = addTxt.match(/^X (\{[WUBRGC]\})(?: or X (\{[WUBRGC]\}))?, where X is (.+)$/i); // Brigid, Doun's Mind (Nacht 02.01.2027)
       if(xa){ const e = xa[3].trim(), n = /^the number of other creatures you control$/i.test(e) ? S.bf.filter(x => x !== c && !x.fd && isCreature(x)).length : Math.max(0, xExpr(e, c) || 0);
         if(n > 0) [xa[1], xa[2]].filter(Boolean).forEach(sym => opts.push({...o, add:Array(n).fill(sym[1])})); return; } }
@@ -21809,7 +21814,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2027.01.02-7";
+const APP_VERSION = "2027.01.02-8";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
