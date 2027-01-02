@@ -4951,6 +4951,9 @@ function botLandTapped(c){
   const others = BOT.bf.filter(x => x !== c && isLand(x));
   if(has(new RegExp(`^(${SELF}|this (land|creature|artifact|permanent)) enters tapped(?: with [^.]+ counters? on it)?\\.?$`, "i"))) return {tapped:true};
   if(has(/enters tapped unless you have two or more opponents/i)) return {tapped:liveOpps().length < 2};
+  { const bl = t.match(/enters tapped unless you control (two|three) or more (basic lands|other ([A-Z][a-z]+)s)\./i); if(bl) return {tapped:others.filter(x => isLand(x) && (bl[3] ? typeMatch(x, bl[3]) : /\bBasic\b/.test(x.type || ""))).length < (nWord(bl[1]) || 2)}; } // Battle-Länder u. ä. (KI verbessern 02.01.2027)
+  if(has(/enters tapped unless it's your first, second, or third turn of the game/i)) return {tapped:(BOT.turn || 0) > 3}; // Starting Town
+  { const bh = t.match(/As this land enters, you may behold an? ([A-Z][a-z]+)\. If you don't, this land enters tapped/i); if(bh) return {tapped:![...BOT.bf, ...BOT.hand].some(x => x !== c && (typeMatch(x, bh[1]) || new RegExp(`\\b${bh[1]}\\b`).test(x.n || "")))}; } // Theorist's Sanctum (KI verbessern 02.01.2027)
   { const m = t.match(/enters tapped unless you control (two or fewer other lands|two or more other lands|an? (.+?))\./i);
     if(m) return {tapped:!(/two or fewer/.test(m[1]) ? others.length <= 2 : /two or more/.test(m[1]) ? others.length >= 2 : others.some(x => cardFilter(m[2])(x)))}; }
   { const m = t.match(/As (?:this land|[^.]+?) enters, you may pay (\d+) life\. If you don't, it enters tapped/i);
@@ -10469,6 +10472,10 @@ function enterTapped(c, t){
   const has = re => line.some(l => re.test(l));
   if(has(new RegExp(`^(${SELF}|this (land|creature|artifact|permanent)) enters tapped(?: with [^.]+ counters? on it)?(?:\\.|\\. As it enters, choose [^.]+\\.)?$`, "i"))){ c.tap = true; return; } // «… As it enters, choose a color.»: Sunken Citadel (Nacht 02.01.2027)
   if(has(/enters tapped unless you have two or more opponents/i)){ if(liveOpps().length < 2) c.tap = true; return; }
+  { const bl = t.match(/enters tapped unless you control (two|three) or more (basic lands|other ([A-Z][a-z]+)s)\./i); // Battle-Länder, Gingerbread Cabin, Idyllic Grange (Nacht 02.01.2027: kamen immer ungetappt)
+    if(bl){ const k = nWord(bl[1]) || 2, n = S.bf.filter(x => x !== c && !x.fd && isLand(x) && (bl[3] ? typeMatch(x, bl[3]) : /\bBasic\b/.test(x.type || ""))).length; if(n < k) c.tap = true; return; } }
+  if(has(/enters tapped unless it's your first, second, or third turn of the game/i)){ if((S.turn || 0) > 3) c.tap = true; return; } // Starting Town (Nacht 02.01.2027)
+  if(has(/^As this land enters, you may behold an? ([A-Z][a-z]+)\. If you don't, this land enters tapped/i)){ const ty = t.match(/you may behold an? ([A-Z][a-z]+)/i)[1]; if(![...S.bf, ...S.hand].some(x => x !== c && !x.fd && (typeMatch(x, ty) || new RegExp(`\\b${ty}\\b`).test(x.n || "")))) c.tap = true; return; } // Theorist's Sanctum (Nacht 02.01.2027)
   if(has(/enters tapped unless you control (two or fewer other lands|two or more other lands|an? .+)/i)){
     const m = t.match(/enters tapped unless you control (two or fewer other lands|two or more other lands|an? (.+?))\./i);
     if(m){ const others = S.bf.filter(x => x !== c && isLand(x)).length;
@@ -14081,6 +14088,7 @@ function cardFilter(desc, ctx){
     d = d.replace(new RegExp(`^${TY}, ${TY},? and ${TY}\\b`), "$1 or $2 or $3").replace(new RegExp(`^${TY} and ${TY}\\b`), "$1 or $2"); }
   const conds = [];
   let m;
+  if((m = d.match(/^(.+?) or with flash$/))){ const f1 = cardFilter(m[1], ctx); return c => f1(c) || kwHas(c, "flash") || /^Flash\b/m.test(String(c.o || "")); } // «an instant card or a card with flash»: Mystical Teachings (Nacht 02.01.2027)
   // «artifact card with a mana ability or a basic land card» (Moonsilver Key): die Bedingung gilt nur für den ersten Teil
   if((m = d.match(/^(.*?) with mana abilit(?:y|ies)(?: or (.+))?$/))){ const f1 = cardFilter(m[1], ctx), f2 = m[2] ? cardFilter(m[2], ctx) : null; return c => (f1(c) && hasManaAbility(c)) || !!(f2 && f2(c)); }
   if((m = d.match(/with mana cost \{(\d+)\} or \{(\d+)\}/))){ const a = +m[1], b = +m[2]; conds.push(c => { const mc = String(c.mc || ""); return !isLand(c) && /^\{\d+\}$|^$/.test(mc) && [a, b].includes(c.cmc || 0); }); d = d.replace(m[0], ""); }
@@ -14324,9 +14332,9 @@ async function searchStep(st, src, ctx){
       S.arbiterKey = turnKey(); act(`zahlt ${cost} für ${arb.n} und darf diesen Zug suchen`);
     } }
   const censor = oppBfCards().some(x => x.n === "Aven Mindcensor");
-  const nm = what.match(/^up to (one|two|three|four|five|\d+) /i);
-  const n = nm ? nWord(nm[1]) : (/^(two|three) /i.test(what) ? nWord(what.split(" ")[0]) : 1);
-  const filt = cardFilter(what.replace(/^up to \w+ /i, "").replace(/^(?:two|three) (?=cards?\b)/i, ""), ctx); // «two cards»: Final Parting (Nacht 02.01.2027)
+  const nm = what.match(/^up to (one|two|three|four|five|\d+) /i), anyN = /^any number of /i.test(what); // «any number of Goblin cards»: Goblin Recruiter (Nacht 02.01.2027: fand nichts)
+  const n = anyN ? 999 : nm ? nWord(nm[1]) : (/^(two|three|four|five) /i.test(what) ? nWord(what.split(" ")[0]) : 1);
+  const filt = cardFilter(what.replace(/^up to \w+ /i, "").replace(/^any number of /i, "").replace(/^(?:two|three|four|five) (?=(?:[\w-]+ )*cards?\b)/i, ""), ctx); // «two cards»: Final Parting, «four basic land cards»: Planar Engineering (Nacht 02.01.2027)
   const list = [...(censor ? S.library.slice(0, 4) : S.library).filter(filt), ...(st.gy ? S.gy.filter(filt) : [])];
   if(censor) toast("Aven Mindcensor: du durchsuchst nur die obersten vier Karten.");
   const destTxt = rest.toLowerCase().replace(/reveal (it|that card|them)/g, "");
@@ -21814,7 +21822,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2027.01.02-8";
+const APP_VERSION = "2027.01.02-9";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }

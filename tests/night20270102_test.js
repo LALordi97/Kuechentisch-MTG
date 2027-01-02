@@ -437,5 +437,45 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const n0 = ev('withBot(BOT_ID, () => manaUnits().length)'); w.__c1 = N('A', 'Creature — Elf', '', {pw:1, tg:1}); w.__c2 = N('B', 'Creature — Elf', '', {pw:1, tg:1}); ev('BOT.bf.push(window.__c1, window.__c2); botChanged()');
     check(n0 === 1 && ev('withBot(BOT_ID, () => manaUnits().length)') === 2, `KI Itlimoc: ohne Kreaturen 1, mit zwei Kreaturen 2 Mana (${n0})`); ev('BOT.bf = []; botChanged()'); }
 
+  // Länder: Battle-Länder, Gingerbread Cabin, Theorist's Sanctum, Starting Town (kamen immer ungetappt)
+  await reset(); {
+    const mk = (n, o, t = 'Land — Mountain Forest') => N(n, t, o);
+    const enter = c => { S().hand.push(c); ev('commit()'); ev(`moveCard(${JSON.stringify(c.u)}, "bf")`); return c.tap; };
+    const cg = mk('Cinder Glade', 'This land enters tapped unless you control two or more basic lands.\n({T}: Add {R} or {G}.)');
+    check(enter(cg) === true, 'Cinder Glade: ohne Standardländer getappt');
+    put(N('Mountain', 'Basic Land — Mountain', ''), N('Forest', 'Basic Land — Forest', '')); const cg2 = mk('Cinder Glade', cg.o);
+    check(enter(cg2) === false, 'Cinder Glade: mit zwei Standardländern ungetappt');
+    const gc = mk('Gingerbread Cabin', 'This land enters tapped unless you control three or more other Forests.\nWhen this land enters untapped, create a Food token.', 'Land — Forest');
+    check(enter(gc) === false, 'Gingerbread Cabin: mit drei anderen Wäldern (Forest, zwei Cinder Glade) ungetappt');
+    const gc2 = mk('Gingerbread Cabin', gc.o, 'Land — Forest'); ev(`S.bf = S.bf.filter(c => c.n !== "Cinder Glade")`);
+    check(enter(gc2) === true, 'Gingerbread Cabin: mit nur zwei anderen Wäldern getappt');
+    const ts = mk("Theorist's Sanctum", "As this land enters, you may behold a Jace. If you don't, this land enters tapped.\n{T}: Add {U}.", 'Land');
+    check(enter(ts) === true, "Theorist's Sanctum: ohne Jace getappt");
+    S().hand.push(N('Jace Beleren', 'Legendary Planeswalker — Jace', '')); const ts2 = mk("Theorist's Sanctum", ts.o, 'Land');
+    check(enter(ts2) === false, "Theorist's Sanctum: mit Jace auf der Hand ungetappt");
+    ev('S.turn = 5'); const st = mk('Starting Town', "This land enters tapped unless it's your first, second, or third turn of the game.\n{T}: Add {C}.", 'Land');
+    check(enter(st) === true, 'Starting Town: im fünften Zug getappt'); ev('S.turn = 0');
+    w.__bg = mk('Sunken Hollow', 'This land enters tapped unless you control two or more basic lands.', 'Land — Island Swamp'); ev('BOT.bf = []');
+    check(ev('withBot(BOT_ID, () => botLandTapped(window.__bg).tapped)') === true, 'KI Sunken Hollow: ohne Standardländer getappt'); }
+
+  // Suchen: «any number of Goblin cards» (Goblin Recruiter), «four basic land cards» (Planar Engineering), «an instant card or a card with flash» (Mystical Teachings)
+  await reset(); {
+    const gr = N('Goblin Recruiter', 'Creature — Goblin', 'When this creature enters, search your library for any number of Goblin cards, reveal them, then shuffle and put those cards on top in any order.', {pw:1, tg:1}); put(gr);
+    lib('Swamp', N('Goblin A', 'Creature — Goblin', '', {pw:1, tg:1}), N('Goblin B', 'Creature — Goblin Warrior', '', {pw:2, tg:2}), N('Elf', 'Creature — Elf', '', {pw:1, tg:1}), 'Swamp');
+    const pr = runTrig(gr, /enters/); await wait(250);
+    check(open() && cardsShown().length === 2, `Goblin Recruiter: beide Goblins zur Wahl (${cardsShown().length})`);
+    await clickCard('Goblin A'); await clickCard('Goblin B'); await click('Fertig'); await wait(200); await drain(); await pr;
+    const top2 = S().library.slice(0, 2).map(c => c.n).sort().join();
+    check(top2 === 'Goblin A,Goblin B', `Goblin Recruiter: beide Goblins oben auf der Bibliothek (${S().library.map(c => c.n)})`); }
+  await reset(); {
+    lib(...['Forest', 'Forest', 'Forest', 'Forest', 'Forest'].map(n => N(n, 'Basic Land — Forest', '')), N('Bär', 'Creature — Bear', '', {pw:2, tg:2}));
+    const pr = ss(N('Planar Engineering', 'Sorcery', ''), 'Search your library for four basic land cards, put them onto the battlefield tapped, then shuffle.'); await wait(250);
+    check(open() && cardsShown().length === 5, `Planar Engineering: fünf Standardländer zur Wahl (${cardsShown().length})`); await drain(); await pr;
+    const mt = ss(N('Mystical Teachings', 'Instant', ''), 'Search your library for an instant card or a card with flash, reveal it, put it into your hand, then shuffle.');
+    lib(N('Blitz', 'Instant', ''), N('Flash-Bär', 'Creature — Bear', 'Flash', {pw:2, tg:2}), N('Bär', 'Creature — Bear', '', {pw:2, tg:2})); await wait(250);
+    await drain(); await mt;
+    const pr2 = ss(N('Mystical Teachings', 'Instant', ''), 'Search your library for an instant card or a card with flash, reveal it, put it into your hand, then shuffle.'); await wait(250);
+    check(open() && cardsShown().length === 2, `Mystical Teachings: Spontanzauber und Karte mit Flash zur Wahl (${cardsShown().length})`); await drain(); await pr2; }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
