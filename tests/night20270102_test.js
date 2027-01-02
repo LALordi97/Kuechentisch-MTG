@@ -400,5 +400,27 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     w.__pn = C('Porphyry Nodes'); ev('BOT.bf.push(window.__pn); botChanged(); commit()'); await wait(80);
     check(ev('BOT.gy.some(c => c.n === "Porphyry Nodes") && !BOT.bf.some(c => c.n === "Porphyry Nodes")'), 'Porphyry Nodes: auch bei der KI'); }
 
+  // Brigid, Doun's Mind: X {G} oder X {W} (X = andere Kreaturen)
+  await reset(); {
+    const bd = N("Brigid, Doun's Mind", 'Legendary Creature — Kithkin Soldier', "{T}: Add X {G} or X {W}, where X is the number of other creatures you control.", {pw:3, tg:2}); put(bd, N('A', 'Creature — Elf', '', {pw:1, tg:1}), N('B', 'Creature — Elf', '', {pw:1, tg:1}));
+    const add = ev('manaChoices')(bd).map(o => o.add.join('')).sort();
+    check(add.join(',') === 'GG,WW', `Brigid, Doun's Mind: GG oder WW (${add})`); }
+
+  // X-Mana: Kami of Whispered Hopes (Stärke), Wirewood Channeler (Elfen im Spiel, auch der KI)
+  await reset(); {
+    const km = N('Kami of Whispered Hopes', 'Creature — Spirit', "{T}: Add X mana of any one color, where X is this creature's power.", {pw:3, tg:3});
+    const wc = N('Wirewood Channeler', 'Creature — Elf Druid', '{T}: Add X mana of any one color, where X is the number of Elves on the battlefield.', {pw:2, tg:2});
+    put(km, wc, N('Elf', 'Creature — Elf Warrior', '', {pw:1, tg:1})); w.__e = N('KI-Elf', 'Creature — Elf', '', {pw:1, tg:1}); ev('BOT.bf.push(window.__e); botChanged()');
+    const a1 = ev('manaChoices')(km).map(o => o.add.join('')), a2 = ev('manaChoices')(wc).map(o => o.add.join(''));
+    check(a1.includes('GGG') && a1.length === 5, `Kami of Whispered Hopes: drei Mana einer Farbe (${a1})`);
+    check(a2.includes('GGG'), `Wirewood Channeler: drei Elfen = drei Mana (${a2})`); }
+
+  // KI: X-Mana von Wirewood Channeler und Kami of Whispered Hopes
+  await reset(); {
+    w.__w = N('Wirewood Channeler', 'Creature — Elf Druid', '{T}: Add X mana of any one color, where X is the number of Elves on the battlefield.', {pw:2, tg:2}); w.__e = N('KI-Elf', 'Creature — Elf', '', {pw:1, tg:1});
+    w.__k = N('Kami of Whispered Hopes', 'Creature — Spirit', "{T}: Add X mana of any one color, where X is this creature's power.", {pw:3, tg:3});
+    ev('BOT.bf = [window.__w, window.__e, window.__k]; botChanged()');
+    check(ev('withBot(BOT_ID, () => manaUnits().length)') === 5, `KI: Wirewood (2 Elfen) und Kami (Stärke 3) geben zusammen 5 Mana (${ev('withBot(BOT_ID, () => manaUnits().length)')})`); }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

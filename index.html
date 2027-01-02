@@ -2410,6 +2410,8 @@ function botTapPain(c){ // Leben, das jede Manafähigkeit der Karte kostet (mit 
 function botManaN(c){ if(isLand(c) && botMoon(c)) return 1; const n = botManaN0(c); return n > 1 && isLand(c) && botRule(/^If a land is tapped for two or more mana, it produces \{C\} instead/m, "any", /^Damping Sphere$/) ? 1 : n; } // Blood Moon, Damping Sphere (KI verbessern 17.12.2026)
 function botManaN0(c){ // gezählte Mengen: Gaea's Cradle, Cabal Coffers, Elvish Archdruid, Priest of Titania, Everflowing Chalice (höchstens 20)
   if(/If a card is exiled with this land, add \{C\}\{C\} instead/i.test(c.o || "")) return c.impL ? 2 : 1; // Ugin's Labyrinth (KI verbessern 20.12.2026)
+  { const l0 = botManaLines(c)[0] || "", xm = botManaLines(c).length === 1 && l0.match(/^\{T\}: Add X mana of any one colou?r, where X is (this creature's power|the number of ([A-Z][a-z]+) on the battlefield)\.?$/i); // Kami of Whispered Hopes, Wirewood Channeler (KI verbessern 02.01.2027)
+    if(xm){ if(!xm[2]) return Math.max(0, Math.min(20, power(c))); const ty = /ves$/.test(xm[2]) ? xm[2].replace(/ves$/, "f") : xm[2].replace(/s$/, ""); return Math.min(20, sidesBf().flatMap(([, bf]) => bf || []).filter(x => x && !x.fd && isCreature(x) && typeMatch(x, ty)).length); } }
   const l = botManaLines(c)[0] || "", m = l.match(/((?:\{\d+\},? ?)*)\{T\}: Add \{[WUBRGC]\} for each (.+?)\.?$/i); if(!m || botManaLines(c).length > 1) return manaOf(c);
   const cost = (m[1].match(/\d+/g) || []).reduce((a, x) => a + +x, 0), q = m[2]; let k, n;
   if(/^Max speed/i.test(l) && (BOT.speed || 0) < 4) return 0;
@@ -10194,6 +10196,14 @@ function manaChoices0(c){
       const n = Math.max(0, ...S.bf.filter(x => isCreature(x) && !x.fd).map(x => power(x)));
       COLORS.forEach(col => opts.push({...o, add:Array(n).fill(col)})); return;
     }
+    { const xm = addTxt.match(/^X mana (of any one colou?r|in any combination of colou?rs), where X is (.+)$/i); // Kami of Whispered Hopes, Wirewood Channeler (Nacht 02.01.2027; vorher nur ein Mana)
+      if(xm){ const e = xm[2].trim(); let n, k;
+        if(/^(?:this creature|it)'s power$/i.test(e)) n = power(c);
+        else if((k = e.match(/^the number of ([A-Z][a-z]+) on the battlefield$/))){ const ty = /ves$/.test(k[1]) ? k[1].replace(/ves$/, "f") : k[1].replace(/s$/, ""); n = new Set([...allBfCards(), ...(typeof BOTS !== "undefined" ? botIds().flatMap(i => botOf(i).bf || []) : [])].filter(x => x && !x.fd && isCreature(x) && typeMatch(x, ty)).map(x => x.u)).size; }
+        else n = xExpr(e, c);
+        n = Math.max(0, n || 0); if(!n) return;
+        if(/any one/i.test(xm[1])) COLORS.forEach(col => opts.push({...o, add:Array(n).fill(col)})); else opts.push({...o, add:Array(n).fill("C"), combo:n});
+        return; } }
     if(/any colou?r among legendary creatures and planeswalkers you control/i.test(addTxt)){
       const cols = [...new Set(S.bf.filter(x => x !== c && !x.fd && /Legendary/.test(x.type || "") && /Creature|Planeswalker/.test(x.type || "")).flatMap(x => colorsOfMc(x.mc)))];
       cols.forEach(col => opts.push({...o, add:[col]})); return;
@@ -10203,6 +10213,9 @@ function manaChoices0(c){
     }
     const combo = addTxt.match(/^(two|three|four|five) mana in any combination of colou?rs/i);
     if(combo){ const n = NUMW2[combo[1].toLowerCase()]; opts.push({...o, add:Array(n).fill("C"), combo:n}); return; }
+    { const xa = addTxt.match(/^X (\{[WUBRGC]\})(?: or X (\{[WUBRGC]\}))?, where X is (.+)$/i); // Brigid, Doun's Mind (Nacht 02.01.2027)
+      if(xa){ const e = xa[3].trim(), n = /^the number of other creatures you control$/i.test(e) ? S.bf.filter(x => x !== c && !x.fd && isCreature(x)).length : Math.max(0, xExpr(e, c) || 0);
+        if(n > 0) [xa[1], xa[2]].filter(Boolean).forEach(sym => opts.push({...o, add:Array(n).fill(sym[1])})); return; } }
     { const ch = addTxt.match(/^(?:(.+?),? or )?(one|two|three) mana of the chosen colou?r$/i); // Thriving-Länder, Sunken Citadel (Nacht 02.01.2027)
       if(ch){ if(ch[1]) parseAddClause(ch[1]).forEach(add => opts.push({...o, add}));
         if(/Spend this mana only to activate abilities of land sources/i.test(rest)) return; // nur für Fähigkeiten von Ländern: nicht in der normalen Auswahl
@@ -21796,7 +21809,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2027.01.02-6";
+const APP_VERSION = "2027.01.02-7";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
