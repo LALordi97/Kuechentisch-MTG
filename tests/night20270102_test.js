@@ -477,5 +477,27 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     const pr2 = ss(N('Mystical Teachings', 'Instant', ''), 'Search your library for an instant card or a card with flash, reveal it, put it into your hand, then shuffle.'); await wait(250);
     check(open() && cardsShown().length === 2, `Mystical Teachings: Spontanzauber und Karte mit Flash zur Wahl (${cardsShown().length})`); await drain(); await pr2; }
 
+  // Rückseiten aus oracle_faces.json: Etali, Primal Sickness, Zoological Study, Braided Quipu, Ral −8
+  { const FC = Object.fromEntries(JSON.parse(fs.readFileSync(require('path').join(__dirname, 'oracle_faces.json'), 'utf8')).map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}]));
+    const F = (n, x = {}) => ev('newCard')({...FC[n], img:null, ...x});
+    await reset(); {
+      const et = F('Etali, Primal Sickness', {pw:11, tg:11}); put(et); ev('BOT.poison = 0');
+      await fire({kind:'combatDamage', c:et, pid:BID, much:11});
+      check(ev('BOT.poison') === 11, `Etali, Primal Sickness: KI erhält 11 Giftmarken (${ev('BOT.poison')})`); }
+    await reset(); {
+      lib('Swamp', N('Bär', 'Creature — Bear', '', {pw:2, tg:2}), 'Swamp', 'Swamp', 'Swamp', 'Swamp'); const zs = F('Zoological Study');
+      const pr = ss(zs, FC['Zoological Study'].o.split('\n')[0].replace(/\(.*\)/, '')); await wait(250);
+      check(open(), 'Zoological Study: Kreatur aus den gemahlenen Karten wählen'); await clickCard('Bär'); await wait(150); await drain(); await pr;
+      check(S().hand.some(c => c.n === 'Bär') && S().gy.length === 4, `Zoological Study: Bär auf die Hand, vier Karten im Friedhof (${S().gy.length})`); }
+    await reset(); {
+      const bq = F('Braided Quipu'); put(bq); lib('A', 'B', 'C', 'D');
+      await ss(bq, 'put this artifact into its owner\'s library third from the top'); await drain();
+      check(S().library[2] === bq && !S().bf.includes(bq), `Braided Quipu: als dritte Karte in die Bibliothek (${S().library.map(c => c.n)})`); }
+    await reset(); {
+      const rl = F('Ral, Leyline Prodigy', {loy:9}); put(rl); lib(N('I1', 'Instant', ''), 'L', N('S1', 'Sorcery', ''), 'L', 'L', 'L', 'L', 'L', 'Rest');
+      await run(rl, /Exile the top eight/); await drain();
+      const fc = S().ex.filter(c => c.freeCast && c.castKey).map(c => c.n).sort().join();
+      check(S().ex.length === 8 && fc === 'I1,S1' && S().library.length === 1, `Ral −8: acht Karten verbannt, I1 und S1 gratis wirkbar (${fc})`); } }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();

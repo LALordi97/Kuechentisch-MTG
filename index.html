@@ -10999,6 +10999,12 @@ function matchStep2(p, src, full, SELF){
   if((m = p.match(/^target permanent you control gains ([a-z ,]+?) until end of turn$/i))) return [{t:"pump", who:"target permanent you control", p:"+0", tg:"+0", kw:m[1]}]; // Tamiyo's Safekeeping
   if(/^each creature gets -x\/-x until end of turn$/i.test(p)) return [{t:"massPump", p:"-x", tg:"-x", ex:null}]; // The Meathook Massacre
   if(/^put target nonland permanent into its owner's library third from the top$/i.test(p)) return [{t:"thirdTop"}]; // Teferi, Hero of Dominaria
+  // Rückseiten (oracle_faces.json, Nacht 02.01.2027)
+  if(/^(?:then )?put this artifact into its owner's library third from the top$/i.test(p)) return [{t:"selfLibPos", pos:3}]; // Braided Quipu
+  if(/^they get that many poison counters$/i.test(p)) return [{t:"poisonThatMany"}]; // Etali, Primal Sickness
+  if((m = p.match(/^(?:then )?return an? (.+?) card milled this way to your hand$/i))) return [{t:"fromMilled", who:m[1], must:true}]; // Zoological Study
+  if(/^exile the top eight cards of your library$/i.test(p) && /You may cast instant and sorcery spells from among them this turn without paying their mana costs/i.test(full || "")) return [{t:"ralUlt"}]; // Ral, Leyline Prodigy −8
+  if(/^you may cast instant and sorcery spells from among them this turn without paying their mana costs$/i.test(p)) return [{t:"skip"}];
   if(/^at the beginning of the next end step, untap up to two lands$/i.test(p)) return [{t:"delayedSteps", when:"end", mineOnly:false, skipNow:false, text:"Untap up to two lands."}];
   if(/^target creature you don't control phases out$/i.test(p)) return [{t:"phaseOpp"}]; // Teferi, Master of Time
   if(/^take two extra turns after this one$/i.test(p)) return [{t:"extraTurn"}, {t:"extraTurn"}];
@@ -18947,10 +18953,13 @@ async function runSteps(steps, src, ctx = {}){
         }
         break;
       }
+      case "selfLibPos": { const f = findCard(src.u); if(!f || f.z !== "bf") break; moveCard(src.u, "library"); S.library = S.library.filter(c => c !== src); S.library.splice(Math.min(st.pos - 1, S.library.length), 0, src); act(`${src.n} kommt als ${st.pos}. Karte in deine Bibliothek`); commit(); break; } // Braided Quipu (Nacht 02.01.2027)
+      case "poisonThatMany": { const pid = ctx.pid || (ctx.ev && ctx.ev.pid), n = Math.max(0, +((ctx.ev && ctx.ev.much) ?? ctx.much ?? 0) || 0); if(!pid || pid === me.id || !n){ if(!n) act(`${src.n}: kein Schaden – keine Giftmarken`); break; } hitOpponent(pid, {kind:"poison", amount:n, src:src.n}); act(`${src.n}: ${oppByPid(pid)} erhält ${n} Giftmarke(n)`); commit(); break; } // Etali, Primal Sickness (Nacht 02.01.2027)
+      case "ralUlt": { const l = S.library.splice(0, 8); l.forEach(c => { c.fd = false; S.ex.push(c); if(/\b(?:Instant|Sorcery)\b/.test(c.type || "")){ c.castKey = turnKey(); c.castFrom = turnKey(); c.freeCast = true; } }); const k = l.filter(c => c.freeCast).length; act(`${src.n}: verbannt ${l.length} Karten – ${k} Spontanzauber/Hexerei(en) diesen Zug gratis wirkbar (Exil-Menü)`); commit(); break; } // Ral, Leyline Prodigy −8 (Nacht 02.01.2027)
       case "fromMilled": {
         const list = (ctx.lastMany || []).filter(c => S.gy.includes(c) && cardFilter(st.who)(c));
         if(!list.length) break;
-        const p = await pickCards(`${src.n}: ${st.who} auf die Hand? (freiwillig)`, list, 1, {none:"Keine"});
+        const p = await pickCards(`${src.n}: ${st.who} auf die Hand?${st.must ? "" : " (freiwillig)"}`, list, 1, st.must ? {min:1} : {none:"Keine"});
         (p || []).forEach(c => { moveCard(c.u, "hand"); act(`${src.n}: nimmt ${c.n} auf die Hand`); });
         break;
       }
@@ -21822,7 +21831,7 @@ function historyAdd(win){
 /* ---------- Automatische Updates ---------- */
 // Liegt die App im Web, prüft sie regelmässig version.json im selben Ordner und lädt sich bei einer neuen Version neu.
 // Alles Wichtige (Spielstand, Deck, Tisch) liegt im Browser-Speicher und ist nach dem Neuladen wieder da.
-const APP_VERSION = "2027.01.02-9";
+const APP_VERSION = "2027.01.02-10";
 const ONLINE = /^https?:$/.test(location.protocol);
 let updPending = null, updTimer = null, updSnoozeUntil = 0;
 function busyForUpdate(){ return botBusy || (!$("#modal").hidden && modalState && ["block","deck"].includes(modalState.kind)); }
