@@ -560,5 +560,16 @@ const cardsShown = () => [...d.querySelectorAll('#modalBox .card')].map(e => e.t
     check(f('two target permanent') === 'Leg,Art,Sag,Bär', `cardFilter «two target permanent» (${f('two target permanent')})`);
     check(f('card') === 'Leg,Art,Sag,Ins,Bär', 'cardFilter «card» weiterhin alles'); }
 
+  // Ziele mit Nachsatz: Floodpits Drowner, Immaculate Magistrate, Echoing Truth (vorher keine Ziele zur Wahl)
+  { const OD = Object.fromEntries(require('./oracle_all.js')().map(([n, type, o, mc, cmc]) => [n, {n, type, o, mc, cmc}])); const R = (n, x = {}) => ev('newCard')({...OD[n], img:null, ...x});
+    await reset(); { const fd = R('Floodpits Drowner', {pw:1, tg:1}); put(fd); const o = opp('Opfer'); const pr = runTrig(fd, /enters/); await wait(250);
+      check(open() && cardsShown().some(t => t.includes('Opfer')), 'Floodpits Drowner: Kreatur der KI wählbar'); await clickCard('Opfer'); await wait(150); await drain(); await pr;
+      check(ev('BOT.bf[0].tap') && ev('BOT.bf[0].stun') === 1, 'Floodpits Drowner: getappt mit Betäubungsmarke'); }
+    await reset(); { const im = R('Immaculate Magistrate', {pw:2, tg:2}); const b = N('Bär', 'Creature — Elf', '', {pw:2, tg:2}); put(im, b); const pr = run(im, /Put a \+1/); await wait(250);
+      await clickCard('Bär'); await wait(150); await drain(); await pr; check(b.c === 2, `Immaculate Magistrate: zwei Elfen = zwei Marken (${b.c})`); }
+    await reset(); { opp('Opfer'); w.__et = R('Echoing Truth'); const pr = ev('abilSpellResolve')(w.__et); await wait(250);
+      check(open() && cardsShown().some(t => t.includes('Opfer')), 'Echoing Truth: bleibende Karte der KI wählbar'); await clickCard('Opfer'); await wait(150); await drain(); await pr;
+      check(ev('BOT.hand.some(c => c.n === "Opfer")'), 'Echoing Truth: zurück auf die Hand der KI'); } }
+
   console.log(fails ? `${fails} FEHLER` : 'ALLES OK'); process.exit(0);
 })();
